@@ -684,6 +684,12 @@ export function apply(ctx) {
   environments.register(createFakeEnvironmentEntry({ log }));
   const blenderEnvironment = createBlenderEnvironmentEntry({
     log, getViewport: () => blenderViewport, getDisclosure: () => disclosure,
+    resolveDiagnosticWorkspace: async (request, signal) => {
+      if (request?.mode !== 'session') return null;
+      const workspace = await resolveBlenderWorkspace(ctx, request, signal);
+      return workspace && blenderWorkspaceExists(ctx, workspace.workspaceId) ? workspace : null;
+    },
+    canStartDiagnostic: () => blenderDisabledMessage() === null,
     getArtifactStore: () => blenderArtifactStore, getSpecStore: () => blenderSpecStore,
     capture: createBlenderCapture({ getViewport: () => blenderViewport, getArtifactStore: () => blenderArtifactStore }),
     resolveContext: async (exec = {}) => {
@@ -1116,6 +1122,8 @@ export function apply(ctx) {
                   || !body.checkpointId || body.checkpointId.length > 128))) {
               throw referenceError('INVALID_ARGUMENT', '控制请求必须为 {action: pause|resume|rollback, checkpointId?}。', 400);
             }
+            const connection = blenderViewport.status(workspace.key).connection;
+            if (connection?.connected && !connection.hello) await readPanelControl();
             const applied = await blenderPanelControl.execute(body, panelExec);
             const state = await readPanelControl();
             if (!res.destroyed && !rejectBlenderRequest(res, workspace)) sendJson(res, 200, { ok: true, ...state, applied: applied.data });
@@ -1192,10 +1200,15 @@ export function apply(ctx) {
           const result = await blenderViewport.frame(frameRequest, controller.signal, workspace.key, projectPath, workspace.root);
           if (res.destroyed) return;
           const { headers, body } = encodeViewportResponse(result);
-          const state = await readPanelControl();
+          try {
+            const state = await readPanelControl();
+            headers['X-DSH-Blender-Control-State'] = state.controlState;
+            headers['X-DSH-Blender-Checkpoint-Count'] = String(state.checkpointCount);
+          } catch (error) {
+            if (error.details?.runtimeCode !== 'BLENDER_VERSION_UNSUPPORTED' || error.details.viewportOnly !== true) throw error;
+            headers['X-DSH-Blender-Control-State'] = 'unavailable';
+          }
           if (res.destroyed || rejectBlenderRequest(res, workspace)) return;
-          headers['X-DSH-Blender-Control-State'] = state.controlState;
-          headers['X-DSH-Blender-Checkpoint-Count'] = String(state.checkpointCount);
           res.writeHead(200, headers);
           res.end(body);
         } catch (error) {

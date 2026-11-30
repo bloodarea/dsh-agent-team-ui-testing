@@ -357,6 +357,26 @@ test('四个板块标题就是这四个（旧名称不得复活）', () => {
   assert.ok(!clientSource.includes("'调试节点 0'"), '节点角标仍是旧文案');
 });
 
+test('第五节点随本轮实际 provider 切换，Blender 链路使用视口术语', () => {
+  const getModel = new Function('DIAG_DUTY_TEXT', 'return (' + extractFunction(clientSource, 'diagRunModel') + ')')({});
+  const applyEvent = new Function('return (' + extractFunction(clientSource, 'diagApplyEvent') + ')')();
+  const targets = {
+    chrome: { id: 'chrome', name: 'Chrome', chain: { communication: 'CDP', backend: 'Chromium DevTools' } },
+    edge: { id: 'edge', name: 'Edge', chain: { communication: 'CDP', backend: 'Edge DevTools' } },
+    blender: { id: 'blender', name: 'Blender', chain: { communication: 'Blender Python / PNG', backend: 'Blender 视口后端' } },
+  };
+  let run = { stages: {}, stagePhase: {} };
+  assert.equal(getModel(run, {}, 'web').nodes[4].name, '未选择运行环境');
+  for (const [provider, environment, expected] of [
+    ['chrome', 'web', 'Chrome 页面'], ['edge', 'web', 'Edge 页面'], ['blender', 'three-d', 'Blender 3D 视口'],
+  ]) {
+    run = applyEvent(run, { type: 'run-start', provider });
+    const { nodes } = getModel(run, targets[run.provider], environment);
+    assert.equal(nodes[4].name, expected);
+    if (provider === 'blender') assert.doesNotMatch(JSON.stringify(nodes), /浏览器|页面|Chromium|CDP/);
+  }
+});
+
 test('弱断言兜底：至少覆盖用户点出的四个码', () => {
   for (const code of ['provider-mismatch', 'executable-missing', 'blocked-by-provider-mismatch', 'no-run']) {
     assert.ok(clientRows.has(code), 'missing: ' + code);

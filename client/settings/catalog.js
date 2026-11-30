@@ -124,8 +124,8 @@
           plannedTarget('three-unity', 'Unity 三维应用', 'Unity Player 中的交互式三维场景', {
             communication: 'RPC / IPC', backend: 'Unity 调试辅助程序（待选）',
           }),
-          { id: 'blender', name: 'Blender', note: '启用 3D 视图后，在调试视图中打开 Blender 纯视口。',
-            chain: { communication: 'Blender Python / PNG', backend: 'Blender 3D 视口' }, state: 'preview' },
+          { id: 'blender', name: 'Blender', note: '在调试视图中预览 Blender 工程，并检查场景与视口。',
+            chain: { communication: 'Blender Python / PNG', backend: 'Blender 视口后端' }, state: 'supported' },
           plannedTarget('3dsmax', '3ds Max', '3ds Max 场景、模型与材质编辑器', {
             communication: 'RPC / IPC（MAXScript 待评估）', backend: '3ds Max 脚本与辅助程序（待实现）',
           }),
@@ -173,14 +173,12 @@
 .uts-card-title { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .uts-card-switch { flex: none; display: inline-flex; align-items: center; }
 .uts-card-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: auto; }
-.uts-card-actions { display: flex; gap: 6px; }
-.uts-card-foot .uts-card-actions { margin: 0 0 0 auto; }
-.uts-diagnose-btn { box-sizing: border-box; padding: 2px 8px; font: inherit; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); background: transparent; border: .5px solid var(--dsw-alias-border-l2); border-radius: 6px; cursor: pointer; }
+.uts-diagnose-btn { flex: none; box-sizing: border-box; padding: 2px 8px; font: inherit; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); background: transparent; border: .5px solid var(--dsw-alias-border-l2); border-radius: 6px; cursor: pointer; }
 .uts-diagnose-btn:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l1); }
 .uts-diagnostics .uts-axes { margin-top: 8px; }
 .uts-diagnostics .uts-head-row { gap: 8px; }
 .uts-group-env { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 2px 8px; font-size: 12px; font-weight: 400; color: var(--dsw-alias-label-secondary); }
-.uts-group-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 4px 8px; font: inherit; font-weight: 600; line-height: 20px; color: var(--dsw-alias-label-primary); text-align: left; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+.uts-group-toggle { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 8px; margin: 0; padding: 4px 8px; font: inherit; font-weight: 600; line-height: 20px; color: var(--dsw-alias-label-primary); text-align: left; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
 .uts-group-toggle:hover { background: var(--dsw-alias-bg-layer-2); }
 .uts-group-toggle:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .uts-group-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -250,7 +248,7 @@
 .uts-diag-panel-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
 .uts-diag-panel-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 20px; }
 .uts-diag-flow { margin: 0; font-size: 10px; line-height: 15px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
-.uts-diag-chain-scroll { overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
+.uts-diag-chain-scroll { min-width: 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
 .uts-diag-chain { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr) 56px minmax(0, 1fr) 56px minmax(0, 1fr) 56px minmax(0, 1fr); align-items: center; min-width: 760px; padding-top: 16px; }
 /* 纯装饰导轨（不承载状态）：虚线 + 右端静态小点，颜色只取中性值。 */
 .uts-diag-rail { position: absolute; left: 7.5%; right: 7.5%; top: 4px; height: 0; border-top: 1px dashed color-mix(in srgb, var(--dsw-alias-label-tertiary) 55%, transparent); pointer-events: none; }
@@ -344,8 +342,8 @@
   .uts-diag-edge[data-uts-edge-live="true"] .uts-diag-edge-dot { animation: none; }
   .uts-diag-node[data-uts-stage-phase="running"] { animation: none; }
 }
-.uts-diag-modal-overlay { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); pointer-events: auto; }
-.uts-diag-modal-panel { box-sizing: border-box; position: relative; display: flex; flex-direction: column; width: min(1180px, 94vw); max-height: 86vh; overflow: auto; border-radius: 14px; border: .5px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); box-shadow: 0 24px 64px rgba(0, 0, 0, .32); }
+.uts-diag-modal-overlay { position: fixed; inset: 0; box-sizing: border-box; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); pointer-events: auto; }
+.uts-diag-modal-panel { box-sizing: border-box; position: relative; display: flex; flex-direction: column; width: min(1180px, 100%); min-width: 0; max-height: min(86vh, 100%); overflow: auto; border-radius: 14px; border: .5px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); box-shadow: 0 24px 64px rgba(0, 0, 0, .32); }
 .uts-diag-modal-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; border-bottom: .5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }
 .uts-diag-modal-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .uts-diag-modal-close { flex: none; }

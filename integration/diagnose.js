@@ -1,17 +1,9 @@
 /**
- * Provider diagnostics run (Host side, slice 1).
+ * Runtime diagnostics streamed as NDJSON. The Host checks registration and adapter resolution,
+ * then verifies transport, dependencies and the target through the selected environment.
+ * Observe never starts a target. Start uses the runtime's normal launch path.
+ * The request accepts environment, optional legacy provider, mode and requestId.
  *
- * `POST /plugins/ui-testing/diagnose` walks five real checks and streams them as NDJSON. It exists
- * because the settings page used to *project* readiness onto a picture: the picture could show a
- * green node above a dead edge. Here every stage performs an actual operation (registration
- * comparison, a real tool dispatch through the registered handler, a real `Browser.getVersion`, a
- * real executable check, a real `Target.getTargets` + read-only `browser_eval`) and reports what
- * really happened — including "not run", which is never painted as success.
- *
- * Contract points that must not be relaxed:
- *   - body is exactly `{provider?, mode:'observe'|'start', requestId}`; anything else is 400.
- *   - `observe` never spawns a browser, never ensures, never creates a page. `start` goes through
- *     the existing `Runtime.ensure` (15s spawn budget, 30s run budget) and records what it created.
  *   - `durationMs` comes from the Host monotonic clock; a stage that did not run reports `null`.
  *   - `seq` is unique and strictly increasing for the whole run.
  *   - five-state (`PASS|WARN|FAIL|SKIPPED|UNKNOWN`) is kept separate from `phase`.
@@ -153,12 +145,6 @@ export function createDiagnose(deps) {
   /** Five-state helpers ---------------------------------------------------------------- */
   const STAGE_IDS = ['1', '2', '3', '4', '5'];
   const REQUIRED_STAGES = new Set(['1', '2', '3', '4', '5']);
-  const worstStatus = (statuses) => {
-    if (statuses.includes('FAIL')) return 'FAIL';
-    if (statuses.includes('UNKNOWN')) return 'UNKNOWN';
-    if (statuses.includes('WARN') || statuses.includes('SKIPPED')) return 'WARN';
-    return 'PASS';
-  };
 
   function handleHttp(req, res, options = {}) {
     const { action, scopeRequest, scoped, requestRejection, rejectUi, resolveScopeRequest } = options;
@@ -268,7 +254,7 @@ export function createDiagnose(deps) {
     const keys = Object.keys(body);
     const extra = keys.filter((key) => !BODY_KEYS.has(key));
     if (extra.length) {
-      return fail(res, 400, 'INVALID_ARGUMENT', 'body 只允许 {provider?, mode, requestId}，不接受 ' + extra.join(','));
+      return fail(res, 400, 'INVALID_ARGUMENT', 'body 只允许 {environment?, provider?, mode, requestId}，不接受 ' + extra.join(','));
     }
     const mode = body.mode === 'start' ? 'start' : 'observe';
     if (body.mode !== undefined && body.mode !== 'observe' && body.mode !== 'start') {
@@ -276,6 +262,10 @@ export function createDiagnose(deps) {
     }
     if (body.provider !== undefined && (typeof body.provider !== 'string' || !body.provider)) {
       return fail(res, 400, 'INVALID_ARGUMENT', 'provider 必须是非空字符串');
+    }
+    if (body.environment !== undefined && (typeof body.environment !== 'string'
+        || !Object.hasOwn(KNOWN_ENVIRONMENTS, body.environment) || KNOWN_ENVIRONMENTS[body.environment].kind === 'view')) {
+      return fail(res, 400, 'INVALID_ARGUMENT', '目标环境无效');
     }
     const requestId = typeof body.requestId === 'string' ? body.requestId.slice(0, 128) : null;
 
@@ -287,6 +277,7 @@ export function createDiagnose(deps) {
     } catch (error) {
       scopeFail = String((error && error.message) || error);
     }
+    if (res.destroyed) return;
     const scope = resolved ? resolved.scope : null;
 
     res.writeHead(200, {
@@ -297,9 +288,16 @@ export function createDiagnose(deps) {
     });
     let closed = false;
     let cancelled = false;
+    const runAbort = new AbortController();
     // Only a close *before* we finished writing means the client went away: `req.on('close')`
     // fires as soon as the request body is consumed, which would cancel every run immediately.
-    const onClose = () => { if (!res.writableEnded) { closed = true; cancelled = true; } };
+    const onClose = () => {
+      if (!res.writableEnded) {
+        closed = true;
+        cancelled = true;
+        runAbort.abort();
+      }
+    };
     res.on('close', onClose);
     res.on('error', onClose);
     const emit = (event) => {
@@ -333,8 +331,7 @@ export function createDiagnose(deps) {
     const requestedEnvironment = typeof body.environment === 'string' ? body.environment : null;
     const scopedSnapshot = crossEnvironment.snapshotForScope(scope);
     const targetEnvironment = (() => {
-      if (requestedEnvironment && KNOWN_ENVIRONMENTS[requestedEnvironment]
-        && KNOWN_ENVIRONMENTS[requestedEnvironment].selectable) return requestedEnvironment;
+      if (requestedEnvironment) return requestedEnvironment;
       const current = scopedSnapshot.environment;
       return current && current !== ENVIRONMENTS.DEFAULT ? current : ENVIRONMENTS.WEB;
     })();
@@ -342,12 +339,18 @@ export function createDiagnose(deps) {
     const snapshot = targetEnvironment === scopedSnapshot.environment
       ? scopedSnapshot
       : crossEnvironment.snapshotForScope({ ...scope, environment: targetEnvironment });
-    const provider = body.provider || snapshot.provider || 'chrome';
+    const environmentEntry = deps.environments?.entry(targetEnvironment);
+    const isWeb = targetEnvironment === ENVIRONMENTS.WEB;
+    const provider = body.provider ?? snapshot.provider ?? null;
+    const blocked = KNOWN_ENVIRONMENTS[targetEnvironment]?.planned ? 'environment-unsupported'
+      : snapshot.environment !== targetEnvironment ? 'environment-disabled'
+        : !isWeb && body.provider && body.provider !== snapshot.provider ? 'provider-unsupported'
+          : environmentEntry?.driver?.(snapshot)?.blocked ?? null;
     const agent = crossEnvironment.agentForScope(scopeRequest, resolved)
       || { id: scope?.id ?? null, session: { header: { cwd: scope?.cwd ?? null } } };
 
     emit({
-      type: 'run-start', runId, provider, mode,
+      type: 'run-start', runId, environment: targetEnvironment, provider, mode,
       scope: { id: scope?.id ?? null, kind: scope?.kind ?? null, workspaceId: scope?.workspaceId ?? null },
       configRevision, startedAt, requestId,
     });
@@ -356,32 +359,35 @@ export function createDiagnose(deps) {
       provider, mode, agent, configRevision, snapshot, scope, resolved, targetEnvironment,
       runtime: null, entry: null, actualCalls: [], sideEffects: [],
       stage3: null, stage4: null, cancelled: () => cancelled,
+      environmentEntry, isWeb, blocked, platform: null,
     };
 
     // Resolve the runtime *identity* first. observe must not spawn; a cold entry is allowed and
     // recorded. start goes further (ensure) inside stage 3's budget.
     try {
-      const before = registry.entries.size;
-      ctx.entry = registry.getOrCreate(resolved);
-      ctx.runtime = ctx.entry.runtime;
-      if (registry.entries.size > before) {
-        ctx.sideEffects.push({ kind: 'cold-entry', at: wall(), provider: ctx.entry.provider, note: 'created a cold runtime entry (no browser started)' });
+      if (!blocked && environmentEntry?.diagnostics?.open && provider === snapshot.provider) {
+        ctx.platform = environmentEntry.diagnostics.open({ runId, mode, scopeRequest, sideEffects: ctx.sideEffects });
+      }
+      if (isWeb && !blocked) {
+        const before = registry.entries.size;
+        const runningScope = body.provider === undefined && provider && !resolved.provider
+          ? { ...resolved, provider } : resolved;
+        ctx.entry = registry.getOrCreate(runningScope);
+        ctx.runtime = ctx.entry.runtime;
+        if (registry.entries.size > before) {
+          ctx.sideEffects.push({ kind: 'cold-entry', at: wall(), provider: ctx.entry.provider, note: 'created a cold runtime entry (no browser started)' });
+        }
       }
     } catch (error) {
       ctx.sideEffects.push({ kind: 'cold-entry', error: String((error && error.message) || error), at: wall() });
     }
 
     const stages = {};
-    const stageEvents = [];
-    const runAbort = new AbortController();
     const runTimer = setTimeout(() => runAbort.abort(), RUN_BUDGET_MS);
-    let statuses = [];
 
     const stageStart = (stageId) => {
       const startedAtMs = wall();
       const startedMonoMs = mono();
-      emit({ type: 'stage-start', runId, stageId, phase: 'running', startedAt: startedAtMs });
-      stageEvents.push({ stageId, startedAt: startedAtMs });
       return {
         finish: (status, reason, extra = {}) => {
           const durationMs = Math.round((mono() - startedMonoMs) * 1000) / 1000;
@@ -398,7 +404,6 @@ export function createDiagnose(deps) {
             startedAt: startedAtMs, finishedAt: event.finishedAt,
             checks: extra.checks || [], evidenceRef: extra.evidenceRef || null,
           };
-          statuses.push(status);
           emit(event);
           return stages[stageId];
         },
@@ -408,7 +413,6 @@ export function createDiagnose(deps) {
             stageId, phase: 'finished', status: 'SKIPPED', reason, blockedBy,
             durationMs: null, startedAt: null, finishedAt: null, checks, evidenceRef: null,
           };
-          statuses.push('SKIPPED');
           emit({
             type: 'stage-end', runId, stageId, phase: 'finished', status: 'SKIPPED',
             reason, blockedBy: blockedBy ?? null, startedAt: null, finishedAt: null,
@@ -419,90 +423,56 @@ export function createDiagnose(deps) {
       };
     };
 
-    const budget = (stageId, promiseFactory) => withBudget(stageId, STAGE_BUDGET_MS[stageId], promiseFactory, runAbort.signal);
+    const runStage = async (id, check, { timeout = STAGE_BUDGET_MS[id], skip } = {}) => {
+      const stage = stageStart(id);
+      if (runAbort.signal.aborted) return stage.finish('UNKNOWN', 'cancelled');
+      if (skip) return stage.skip(...skip);
+      emit({ type: 'stage-start', runId, stageId: id, phase: 'running', startedAt: wall() });
+      const result = await withBudget(id, timeout, check, runAbort.signal);
+      return result.timeout
+        ? stage.finish('UNKNOWN', 'stage-timeout')
+        : stage.finish(result.status, result.reason, { checks: result.checks });
+    };
 
     try {
-      /* ---- stage 1: registration + one real dispatch ---------------------------------- */
-      {
-        const stage = stageStart('1');
-        if (cancelled) { stage.finish('UNKNOWN', 'cancelled'); }
-        else {
-          const result = await budget('1', () => stageOne(ctx, dispatch, crossEnvironment, toolDefinitions, runAbort.signal));
-          if (result.timeout) stage.finish('UNKNOWN', 'stage-timeout');
-          else stage.finish(result.status, result.reason, { checks: result.checks });
-        }
+      await runStage('1', signal => stageOne(ctx, dispatch, crossEnvironment, toolDefinitions, signal));
+      const firstFailed = stages['1'].status === 'FAIL';
+      const skipAdapter = firstFailed ? ['blocked-by-stage-1', '1'] : null;
+      await runStage('2', () => stageTwo(ctx, crossEnvironment), { skip: skipAdapter });
+      const adapterReady = ['PASS', 'WARN'].includes(stages['2'].status);
+      const unavailable = skipAdapter || (blocked || !adapterReady || (!isWeb && !ctx.platform)
+        ? ['blocked-by-stage-2', '2'] : null);
+      await runStage('3', signal => ctx.platform ? ctx.platform.transport(signal) : stageThree(ctx, signal), {
+        timeout: mode === 'start' ? START_BUDGET_MS : STAGE_BUDGET_MS['3'], skip: unavailable,
+      });
+      await runStage('4', signal => ctx.platform ? ctx.platform.dependency(signal) : stageFour(ctx, resolveProviderExecutable, webProviderSupport, signal), {
+        timeout: ctx.platform ? 11000 : STAGE_BUDGET_MS['4'], skip: unavailable,
+      });
+      let skipTarget = unavailable;
+      if (!skipTarget && providerSubjectMismatch(ctx)) {
+        skipTarget = ['blocked-by-provider-mismatch', '3', [providerMismatchCheck(ctx)]];
+      } else if (!skipTarget && (ctx.platform ? !ctx.platform.hasTarget() : !ctx.runtime?.cdp || ctx.runtime.cdp.closed || stages['3'].status !== 'PASS')) {
+        skipTarget = ['blocked-by-stage-3', '3'];
       }
-      /* ---- stage 2: config + adapter + queue/lease facts ------------------------------- */
-      {
-        const stage = stageStart('2');
-        if (stages['1'] && stages['1'].status === 'FAIL') stage.skip('blocked-by-stage-1', '1');
-        else if (cancelled) stage.finish('UNKNOWN', 'cancelled');
-        else {
-          const result = await budget('2', () => stageTwo(ctx, crossEnvironment, registry, runAbort.signal));
-          if (result.timeout) stage.finish('UNKNOWN', 'stage-timeout');
-          else stage.finish(result.status, result.reason, { checks: result.checks });
-        }
-      }
-      /* ---- stage 3: existing transport + real Browser.getVersion ----------------------- */
-      {
-        const stage = stageStart('3');
-        if (stages['1'] && stages['1'].status === 'FAIL') stage.skip('blocked-by-stage-1', '1');
-        else if (stages['2'] && stages['2'].reason === 'environment-has-no-execution-adapter') {
-          stage.skip('blocked-by-stage-2', '2', stages['2'].checks || []);
-        } else if (cancelled) stage.finish('UNKNOWN', 'cancelled');
-        else {
-          const result = await budget('3', () => stageThree(ctx, runAbort.signal));
-          if (result.timeout) stage.finish('UNKNOWN', 'stage-timeout');
-          else stage.finish(result.status, result.reason, { checks: result.checks });
-        }
-      }
-      /* ---- stage 4: executable + product identity ------------------------------------- */
-      {
-        const stage = stageStart('4');
-        if (stages['1'] && stages['1'].status === 'FAIL') stage.skip('blocked-by-stage-1', '1');
-        else if (stages['2'] && stages['2'].reason === 'environment-has-no-execution-adapter') {
-          stage.skip('blocked-by-stage-2', '2', stages['2'].checks || []);
-        } else if (cancelled) stage.finish('UNKNOWN', 'cancelled');
-        else {
-          const result = await budget('4', () => stageFour(ctx, resolveProviderExecutable, webProviderSupport, runAbort.signal));
-          if (result.timeout) stage.finish('UNKNOWN', 'stage-timeout');
-          else stage.finish(result.status, result.reason, { checks: result.checks });
-        }
-      }
-      /* ---- stage 5: target list + binding + read-only eval ---------------------------- */
-      {
-        const stage = stageStart('5');
-        if (stages['1'] && stages['1'].status === 'FAIL') stage.skip('blocked-by-stage-1', '1');
-        else if (stages['2'] && stages['2'].reason === 'environment-has-no-execution-adapter') {
-          stage.skip('blocked-by-stage-2', '2', stages['2'].checks || []);
-        } else if (stages['3'] && stages['3'].status === 'SKIPPED') stage.skip('blocked-by-stage-3', '3');
-        // A provider mismatch leaves `ctx.runtime` present (the *other* provider's runtime), so the
-        // "no cdp" guard below does not catch it: the run would happily list that runtime's targets
-        // and answer "the page works" for a provider that has no page at all. No object to inspect
-        // means no conclusion — SKIPPED, with the two providers named in the evidence.
-        else if (providerSubjectMismatch(ctx)) {
-          ctx.stage5SkipReason = 'blocked-by-provider-mismatch';
-          stage.skip('blocked-by-provider-mismatch', '3', [providerMismatchCheck(ctx)]);
-        } else if (stages['3'] && (stages['3'].status === 'WARN' || stages['3'].status === 'FAIL') && !ctx.runtime?.cdp) {
-          ctx.stage5SkipReason = 'blocked-by-stage-3';
-          stage.skip('blocked-by-stage-3', '3');
-        } else if (cancelled) stage.finish('UNKNOWN', 'cancelled');
-        else {
-          const result = await budget('5', () => stageFive(ctx, dispatch, runAbort.signal));
-          if (result.timeout) stage.finish('UNKNOWN', 'stage-timeout');
-          else stage.finish(result.status, result.reason, { checks: result.checks });
-        }
-      }
+      ctx.stage5SkipReason = skipTarget?.[0];
+      await runStage('5', signal => ctx.platform ? ctx.platform.target(signal) : stageFive(ctx, dispatch, signal), {
+        timeout: ctx.platform ? STAGE_BUDGET_MS['5'] : PROBE_LIMITS.probeBudgetMs + STAGE_BUDGET_MS['5'], skip: skipTarget,
+      });
     } finally {
       clearTimeout(runTimer);
-      try { res.removeListener('close', onClose); } catch { /* ignore */ }
+      res.removeListener('close', onClose);
+      res.removeListener('error', onClose);
+      await ctx.platform?.dispose().catch(error => log('ui-testing diagnose cleanup failed: ' + String(error)));
     }
 
-    const axes = projectAxes(ctx, crossEnvironment, snapshot, provider);
+    const axes = ctx.platform ? ctx.platform.axes() : isWeb ? projectAxes(ctx, provider) : {
+      support: environmentEntry?.providerSupport?.(provider) ?? (KNOWN_ENVIRONMENTS[targetEnvironment]?.status || 'unsupported'),
+      enabled: 'false', dependency: 'not-probed', connection: 'not-probed', target: 'unbound', capability: 'not-probed',
+    };
     const overallStatus = overallOf(stages);
     const overall = {
       status: overallStatus,
-      reason: overallStatus === 'PASS' ? '本次诊断检查通过' : firstReason(stages),
+      reason: overallStatus === 'PASS' ? '本次诊断检查通过' : firstReason(stages, overallStatus),
     };
     emit({
       type: 'run-end', runId,
@@ -533,26 +503,30 @@ export function createDiagnose(deps) {
     } catch (error) {
       return { status: 'FAIL', reason: 'registration-unreadable', checks: [{ id: 'definitions', status: 'fail', detail: String((error && error.message) || error) }] };
     }
+    const ownOperations = ctx.environmentEntry?.operations;
+    if (ownOperations) declarable = declarable.filter(name => Object.hasOwn(ownOperations, name));
     const missing = declarable.filter((name) => !registered.includes(name));
     checks.push({
       id: 'definitions-registered',
       status: missing.length ? 'fail' : 'pass',
       detail: missing.length ? '未注册的定义：' + missing.slice(0, 6).join(',') : '声明集合与已注册定义一致（' + declarable.length + ' 个）',
     });
-    // 只有视图的环境本来就没有 Agent 工具面：这是事实，不是"工具被拒"。
-    const targetMeta = KNOWN_ENVIRONMENTS[environmentIdFor(ctx)] || null;
-    const viewOnly = Boolean(targetMeta && targetMeta.executable === false);
+    if (missing.length) return { status: 'FAIL', reason: 'registration-broken', checks };
+    if (ctx.blocked) return { status: 'WARN', reason: ctx.blocked, checks };
+    if (!ctx.environmentEntry && !ctx.isWeb) return { status: 'WARN', reason: 'environment-unsupported', checks };
     let admissible = [];
     // 准入投影按本次诊断冻结的快照算：这次问的是"目标环境能不能用"，不是"面板当前视图能不能用"。
     try { admissible = [...crossEnvironment.admissibleToolNames(ctx.agent, ctx.snapshot)].sort(); } catch { admissible = []; }
     const notAdmitted = declarable.filter((name) => !admissible.includes(name));
     checks.push({
       id: 'tool-admission',
-      status: viewOnly ? 'skip' : (notAdmitted.length ? 'warn' : 'pass'),
-      detail: viewOnly
-        ? '该环境只有视图（status=' + String(targetMeta.status) + '），没有 Agent 工具面'
-        : (notAdmitted.length ? '未准入：' + notAdmitted.slice(0, 6).join(',') : '当前作用域准入通过（' + admissible.length + ' 个）'),
+      status: notAdmitted.length ? 'warn' : 'pass',
+      detail: notAdmitted.length ? '未准入：' + notAdmitted.slice(0, 6).join(',') : '本环境准入通过（' + declarable.length + ' 个）',
     });
+
+    if (!ctx.isWeb) return notAdmitted.length
+      ? { status: 'WARN', reason: 'tool-not-admitted', checks }
+      : { status: 'PASS', reason: null, checks };
 
     let callStatus = 'warn';
     let callReason = 'tool-call-not-attempted';
@@ -567,41 +541,30 @@ export function createDiagnose(deps) {
       callReason = code ? 'tool-call-' + code.toLowerCase() : 'tool-call-failed';
       checks.push({ id: 'tool-call', status: 'warn', detail: String((error && error.message) || error).slice(0, 200), code: code || null });
     }
-    if (missing.length) return { status: 'FAIL', reason: 'registration-broken', checks };
-    if (viewOnly) return { status: 'SKIPPED', reason: 'environment-has-no-execution-adapter', checks };
     if (callStatus !== 'pass') return { status: 'WARN', reason: callReason, checks };
     if (notAdmitted.length) return { status: 'WARN', reason: 'tool-not-admitted', checks };
     return { status: 'PASS', reason: null, checks };
   }
 
-  async function stageTwo(ctx, crossEnvironment, registry, signal) {
+  function stageTwo(ctx, crossEnvironment) {
     const checks = [];
-    // 只有视图的环境（例如 3D 的 Blender 纯视口）没有 Agent 执行适配器：这不是缺陷，
-    // 也不该被报成 FAIL——跳过执行侧检查，把"纯视口"这个事实写进 checks。
-    const targetMeta = KNOWN_ENVIRONMENTS[environmentIdFor(ctx)] || null;
-    if (targetMeta && targetMeta.executable === false) {
-      checks.push({
-        id: 'adapter-resolve',
-        status: 'skip',
-        detail: '该环境只有视图（status=' + String(targetMeta.status) + '），没有 Agent 执行适配器，不解析执行适配器',
-      });
-      return { status: 'SKIPPED', reason: 'environment-has-no-execution-adapter', checks };
-    }
+    if (ctx.blocked) return { status: 'WARN', reason: ctx.blocked, checks };
     const revision = ctx.configRevision;
     const configValid = typeof revision === 'number';
     checks.push({ id: 'config-revision', status: configValid ? 'pass' : 'fail', detail: configValid ? 'revision ' + revision : '缺少合法 revision' });
     let adapterOk = false;
-    let adapterError = null;
     try {
+      crossEnvironment.prepareEnvironment(ctx.snapshot);
       const resolvedAdapter = crossEnvironment.adapterRegistry.resolve({
-        ...ctx.snapshot, environment: environmentIdFor(ctx), adapterId: ctx.provider,
+        ...ctx.snapshot, environment: environmentIdFor(ctx),
       });
       adapterOk = Boolean(resolvedAdapter && resolvedAdapter.targetAdapter);
       checks.push({ id: 'adapter-resolve', status: adapterOk ? 'pass' : 'fail', detail: adapterOk ? 'adapter ' + ctx.provider + ' 可解析' : '未解析出适配器' });
     } catch (error) {
-      adapterError = String((error && error.message) || error);
-      checks.push({ id: 'adapter-resolve', status: 'fail', detail: adapterError.slice(0, 200) });
+      checks.push({ id: 'adapter-resolve', status: 'fail', detail: String(error?.message || error).slice(0, 200) });
     }
+    if (!configValid || !adapterOk) return { status: 'FAIL', reason: configValid ? 'adapter-unresolved' : 'config-invalid', checks };
+    if (!ctx.isWeb) return { status: 'PASS', reason: null, checks };
     // Real queue/lease facts. An empty queue is NOT evidence that anything executed.
     const runtime = ctx.runtime;
     const queue = runtime
@@ -624,7 +587,6 @@ export function createDiagnose(deps) {
             : '')
         : '没有运行时条目（冷态）：队列与租约事实不可读，不能据此声称已执行',
     });
-    if (!configValid || !adapterOk) return { status: 'FAIL', reason: configValid ? 'adapter-unresolved' : 'config-invalid', checks };
     if (!queue) return { status: 'WARN', reason: 'no-runtime-entry', checks };
     return { status: 'PASS', reason: null, checks };
   }
@@ -632,6 +594,9 @@ export function createDiagnose(deps) {
   async function stageThree(ctx, signal) {
     const checks = [];
     const runtime = ctx.runtime;
+    if (providerSubjectMismatch(ctx) && (ctx.mode === 'start' || runtime?.cdp && !runtime.cdp.closed)) {
+      return { status: 'WARN', reason: 'provider-mismatch', checks: [providerMismatchCheck(ctx)] };
+    }
     // `start` is the only mode allowed to create a browser, and it must go through the existing
     // product path (Runtime.ensure → BrowserHost identity validation → page + CDP).
     if (ctx.mode === 'start' && (!runtime || !runtime.cdp || runtime.cdp.closed)) {
@@ -642,7 +607,7 @@ export function createDiagnose(deps) {
       const ensureStarted = mono();
       ctx.sideEffects.push({ kind: 'ensure', at: wall(), provider: ctx.provider, budgetMs: START_BUDGET_MS });
       try {
-        await withBudget('ensure', START_BUDGET_MS, () => runtime.ensure(signal), signal);
+        await runtime.ensure(signal);
         checks.push({ id: 'ensure', status: 'pass', detail: 'Runtime.ensure 完成（' + Math.round(mono() - ensureStarted) + 'ms）' });
         ctx.sideEffects.push({ kind: 'spawn', at: wall(), provider: ctx.provider, note: 'browser started by Runtime.ensure' });
         const lease = runtime.lease;
@@ -658,10 +623,6 @@ export function createDiagnose(deps) {
     if (!runtime || !runtime.cdp || runtime.cdp.closed) {
       checks.push({ id: 'transport', status: 'warn', detail: '没有现存 CDP transport（observe 不启动浏览器）' });
       return { status: 'WARN', reason: 'browser-not-running', checks };
-    }
-    if (ctx.entry && ctx.entry.provider && ctx.entry.provider !== ctx.provider) {
-      checks.push({ id: 'provider-match', status: 'warn', detail: '现存运行时属于 ' + ctx.entry.provider + '，本次请求是 ' + ctx.provider });
-      return { status: 'WARN', reason: 'provider-mismatch', checks };
     }
     try {
       const info = await runtime.send('Browser.getVersion', {}, signal);
@@ -680,7 +641,10 @@ export function createDiagnose(deps) {
     const checks = [];
     if (signal?.aborted) return { status: 'UNKNOWN', reason: 'cancelled', checks };
     let resolution = null;
-    try { resolution = resolveExecutable({ provider: ctx.provider }); } catch (error) { resolution = { path: null, reason: String((error && error.message) || error) }; }
+    try {
+      const options = ctx.provider === ctx.snapshot.provider ? { overridePath: ctx.snapshot.providerConfig?.executable ?? undefined } : {};
+      resolution = resolveExecutable({ provider: ctx.provider, ...options });
+    } catch (error) { resolution = { path: null, reason: String((error && error.message) || error) }; }
     const path = resolution && typeof resolution.path === 'string' ? resolution.path : null;
     checks.push({
       id: 'executable-file',
@@ -769,6 +733,7 @@ export function createDiagnose(deps) {
       return { status: 'WARN', reason: 'no-bound-target', checks };
     }
     const pageTarget = targets.find((target) => target && target.targetId === boundTargetId);
+    ctx.stage5 = { targetId: boundTargetId, bound: pageTarget?.type === 'page' };
     checks.push({
       id: 'binding',
       status: pageTarget && pageTarget.type === 'page' ? 'pass' : 'warn',
@@ -788,7 +753,7 @@ export function createDiagnose(deps) {
       checks.push({ id: 'readonly-eval', status: 'fail', detail: (code || 'EVAL_FAILED') + ': ' + String((error && error.message) || error).slice(0, 160) });
       return { status: 'FAIL', reason: 'readonly-eval-failed', checks };
     }
-    ctx.stage5 = { targetId: boundTargetId, evalValue };
+    ctx.stage5.evalValue = evalValue;
     if (!pageTarget || pageTarget.type !== 'page') return { status: 'WARN', reason: 'target-not-in-list', checks };
     if (evalValue !== 1) return { status: 'WARN', reason: 'readonly-eval-unexpected', checks };
 
@@ -842,7 +807,7 @@ export function createDiagnose(deps) {
       if (mono() > deadline) { push(id, 'skip', 'probe-budget-exhausted'); return; }
       if (ctx.cancelled && ctx.cancelled()) { push(id, 'skip', 'cancelled'); return; }
       try {
-        const result = await withBudget('probe-' + id, PROBE_LIMITS.probeTimeoutMs, () => dispatchTool(ctx, tool, args, signal), signal);
+        const result = await withBudget('probe-' + id, PROBE_LIMITS.probeTimeoutMs, probeSignal => dispatchTool(ctx, tool, args, probeSignal), signal);
         if (result && result.timeout) { push(id, 'fail', 'probe-timeout'); return; }
         const payload = result && result.value && typeof result.value === 'object' ? result.value : {};
         if (id === 'snapshot') {
@@ -908,15 +873,9 @@ export function createDiagnose(deps) {
    * Projection
    * ---------------------------------------------------------------------------------- */
 
-  function projectAxes(ctx, crossEnvironment, snapshot, provider) {
-    const saved = (() => {
-      try {
-        const config = crossEnvironment.configStore.getConfig();
-        const web = config?.global?.environments?.web;
-        const value = web?.providers?.[provider]?.enabled;
-        return value === true ? 'true' : value === false ? 'false' : 'not-probed';
-      } catch { return 'not-probed'; }
-    })();
+  function projectAxes(ctx, provider) {
+    const enabled = !ctx.blocked && ctx.snapshot.enabledProviders?.includes(provider) === true;
+    const saved = enabled ? 'true' : 'false';
     let support = 'not-probed';
     try {
       const raw = String((deps.webProviderSupport && deps.webProviderSupport(provider)) || '');
@@ -925,9 +884,9 @@ export function createDiagnose(deps) {
     const stage3 = ctx.stage3;
     const stage4 = ctx.stage4;
     const stage5 = ctx.stage5;
-    const dependency = stage4?.status === 'PASS' ? 'ok' : stage4?.status === 'FAIL' ? 'failed' : 'not-probed';
+    const dependency = !stage4 ? 'not-probed' : stage4.path && stage4.identity !== 'mismatch' ? 'ok' : 'failed';
     const connection = stage3?.product ? 'ok' : 'not-probed';
-    const target = stage5?.targetId ? 'bound' : 'unbound';
+    const target = stage5?.targetId && stage5.bound ? 'bound' : 'unbound';
     // capability only claims what was actually measured: a successful read-only eval proves the
     // read-only JS path, nothing else.
     // capability 现在由**真跑过的六条只读探测**决定：全过 → available，部分过 → partial，
@@ -982,15 +941,10 @@ export function createDiagnose(deps) {
     return 'PASS';
   }
 
-  function firstReason(stages) {
-    for (const id of STAGE_IDS) {
-      const stage = stages[id];
-      if (!stage) continue;
-      if (stage.status === 'FAIL' || stage.status === 'UNKNOWN' || stage.status === 'WARN' || stage.status === 'SKIPPED') {
-        return (stage.reason || 'stage-' + id) + (stage.blockedBy ? ' (blockedBy:' + stage.blockedBy + ')' : '');
-      }
-    }
-    return null;
+  function firstReason(stages, status) {
+    const ordered = STAGE_IDS.map(id => stages[id]).filter(Boolean);
+    const stage = ordered.find(item => item.status === status) || ordered.find(item => item.status === 'SKIPPED');
+    return stage ? stage.reason || 'stage-' + stage.stageId : null;
   }
 
   return { handleHttp };
@@ -999,9 +953,11 @@ export function createDiagnose(deps) {
 /** Bound one stage; a timeout is UNKNOWN, never a silent PASS. */
 async function withBudget(stageId, budgetMs, factory, outerSignal) {
   const controller = new AbortController();
-  const onAbort = () => controller.abort();
+  let abortStage;
+  const aborted = new Promise(resolve => { abortStage = resolve; });
+  const onAbort = () => { controller.abort(); abortStage({ timeout: true }); };
   if (outerSignal) {
-    if (outerSignal.aborted) controller.abort();
+    if (outerSignal.aborted) onAbort();
     else outerSignal.addEventListener('abort', onAbort, { once: true });
   }
   let timer = null;
@@ -1014,7 +970,7 @@ async function withBudget(stageId, budgetMs, factory, outerSignal) {
   try {
     const result = await Promise.race([
       Promise.resolve().then(() => factory(controller.signal)).then((value) => ({ value })),
-      timeout,
+      timeout, aborted,
     ]);
     if (result.timeout) return { timeout: true, stageId };
     return result.value;

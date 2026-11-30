@@ -9,7 +9,10 @@ import { createInterface } from 'node:readline';
 import { blenderDesktopLaunch } from './hidden-window.js';
 import { blenderProjectVersion, isBlenderProjectName, saveBlenderProjectPreview } from './projects.js';
 import { createBlenderReferences, referenceError } from './references.js';
+import { blenderManifest } from '../../tools/blender/schema.js';
 
+const AGENT_BASELINE = blenderManifest.blenderBaseline;
+const BASELINE_VERSION = AGENT_BASELINE.split('.').map(Number);
 const SCRIPT = fileURLToPath(new URL('./viewport.py', import.meta.url));
 const SIZE = [960, 540];
 const TIMEOUT_MS = 20_000;
@@ -123,18 +126,23 @@ async function executable(override, name, platform = process.platform) {
   throw new ViewportError('BLENDER_DEPENDENCY_MISSING', `找不到可执行文件 ${name}。`, 503);
 }
 
-async function probeBlender(options = {}) {
-  const path = await executable(options.blenderExecutable || process.env.DSH_UI_TESTING_BLENDER, 'blender', options.platform || process.platform);
-  const execute = options.execFile || execFile;
+async function probeBlenderVersion(path, execute = execFile, signal) {
   const result = await new Promise((resolve, reject) => {
-    execute(path, ['--version'], { windowsHide: true, timeout: 10_000, encoding: 'utf8' }, (error, stdout, stderr) => {
+    execute(path, ['--version'], { windowsHide: true, timeout: 10_000, encoding: 'utf8', signal }, (error, stdout, stderr) => {
+      if (signal?.aborted) return reject(signal.reason);
       if (error) return reject(new ViewportError('BLENDER_PROBE_FAILED', '无法查询 Blender 版本。', 503));
       resolve(`${stdout || ''}\n${stderr || ''}`);
     });
   });
   const version = /Blender\s+(\d+\.\d+\.\d+)/u.exec(result)?.[1];
   if (!version) throw new ViewportError('BLENDER_PROBE_FAILED', 'Blender --version 输出无法识别。', 503);
-  return { available: true, path, version, baseline: '5.3.0', compatible: versionAtLeast(version) };
+  return version;
+}
+
+async function probeBlender(options = {}, signal) {
+  const path = await executable(options.blenderExecutable || process.env.DSH_UI_TESTING_BLENDER, 'blender', options.platform || process.platform);
+  const version = await probeBlenderVersion(path, options.execFile, signal);
+  return { available: true, path, version, baseline: AGENT_BASELINE, compatible: versionAtLeast(version), viewportOnly: isBlender45(version) };
 }
 
 function startProcess(path, args, options, spawnProcess = spawn) {
@@ -189,10 +197,15 @@ const SCENE_OPS = new Set(['collection.ensure', 'object.ensure', 'object.parent'
   'mesh.primitive', 'object.remove', 'material.ensure', 'material.assign', 'script.exec',
   'modifier.ensure', 'modifier.apply', 'uv.unwrap', 'material.preset', 'light.ensure', 'camera.ensure']);
 const SUPPORTED_OPS = new Set([...COMMAND_OPS, ...SCENE_OPS]);
-const BASELINE_VERSION = [5, 3, 0];
+
+function versionNumber(version) {
+  return typeof version === 'string' ? /^(\d+\.\d+\.\d+)(?: LTS)?$/u.exec(version)?.[1] ?? null : null;
+}
+
+const isBlender45 = (version) => version?.startsWith('4.5.') === true;
 
 function versionAtLeast(version, baseline = BASELINE_VERSION) {
-  const actual = String(version || '').split('.').slice(0, 3).map(Number);
+  const actual = version?.split('.').map(Number) ?? [];
   if (actual.length !== 3 || actual.some((part) => !Number.isInteger(part))) return false;
   for (let index = 0; index < baseline.length; index += 1) {
     if (actual[index] !== baseline[index]) return actual[index] > baseline[index];
@@ -394,8 +407,8 @@ export function createBlenderViewport(options = {}) {
       catch (error) { return Promise.reject(error); }
       return instance.command(request, signal, projectPath);
     },
-    probe() {
-      return probeBlender(options);
+    probe(signal) {
+      return probeBlender(options, signal);
     },
     /**
      * Explicitly bring the Blender instance up for a workspace.
@@ -481,6 +494,8 @@ function createBlenderInstance(options = {}) {
       windows ? Promise.resolve(null) : executable(options.xvfbExecutable || process.env.DSH_UI_TESTING_XVFB, 'Xvfb', platform),
       executable(options.blenderExecutable || process.env.DSH_UI_TESTING_BLENDER, 'blender', platform),
     ]);
+    // Blender 4.5 defaults to OpenGL, which produces black native window captures on Xvfb.
+    const version = windows ? null : await probeBlenderVersion(blender, options.execFile, signal).catch(() => null);
     signal.throwIfAborted();
     if (preferencesDirectory) {
       try {
@@ -492,7 +507,8 @@ function createBlenderInstance(options = {}) {
     const root = await mkdtemp(join(tmpdir(), 'dsh-blender-viewport-'));
     const frame = join(root, 'frame.png');
     const authority = join(root, 'authority');
-    runtime = { root, frame, runtimeGeneration: randomBytes(16).toString('hex'), projectPath: projectPath || process.env.DSH_UI_TESTING_BLEND_FILE || null };
+    const project = projectPath || (options.useDefaultProject === false ? null : process.env.DSH_UI_TESTING_BLEND_FILE) || null;
+    runtime = { root, frame, runtimeGeneration: randomBytes(16).toString('hex'), projectPath: project };
 
     const env = { ...process.env, LIBGL_ALWAYS_SOFTWARE: process.env.LIBGL_ALWAYS_SOFTWARE || '1',
       LP_NUM_THREADS: process.env.LP_NUM_THREADS || '4' };
@@ -533,7 +549,7 @@ function createBlenderInstance(options = {}) {
 
     const args = ['--factory-startup', '--disable-autoexec', '--enable-event-simulate', '-noaudio', '-t', '4',
       '-p', '0', '0', ...SIZE.map(String)];
-    const project = projectPath || process.env.DSH_UI_TESTING_BLEND_FILE;
+    if (isBlender45(version)) args.push('--gpu-backend', 'vulkan');
     if (project) {
       const info = isAbsolute(project) && /\.blend$/i.test(project) && await stat(project).catch(() => null);
       if (!info?.isFile()) throw new ViewportError('BLENDER_PROJECT_INVALID', 'Blender 工程须为可读的绝对 .blend 路径。', 503);
@@ -678,18 +694,26 @@ function createBlenderInstance(options = {}) {
       throw error;
     }
     if (request.op === 'hello') {
+      const version = versionNumber(response.result?.version);
       const supportedOps = response.result?.supportedOps;
       const supportedSet = Array.isArray(supportedOps) ? new Set(supportedOps) : null;
-      if (!versionAtLeast(response.result?.version)
-          || !supportedSet
-          || supportedSet.size !== SUPPORTED_OPS.size
-          || [...SUPPORTED_OPS].some((op) => !supportedSet.has(op))) {
-        lastCommand = { id: request.id, op: request.op, state: 'failed', reason: 'runtime-capability-mismatch' };
-        throw new ViewportError('BLENDER_VERSION_UNSUPPORTED', 'Blender 版本或受控 op 清单不兼容。', 503);
+      const opsMatch = supportedOps?.length === SUPPORTED_OPS.size && supportedSet !== null
+        && [...SUPPORTED_OPS].every((op) => supportedSet.has(op));
+      if (!versionAtLeast(version) || !opsMatch) {
+        current.hello = null;
+        const reason = !opsMatch ? 'op-set-mismatch' : version ? 'version-too-old' : 'invalid-version';
+        lastCommand = { id: request.id, op: request.op, state: 'failed', reason };
+        const message = {
+          'op-set-mismatch': '当前 Blender 实例的受控 op 清单与 Host 不一致。',
+          'version-too-old': `当前 Blender 实例为 ${version}，Agent 工具需要 ${AGENT_BASELINE} 或更新版本。`,
+          'invalid-version': '无法识别当前 Blender 实例在 hello 中返回的版本。',
+        }[reason];
+        const error = new ViewportError('BLENDER_VERSION_UNSUPPORTED', message, 503);
+        error.details = { reason, version, baseline: AGENT_BASELINE,
+          viewportOnly: reason === 'version-too-old' && isBlender45(version) };
+        throw error;
       }
-    }
-    if (request.op === 'hello') {
-      current.hello = { version: response.result.version, supportedOps: [...response.result.supportedOps] };
+      current.hello = { version, supportedOps: [...supportedOps] };
     }
     if (projectAction && response.result && Object.hasOwn(response.result, 'projectPath')) {
       current.projectPath = response.result.projectPath || null;

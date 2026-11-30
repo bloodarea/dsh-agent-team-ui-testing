@@ -122,11 +122,12 @@
             }
             const controlState = response.headers.get('X-DSH-Blender-Control-State');
             const checkpointHeader = response.headers.get('X-DSH-Blender-Checkpoint-Count');
-            const checkpointCount = checkpointHeader !== null && /^\d+$/u.test(checkpointHeader) ? Number(checkpointHeader) : NaN;
-            if (!['idle', 'interacting', 'paused'].includes(controlState) || !Number.isSafeInteger(checkpointCount)) {
+            const checkpointCount = checkpointHeader !== null && /^\d+$/u.test(checkpointHeader) ? Number(checkpointHeader) : null;
+            const controlAvailable = controlState !== 'unavailable';
+            if (controlAvailable ? (!['idle', 'interacting', 'paused'].includes(controlState) || !Number.isSafeInteger(checkpointCount))
+              : checkpointHeader !== null) {
               throw new Error('Blender 控制读回不可用，请确认 Host 和面板已重新加载。');
             }
-            if (!controller.signal.aborted) onStatus(current => ({ ...current, controlState, checkpointCount, controlScope: scope }));
             const shading = response.headers.get('X-DSH-Blender-Shading');
             const workspace = response.headers.get('X-DSH-Blender-Workspace');
             const reportedProject = response.headers.get('X-DSH-Blender-Project');
@@ -140,9 +141,9 @@
             if (!controller.signal.aborted) {
               setFrame({ images, started, generation: frameGeneration, content, shading, workspace, project: currentProject });
               setFailure('');
-              // Keep human-control and checkpoint readings fresh even while the viewport
-              // is stationary. This only requests background frames; it never focuses Blender.
-              controlRefresh = setTimeout(() => { void refresh(); }, controlState === 'interacting' ? 350 : 1000);
+              onStatus(current => ({ ...current, controlState, checkpointCount, controlScope: scope }));
+              // Keep human-control and checkpoint readings fresh while the viewport is stationary.
+              if (controlAvailable) controlRefresh = setTimeout(() => { void refresh(); }, controlState === 'interacting' ? 350 : 1000);
               if (response.headers.get('X-DSH-Blender-Playing') === '1') {
                 playbackRefresh = setTimeout(() => { void refresh(); }, 50);
               }

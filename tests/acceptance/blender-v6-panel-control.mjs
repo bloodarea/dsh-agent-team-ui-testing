@@ -199,7 +199,7 @@ function statusComponent() {
   const h = (type, props, ...children) => typeof type === 'function' ? type(props)
     : ({ type, props: props ?? {}, children: children.flat(Infinity).filter(Boolean) });
   const scope = {};
-  const context = vm.createContext({ h, blenderSessionScope: scope, blenderRecentScope: {},
+  const context = vm.createContext({ h, env: 'three-d', envHasFeature: () => false, blenderSessionScope: scope, blenderRecentScope: {},
     blenderView: true, blenderSizeError: '', blenderStatus: { controlScope: scope, controlState: 'idle', checkpointCount: 2 },
     annotOn: false, mode: 'idle', remote: {}, MODE_LABEL: { idle: '空闲', human: '人类接管', agent: 'Agent 操作中' },
     transportKind: 'ws', fps: 0, frameMs: 0, annotSelectionCount: () => 0,
@@ -224,6 +224,12 @@ test('Blender control state occupies the leftmost status slot and follows scoped
     assert.equal(status.children.at(-1), label);
     assert.equal(status.props['data-checkpoint-count'], 2);
   }
+  context.blenderStatus.controlState = 'unavailable';
+  context.blenderStatus.checkpointCount = null;
+  const preview = render().children[0];
+  assert.equal(preview.children.at(-1), '仅视口');
+  assert.equal(preview.props['data-checkpoint-count'], '');
+  context.blenderStatus.controlState = 'paused';
   context.annotOn = true;
   assert.equal(render().children[0].children.at(-1), '标注中');
   context.annotOn = false;

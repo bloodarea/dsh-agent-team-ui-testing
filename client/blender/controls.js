@@ -2,12 +2,13 @@
       const observed = status.controlScope === scope;
       const controlState = observed ? status.controlState : null;
       const checkpointCount = observed ? status.checkpointCount : null;
-      const labels = { idle: '空闲', interacting: '人类操作中', paused: '已暂停接管' };
+      const labels = { idle: '空闲', interacting: '人类操作中', paused: '已暂停接管', unavailable: '仅视口' };
       const modes = { idle: 'idle', interacting: 'human', paused: 'human' };
       return h('span', { className: 'utb-mode', role: 'status', 'aria-live': 'polite',
         'data-mode': modes[controlState] || 'unknown', 'data-utb-blender-control-badge': '',
         'data-control-state': controlState || 'unknown', 'data-checkpoint-count': checkpointCount ?? '',
-        title: `当前控制状态；可用检查点：${checkpointCount ?? '未知'}` },
+        title: controlState === 'unavailable' ? '当前 Blender 实例可操作视口，Agent 控制和检查点不可用。'
+          : `当前控制状态。可用检查点 ${checkpointCount ?? '未知'}` },
       h('span', { className: 'utb-dot', 'aria-hidden': true }),
       annotating ? '标注中' : labels[controlState] || '控制状态待确认');
     }

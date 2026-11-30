@@ -69,7 +69,7 @@
       agent: '理解任务目标，发起工具调用并消费诊断结果',
       controller: '统一调度，选择能力与执行路径',
       interface: '通过通信接口传递命令、事件与会话数据',
-      backend: '调用浏览器调试执行后端执行操作',
+      backend: '检查运行时依赖并执行受支持的调试操作',
       target: '提供实际运行状态与调试证据',
     };
 
@@ -174,9 +174,6 @@
     const DIAG_RUN_ROWS = 8;
     /** 能力就绪的检查项最多显示三行；每张卡片都按三行占位（悬停看全部）。 */
     const DIAG_CHECK_LINES = 3;
-    /** 最近一次 run，按 envId/providerId 保留：重进诊断页显示它，但不重放动画、不自动重跑。 */
-    const DIAG_RUNS = new Map();
-    const diagRunKey = (groupId, providerId) => (groupId || '') + '/' + (providerId || '');
     /**
      * 五态在界面上**只写中文**：大写状态码是给调用方 agent 的，留在 `data-uts-*-state` 属性与
      * NDJSON 里，不挤进可见文案。没有中文的非五态值（如事件流的 `INFO`）原样返回，不编造。
@@ -224,6 +221,12 @@
       'adapter-unresolved': '没取到该运行环境的执行适配器',
       'no-runtime-entry': '插件还没建立运行时入口',
       'busy': '插件正在处理别的操作，稍后再试',
+      'blender-not-running': '当前诊断作用域没有运行中的 Blender 实例',
+      'blender-agent-incompatible': 'Blender 版本或操作清单不满足 Agent 工具要求',
+      'blender-start-failed': '无法启动 Blender 测试实例',
+      'blender-handshake-failed': 'Blender 命令握手未完成',
+      'blender-dependency-unavailable': '无法读取 Blender 可执行文件或版本',
+      'blender-view-unavailable': '无法读回 Blender 视口',
       'browser-not-running': '浏览器未运行',
       'provider-mismatch': '实际在跑的浏览器与所选运行环境不一致',
       'cdp-protocol-error': '浏览器调试协议返回错误',
@@ -291,6 +294,11 @@
       'Failed to fetch': '连不上宿主（请求失败）',
       'stage-start': '阶段开始',
       'stage-end': '阶段结束',
+      'blender-hello': '命令握手',
+      'blender-version': '安装版本',
+      'blender-agent-version': '代理工具版本要求',
+      'blender-frame': '视口画面',
+      'blender-view': '视口读回',
       'readonly-eval': '只读求值',
       'target-list': '目标列表',
       'snapshot': '快照',
@@ -334,7 +342,7 @@
     // five-node chain. It now opens in its own frame-wide overlay; the settings page only keeps the
     // entry buttons. State is module-level so both entry points live in the same bundle.
     const diagOverlayStore = {
-      state: { open: false, groupId: '', providerId: '', trigger: null },
+      state: { open: false, groupId: '', trigger: null },
       listeners: new Set(),
     };
     function diagOverlayGet() { return diagOverlayStore.state; }
@@ -348,11 +356,11 @@
       diagOverlayStore.listeners.add(listener);
       return () => { diagOverlayStore.listeners.delete(listener); };
     }
-    function openDiagnostics(groupId, providerId, trigger) {
-      // Prefer the element that actually opened the overlay (the card button): a keyboard/secondary
-      // activation may leave document.activeElement on <body>, and focus must come back to the card.
+    function openDiagnostics(groupId, trigger) {
+      // Prefer the element that actually opened the overlay (the group button): a keyboard/secondary
+      // activation may leave document.activeElement on <body>, and focus must come back to the group action.
       const active = trigger || (typeof document !== 'undefined' ? document.activeElement : null);
-      diagOverlaySet({ open: true, groupId: groupId || '', providerId: providerId || '', trigger: active || null });
+      diagOverlaySet({ open: true, groupId, trigger: active || null });
     }
     function closeDiagnostics() {
       diagOverlaySet({ open: false });
@@ -387,7 +395,7 @@
      * asks for it. The caller owns the AbortController: leaving the page aborts the stream (the
      * Host then stops the run — it does not keep executing behind a closed page).
      */
-    async function startDiagnoseRun({ provider, environment, mode, signal, onEvent }) {
+    async function startDiagnoseRun({ environment, mode, signal, onEvent }) {
       const response = await fetch(HOST_BASE + '/diagnose', {
         method: 'POST',
         credentials: 'same-origin',
@@ -403,7 +411,6 @@
         // `environment` 是"要诊断哪个目标环境"：诊断不该被面板当前的视图选择影响
         // （没有选项时快照会解析成空态视图，那会让阶段 2 报 adapter-unresolved）。
         body: JSON.stringify({
-          provider: provider || undefined,
           environment: environment || undefined,
           mode: mode || 'observe',
           requestId: diagRequestId(),
@@ -448,7 +455,7 @@
       next.stages = Object.assign({}, run.stages);
       if (event.type === 'run-start') {
         next.runId = event.runId || '';
-        next.provider = event.provider || run.provider;
+        next.provider = event.provider || '';
         next.mode = event.mode || run.mode;
         next.phase = 'running';
         next.startedAt = event.startedAt || null;
@@ -515,32 +522,34 @@
         stage && stage.blockedBy !== null && stage.blockedBy !== undefined ? '阻塞于阶段 ' + String(stage.blockedBy) : '',
         stage && stage.durationMs !== null && stage.durationMs !== undefined ? '耗时 ' + String(stage.durationMs) + 'ms' : '',
         phase === 'running' ? '本段正在检查' : '',
+        ...(stage?.checks || []).map(item => diagTermLabel(item.id) + ' · ' + diagTermLabel(item.status) + (item.detail ? '\n' + item.detail : '')),
       ].filter(Boolean).join('\n');
     }
 
-    function diagRunModel(run, target) {
+    function diagRunModel(run, target, environment) {
       const current = run || diagEmptyRun(target && target.id);
       const stages = current.stages || {};
       const stageOf = (id) => stages[id] || null;
       const stateOf = (id) => (stageOf(id) ? stageOf(id).status : 'UNKNOWN');
-      const chain = (target && target.chain) || {};
-      const interfaceName = chain.communication ? String(chain.communication) : 'CDP';
-      const interfaceNameWithSuffix = /接口$/.test(interfaceName) ? interfaceName : interfaceName + '接口';
-      const backendName = chain.backend ? String(chain.backend) : 'Chromium DevTools';
-      const targetName = target && (target.name || target.id) ? String(target.name || target.id) : 'Chrome';
+      const isBlender = environment === 'three-d';
+      const chain = target?.chain || {};
+      const interfaceName = chain.communication || (isBlender ? 'Blender Python' : '调试接口');
+      const backendName = chain.backend || (isBlender ? 'Blender 视口后端' : '调试后端');
+      const targetName = target?.name
+        ? target.name + (isBlender ? ' 3D 视口' : ' 页面') : '未选择运行环境';
       const nodeSubs = {
-        1: '检查宿主集成、工具注册及调用通道',
+        1: isBlender ? '检查 Blender 工具注册和准入' : '检查宿主集成、工具注册及调用通道',
         2: '检查插件 Core、配置和调度能力',
-        3: '执行通信接口探测',
-        4: '检查执行后端及依赖可用性',
-        5: '查询目标列表，验证目标绑定与连接状态',
+        3: isBlender ? '检查 Blender 命令握手' : '执行通信接口探测',
+        4: isBlender ? '检查 Blender 可执行文件和版本' : '检查执行后端及依赖可用性',
+        5: isBlender ? '验证 Blender 实例与视口读回' : '查询标签页并验证调试目标',
       };
       const nodes = [
         { index: 1, id: 'agent', name: 'DeepSeekHarness', role: 'AI代理', sub: nodeSubs[1], state: stateOf('1'), stage: stageOf('1') },
         { index: 2, id: 'controller', name: 'dsh-agent-team-ui-testing', role: '调试控制器', sub: nodeSubs[2], state: stateOf('2'), stage: stageOf('2') },
-        { index: 3, id: 'interface', name: interfaceNameWithSuffix, role: '通信接口', sub: nodeSubs[3], state: stateOf('3'), stage: stageOf('3') },
+        { index: 3, id: 'interface', name: interfaceName, role: '通信接口', sub: nodeSubs[3], state: stateOf('3'), stage: stageOf('3') },
         { index: 4, id: 'backend', name: backendName, role: '调试后端', sub: nodeSubs[4], state: stateOf('4'), stage: stageOf('4') },
-        { index: 5, id: 'target', name: targetName + '页面', role: '目标运行环境', sub: nodeSubs[5], state: stateOf('5'), stage: stageOf('5') },
+        { index: 5, id: 'target', name: targetName, role: '目标运行环境', sub: nodeSubs[5], state: stateOf('5'), stage: stageOf('5') },
       ];
       const edgeState = (up, down) => {
         if (up === 'FAIL' || down === 'FAIL') return 'FAIL';
@@ -557,8 +566,8 @@
       const edges = [
         { index: 1, state: edgeState(nodes[0].state, nodes[1].state), label: '指令', live: liveEdge(2) },
         { index: 2, state: edgeState(nodes[1].state, nodes[2].state), label: '标准化命令', live: liveEdge(3) },
-        { index: 3, state: edgeState(nodes[2].state, nodes[3].state), label: interfaceName + ' 通信', live: liveEdge(4) },
-        { index: 4, state: edgeState(nodes[3].state, nodes[4].state), label: liveEdge(5) ? interfaceName + ' 会话正常' : '等待目标绑定', live: liveEdge(5) },
+        { index: 3, state: edgeState(nodes[2].state, nodes[3].state), label: '通信', live: liveEdge(4) },
+        { index: 4, state: edgeState(nodes[3].state, nodes[4].state), label: liveEdge(5) ? '目标检查通过' : '目标检查', live: liveEdge(5) },
       ];
       for (const edge of edges) if (edge.state !== 'PASS') edge.live = false;
       const duties = nodes.map((node) => ({ node: node.id, name: node.name, text: DIAG_DUTY_TEXT[node.id] || '' }));
@@ -712,15 +721,6 @@
         out[providerId] = Boolean(value && value.enabled === true);
       }
       return out;
-    }
-
-    /**
-     * The execution provider the Host resolved for this scope. Read from `resolved.provider`, never
-     * inferred from the checkboxes: the switch says "may use", this says "will use".
-     */
-    function currentProviderFromState(state) {
-      const resolved = state && state.resolved && typeof state.resolved === 'object' ? state.resolved : null;
-      return resolved && typeof resolved.provider === 'string' ? resolved.provider : '';
     }
 
     /**

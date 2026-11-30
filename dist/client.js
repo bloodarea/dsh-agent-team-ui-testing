@@ -2842,12 +2842,13 @@ window.__ModuleLoader__.load({
       const observed = status.controlScope === scope;
       const controlState = observed ? status.controlState : null;
       const checkpointCount = observed ? status.checkpointCount : null;
-      const labels = { idle: '空闲', interacting: '人类操作中', paused: '已暂停接管' };
+      const labels = { idle: '空闲', interacting: '人类操作中', paused: '已暂停接管', unavailable: '仅视口' };
       const modes = { idle: 'idle', interacting: 'human', paused: 'human' };
       return h('span', { className: 'utb-mode', role: 'status', 'aria-live': 'polite',
         'data-mode': modes[controlState] || 'unknown', 'data-utb-blender-control-badge': '',
         'data-control-state': controlState || 'unknown', 'data-checkpoint-count': checkpointCount ?? '',
-        title: `当前控制状态；可用检查点：${checkpointCount ?? '未知'}` },
+        title: controlState === 'unavailable' ? '当前 Blender 实例可操作视口，Agent 控制和检查点不可用。'
+          : `当前控制状态。可用检查点 ${checkpointCount ?? '未知'}` },
       h('span', { className: 'utb-dot', 'aria-hidden': true }),
       annotating ? '标注中' : labels[controlState] || '控制状态待确认');
     }
@@ -3695,11 +3696,12 @@ window.__ModuleLoader__.load({
             }
             const controlState = response.headers.get('X-DSH-Blender-Control-State');
             const checkpointHeader = response.headers.get('X-DSH-Blender-Checkpoint-Count');
-            const checkpointCount = checkpointHeader !== null && /^\d+$/u.test(checkpointHeader) ? Number(checkpointHeader) : NaN;
-            if (!['idle', 'interacting', 'paused'].includes(controlState) || !Number.isSafeInteger(checkpointCount)) {
+            const checkpointCount = checkpointHeader !== null && /^\d+$/u.test(checkpointHeader) ? Number(checkpointHeader) : null;
+            const controlAvailable = controlState !== 'unavailable';
+            if (controlAvailable ? (!['idle', 'interacting', 'paused'].includes(controlState) || !Number.isSafeInteger(checkpointCount))
+              : checkpointHeader !== null) {
               throw new Error('Blender 控制读回不可用，请确认 Host 和面板已重新加载。');
             }
-            if (!controller.signal.aborted) onStatus(current => ({ ...current, controlState, checkpointCount, controlScope: scope }));
             const shading = response.headers.get('X-DSH-Blender-Shading');
             const workspace = response.headers.get('X-DSH-Blender-Workspace');
             const reportedProject = response.headers.get('X-DSH-Blender-Project');
@@ -3713,9 +3715,9 @@ window.__ModuleLoader__.load({
             if (!controller.signal.aborted) {
               setFrame({ images, started, generation: frameGeneration, content, shading, workspace, project: currentProject });
               setFailure('');
-              // Keep human-control and checkpoint readings fresh even while the viewport
-              // is stationary. This only requests background frames; it never focuses Blender.
-              controlRefresh = setTimeout(() => { void refresh(); }, controlState === 'interacting' ? 350 : 1000);
+              onStatus(current => ({ ...current, controlState, checkpointCount, controlScope: scope }));
+              // Keep human-control and checkpoint readings fresh while the viewport is stationary.
+              if (controlAvailable) controlRefresh = setTimeout(() => { void refresh(); }, controlState === 'interacting' ? 350 : 1000);
               if (response.headers.get('X-DSH-Blender-Playing') === '1') {
                 playbackRefresh = setTimeout(() => { void refresh(); }, 50);
               }
@@ -11967,8 +11969,8 @@ h('div', { className: 'utb-bar' },
           plannedTarget('three-unity', 'Unity 三维应用', 'Unity Player 中的交互式三维场景', {
             communication: 'RPC / IPC', backend: 'Unity 调试辅助程序（待选）',
           }),
-          { id: 'blender', name: 'Blender', note: '启用 3D 视图后，在调试视图中打开 Blender 纯视口。',
-            chain: { communication: 'Blender Python / PNG', backend: 'Blender 3D 视口' }, state: 'preview' },
+          { id: 'blender', name: 'Blender', note: '在调试视图中预览 Blender 工程，并检查场景与视口。',
+            chain: { communication: 'Blender Python / PNG', backend: 'Blender 视口后端' }, state: 'supported' },
           plannedTarget('3dsmax', '3ds Max', '3ds Max 场景、模型与材质编辑器', {
             communication: 'RPC / IPC（MAXScript 待评估）', backend: '3ds Max 脚本与辅助程序（待实现）',
           }),
@@ -12016,14 +12018,12 @@ h('div', { className: 'utb-bar' },
 .uts-card-title { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .uts-card-switch { flex: none; display: inline-flex; align-items: center; }
 .uts-card-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: auto; }
-.uts-card-actions { display: flex; gap: 6px; }
-.uts-card-foot .uts-card-actions { margin: 0 0 0 auto; }
-.uts-diagnose-btn { box-sizing: border-box; padding: 2px 8px; font: inherit; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); background: transparent; border: .5px solid var(--dsw-alias-border-l2); border-radius: 6px; cursor: pointer; }
+.uts-diagnose-btn { flex: none; box-sizing: border-box; padding: 2px 8px; font: inherit; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); background: transparent; border: .5px solid var(--dsw-alias-border-l2); border-radius: 6px; cursor: pointer; }
 .uts-diagnose-btn:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l1); }
 .uts-diagnostics .uts-axes { margin-top: 8px; }
 .uts-diagnostics .uts-head-row { gap: 8px; }
 .uts-group-env { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 2px 8px; font-size: 12px; font-weight: 400; color: var(--dsw-alias-label-secondary); }
-.uts-group-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 4px 8px; font: inherit; font-weight: 600; line-height: 20px; color: var(--dsw-alias-label-primary); text-align: left; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+.uts-group-toggle { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 8px; margin: 0; padding: 4px 8px; font: inherit; font-weight: 600; line-height: 20px; color: var(--dsw-alias-label-primary); text-align: left; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
 .uts-group-toggle:hover { background: var(--dsw-alias-bg-layer-2); }
 .uts-group-toggle:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .uts-group-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -12093,7 +12093,7 @@ h('div', { className: 'utb-bar' },
 .uts-diag-panel-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
 .uts-diag-panel-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 20px; }
 .uts-diag-flow { margin: 0; font-size: 10px; line-height: 15px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
-.uts-diag-chain-scroll { overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
+.uts-diag-chain-scroll { min-width: 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
 .uts-diag-chain { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr) 56px minmax(0, 1fr) 56px minmax(0, 1fr) 56px minmax(0, 1fr); align-items: center; min-width: 760px; padding-top: 16px; }
 /* 纯装饰导轨（不承载状态）：虚线 + 右端静态小点，颜色只取中性值。 */
 .uts-diag-rail { position: absolute; left: 7.5%; right: 7.5%; top: 4px; height: 0; border-top: 1px dashed color-mix(in srgb, var(--dsw-alias-label-tertiary) 55%, transparent); pointer-events: none; }
@@ -12187,8 +12187,8 @@ h('div', { className: 'utb-bar' },
   .uts-diag-edge[data-uts-edge-live="true"] .uts-diag-edge-dot { animation: none; }
   .uts-diag-node[data-uts-stage-phase="running"] { animation: none; }
 }
-.uts-diag-modal-overlay { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); pointer-events: auto; }
-.uts-diag-modal-panel { box-sizing: border-box; position: relative; display: flex; flex-direction: column; width: min(1180px, 94vw); max-height: 86vh; overflow: auto; border-radius: 14px; border: .5px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); box-shadow: 0 24px 64px rgba(0, 0, 0, .32); }
+.uts-diag-modal-overlay { position: fixed; inset: 0; box-sizing: border-box; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); pointer-events: auto; }
+.uts-diag-modal-panel { box-sizing: border-box; position: relative; display: flex; flex-direction: column; width: min(1180px, 100%); min-width: 0; max-height: min(86vh, 100%); overflow: auto; border-radius: 14px; border: .5px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); box-shadow: 0 24px 64px rgba(0, 0, 0, .32); }
 .uts-diag-modal-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; border-bottom: .5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }
 .uts-diag-modal-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .uts-diag-modal-close { flex: none; }
@@ -12270,7 +12270,7 @@ h('div', { className: 'utb-bar' },
       agent: '理解任务目标，发起工具调用并消费诊断结果',
       controller: '统一调度，选择能力与执行路径',
       interface: '通过通信接口传递命令、事件与会话数据',
-      backend: '调用浏览器调试执行后端执行操作',
+      backend: '检查运行时依赖并执行受支持的调试操作',
       target: '提供实际运行状态与调试证据',
     };
 
@@ -12375,9 +12375,6 @@ h('div', { className: 'utb-bar' },
     const DIAG_RUN_ROWS = 8;
     /** 能力就绪的检查项最多显示三行；每张卡片都按三行占位（悬停看全部）。 */
     const DIAG_CHECK_LINES = 3;
-    /** 最近一次 run，按 envId/providerId 保留：重进诊断页显示它，但不重放动画、不自动重跑。 */
-    const DIAG_RUNS = new Map();
-    const diagRunKey = (groupId, providerId) => (groupId || '') + '/' + (providerId || '');
     /**
      * 五态在界面上**只写中文**：大写状态码是给调用方 agent 的，留在 `data-uts-*-state` 属性与
      * NDJSON 里，不挤进可见文案。没有中文的非五态值（如事件流的 `INFO`）原样返回，不编造。
@@ -12425,6 +12422,12 @@ h('div', { className: 'utb-bar' },
       'adapter-unresolved': '没取到该运行环境的执行适配器',
       'no-runtime-entry': '插件还没建立运行时入口',
       'busy': '插件正在处理别的操作，稍后再试',
+      'blender-not-running': '当前诊断作用域没有运行中的 Blender 实例',
+      'blender-agent-incompatible': 'Blender 版本或操作清单不满足 Agent 工具要求',
+      'blender-start-failed': '无法启动 Blender 测试实例',
+      'blender-handshake-failed': 'Blender 命令握手未完成',
+      'blender-dependency-unavailable': '无法读取 Blender 可执行文件或版本',
+      'blender-view-unavailable': '无法读回 Blender 视口',
       'browser-not-running': '浏览器未运行',
       'provider-mismatch': '实际在跑的浏览器与所选运行环境不一致',
       'cdp-protocol-error': '浏览器调试协议返回错误',
@@ -12492,6 +12495,11 @@ h('div', { className: 'utb-bar' },
       'Failed to fetch': '连不上宿主（请求失败）',
       'stage-start': '阶段开始',
       'stage-end': '阶段结束',
+      'blender-hello': '命令握手',
+      'blender-version': '安装版本',
+      'blender-agent-version': '代理工具版本要求',
+      'blender-frame': '视口画面',
+      'blender-view': '视口读回',
       'readonly-eval': '只读求值',
       'target-list': '目标列表',
       'snapshot': '快照',
@@ -12535,7 +12543,7 @@ h('div', { className: 'utb-bar' },
     // five-node chain. It now opens in its own frame-wide overlay; the settings page only keeps the
     // entry buttons. State is module-level so both entry points live in the same bundle.
     const diagOverlayStore = {
-      state: { open: false, groupId: '', providerId: '', trigger: null },
+      state: { open: false, groupId: '', trigger: null },
       listeners: new Set(),
     };
     function diagOverlayGet() { return diagOverlayStore.state; }
@@ -12549,11 +12557,11 @@ h('div', { className: 'utb-bar' },
       diagOverlayStore.listeners.add(listener);
       return () => { diagOverlayStore.listeners.delete(listener); };
     }
-    function openDiagnostics(groupId, providerId, trigger) {
-      // Prefer the element that actually opened the overlay (the card button): a keyboard/secondary
-      // activation may leave document.activeElement on <body>, and focus must come back to the card.
+    function openDiagnostics(groupId, trigger) {
+      // Prefer the element that actually opened the overlay (the group button): a keyboard/secondary
+      // activation may leave document.activeElement on <body>, and focus must come back to the group action.
       const active = trigger || (typeof document !== 'undefined' ? document.activeElement : null);
-      diagOverlaySet({ open: true, groupId: groupId || '', providerId: providerId || '', trigger: active || null });
+      diagOverlaySet({ open: true, groupId, trigger: active || null });
     }
     function closeDiagnostics() {
       diagOverlaySet({ open: false });
@@ -12588,7 +12596,7 @@ h('div', { className: 'utb-bar' },
      * asks for it. The caller owns the AbortController: leaving the page aborts the stream (the
      * Host then stops the run — it does not keep executing behind a closed page).
      */
-    async function startDiagnoseRun({ provider, environment, mode, signal, onEvent }) {
+    async function startDiagnoseRun({ environment, mode, signal, onEvent }) {
       const response = await fetch(HOST_BASE + '/diagnose', {
         method: 'POST',
         credentials: 'same-origin',
@@ -12604,7 +12612,6 @@ h('div', { className: 'utb-bar' },
         // `environment` 是"要诊断哪个目标环境"：诊断不该被面板当前的视图选择影响
         // （没有选项时快照会解析成空态视图，那会让阶段 2 报 adapter-unresolved）。
         body: JSON.stringify({
-          provider: provider || undefined,
           environment: environment || undefined,
           mode: mode || 'observe',
           requestId: diagRequestId(),
@@ -12649,7 +12656,7 @@ h('div', { className: 'utb-bar' },
       next.stages = Object.assign({}, run.stages);
       if (event.type === 'run-start') {
         next.runId = event.runId || '';
-        next.provider = event.provider || run.provider;
+        next.provider = event.provider || '';
         next.mode = event.mode || run.mode;
         next.phase = 'running';
         next.startedAt = event.startedAt || null;
@@ -12716,32 +12723,34 @@ h('div', { className: 'utb-bar' },
         stage && stage.blockedBy !== null && stage.blockedBy !== undefined ? '阻塞于阶段 ' + String(stage.blockedBy) : '',
         stage && stage.durationMs !== null && stage.durationMs !== undefined ? '耗时 ' + String(stage.durationMs) + 'ms' : '',
         phase === 'running' ? '本段正在检查' : '',
+        ...(stage?.checks || []).map(item => diagTermLabel(item.id) + ' · ' + diagTermLabel(item.status) + (item.detail ? '\n' + item.detail : '')),
       ].filter(Boolean).join('\n');
     }
 
-    function diagRunModel(run, target) {
+    function diagRunModel(run, target, environment) {
       const current = run || diagEmptyRun(target && target.id);
       const stages = current.stages || {};
       const stageOf = (id) => stages[id] || null;
       const stateOf = (id) => (stageOf(id) ? stageOf(id).status : 'UNKNOWN');
-      const chain = (target && target.chain) || {};
-      const interfaceName = chain.communication ? String(chain.communication) : 'CDP';
-      const interfaceNameWithSuffix = /接口$/.test(interfaceName) ? interfaceName : interfaceName + '接口';
-      const backendName = chain.backend ? String(chain.backend) : 'Chromium DevTools';
-      const targetName = target && (target.name || target.id) ? String(target.name || target.id) : 'Chrome';
+      const isBlender = environment === 'three-d';
+      const chain = target?.chain || {};
+      const interfaceName = chain.communication || (isBlender ? 'Blender Python' : '调试接口');
+      const backendName = chain.backend || (isBlender ? 'Blender 视口后端' : '调试后端');
+      const targetName = target?.name
+        ? target.name + (isBlender ? ' 3D 视口' : ' 页面') : '未选择运行环境';
       const nodeSubs = {
-        1: '检查宿主集成、工具注册及调用通道',
+        1: isBlender ? '检查 Blender 工具注册和准入' : '检查宿主集成、工具注册及调用通道',
         2: '检查插件 Core、配置和调度能力',
-        3: '执行通信接口探测',
-        4: '检查执行后端及依赖可用性',
-        5: '查询目标列表，验证目标绑定与连接状态',
+        3: isBlender ? '检查 Blender 命令握手' : '执行通信接口探测',
+        4: isBlender ? '检查 Blender 可执行文件和版本' : '检查执行后端及依赖可用性',
+        5: isBlender ? '验证 Blender 实例与视口读回' : '查询标签页并验证调试目标',
       };
       const nodes = [
         { index: 1, id: 'agent', name: 'DeepSeekHarness', role: 'AI代理', sub: nodeSubs[1], state: stateOf('1'), stage: stageOf('1') },
         { index: 2, id: 'controller', name: 'dsh-agent-team-ui-testing', role: '调试控制器', sub: nodeSubs[2], state: stateOf('2'), stage: stageOf('2') },
-        { index: 3, id: 'interface', name: interfaceNameWithSuffix, role: '通信接口', sub: nodeSubs[3], state: stateOf('3'), stage: stageOf('3') },
+        { index: 3, id: 'interface', name: interfaceName, role: '通信接口', sub: nodeSubs[3], state: stateOf('3'), stage: stageOf('3') },
         { index: 4, id: 'backend', name: backendName, role: '调试后端', sub: nodeSubs[4], state: stateOf('4'), stage: stageOf('4') },
-        { index: 5, id: 'target', name: targetName + '页面', role: '目标运行环境', sub: nodeSubs[5], state: stateOf('5'), stage: stageOf('5') },
+        { index: 5, id: 'target', name: targetName, role: '目标运行环境', sub: nodeSubs[5], state: stateOf('5'), stage: stageOf('5') },
       ];
       const edgeState = (up, down) => {
         if (up === 'FAIL' || down === 'FAIL') return 'FAIL';
@@ -12758,8 +12767,8 @@ h('div', { className: 'utb-bar' },
       const edges = [
         { index: 1, state: edgeState(nodes[0].state, nodes[1].state), label: '指令', live: liveEdge(2) },
         { index: 2, state: edgeState(nodes[1].state, nodes[2].state), label: '标准化命令', live: liveEdge(3) },
-        { index: 3, state: edgeState(nodes[2].state, nodes[3].state), label: interfaceName + ' 通信', live: liveEdge(4) },
-        { index: 4, state: edgeState(nodes[3].state, nodes[4].state), label: liveEdge(5) ? interfaceName + ' 会话正常' : '等待目标绑定', live: liveEdge(5) },
+        { index: 3, state: edgeState(nodes[2].state, nodes[3].state), label: '通信', live: liveEdge(4) },
+        { index: 4, state: edgeState(nodes[3].state, nodes[4].state), label: liveEdge(5) ? '目标检查通过' : '目标检查', live: liveEdge(5) },
       ];
       for (const edge of edges) if (edge.state !== 'PASS') edge.live = false;
       const duties = nodes.map((node) => ({ node: node.id, name: node.name, text: DIAG_DUTY_TEXT[node.id] || '' }));
@@ -12913,15 +12922,6 @@ h('div', { className: 'utb-bar' },
         out[providerId] = Boolean(value && value.enabled === true);
       }
       return out;
-    }
-
-    /**
-     * The execution provider the Host resolved for this scope. Read from `resolved.provider`, never
-     * inferred from the checkboxes: the switch says "may use", this says "will use".
-     */
-    function currentProviderFromState(state) {
-      const resolved = state && state.resolved && typeof state.resolved === 'object' ? state.resolved : null;
-      return resolved && typeof resolved.provider === 'string' ? resolved.provider : '';
     }
 
     /**
@@ -13292,13 +13292,6 @@ h('div', { className: 'utb-bar' },
         h('span', { className: 'uts-switch-track', 'aria-hidden': true }, h('span', { className: 'uts-switch-thumb' })));
     }
 
-    /**
-     * 第五节点目标卡片：名称 + 启用分开关，页脚左侧「可用」（已实现）/「未支持 · 未接入」（灰字占位）、右侧「诊断」。
-     *
-     * 不再显示的东西：当前使用 / 未选中标签（开关已经反映启用状态）、已实现 / 未支持 / 未接入
-     * 标签（改用「可用」一枚）、接口 / 执行端（③④，在诊断页）、依赖状态（诊断页六轴之一）。
-     * 不显示任何写死版本：启用状态来自 Host 配置，目标状态来自 Host 就绪结果。
-     */
     function TargetEnvCard(props) {
       const target = props.target || {};
       const configReady = props.configReady === true;
@@ -13352,42 +13345,20 @@ h('div', { className: 'utb-bar' },
               }))),
           // 说明统一压到两行（超出省略，完整文字在 title 里）：卡片不再因为说明多一行就高低不齐。
           target.note ? h('div', { className: 'uts-card-note', title: target.note }, target.note) : null,
-          // 卡片页脚：左边是状态槽（已实现一枚绿色「可用」；未实现一行灰字「未支持 / 未接入」），
-          // 右边固定「诊断」按钮，永远贴右下角。原来的 已实现/未支持/未接入 标签样式（药丸）不再用，
-          // 未实现只作灰字占位，避免它和「可用」抢同一层的视觉重量。
           h('div', { className: 'uts-card-foot' },
             providerSupported
-              ? h('span', {
-                className: 'uts-tag uts-available-tag',
-                'data-uts-tag': 'supported',
-                'data-uts-available': 'true',
-              }, '可用')
-              // 未实现也占住左槽位（灰色小字，非标签）：不然整行只剩右侧按钮，左轻右重。
-              : h('span', {
-                className: 'uts-card-state',
-                'data-uts-card-state': target.state || 'planned',
-              }, stateText),
-            h('div', { className: 'uts-card-actions' },
-              h('button', {
-                type: 'button',
-                className: 'uts-diagnose-btn',
-                'data-uts-diagnose': target.id,
-                title: '单独查看 ' + target.name + ' 的六轴诊断',
-                onClick: (event) => {
-                  if (typeof props.onDiagnose === 'function') props.onDiagnose(target.id, event && event.currentTarget);
-                },
-              }, '诊断')))));
+              ? h('span', { className: 'uts-tag uts-available-tag', 'data-uts-tag': 'supported', 'data-uts-available': 'true' }, '可用')
+              : h('span', { className: 'uts-card-state', 'data-uts-card-state': target.state || 'planned' }, stateText))));
     }
 
     /**
      * 一个环境分组：默认收齐（用户 2026-11-07 要求），点分组标题展开/收起该环境的候选卡片。
-     * 六轴就绪条始终可见（不受折叠影响）；标题是 h4 里的 button（`aria-expanded`/`aria-controls`），
+     * 分组诊断按钮独立于展开状态；标题是 h4 里的 button（`aria-expanded`/`aria-controls`），
      * 卡片区域按需渲染为 region。
      */
     function TargetEnvGroup(props) {
       const group = props.group;
       const expanded = props.expanded === true;
-      const axes = props.axes || [];
       const regionId = 'uts-group-' + group.id;
       return h('div', {
         className: 'uts-group',
@@ -13426,7 +13397,14 @@ h('div', { className: 'utb-bar' },
               onChange: (next) => {
                 if (typeof props.onToggleEnv === 'function') props.onToggleEnv(next);
               },
-            }))),
+            })),
+          group.targets.some(target => target.state === 'supported' || target.state === 'preview')
+            ? h('button', {
+              type: 'button', className: 'uts-diagnose-btn', 'data-uts-diagnose': group.id,
+              'aria-label': '诊断 ' + group.title,
+              onClick: event => openDiagnostics(group.id, event.currentTarget),
+            }, '诊断')
+            : null),
         expanded
           ? h('div', { className: 'uts-cards', id: regionId, role: 'region', 'aria-label': group.title },
               group.targets.length
@@ -13442,7 +13420,6 @@ h('div', { className: 'utb-bar' },
                       configReady: props.configReady,
                       configError: props.configError,
                       busy: props.busy,
-                      onDiagnose: props.onDiagnose,
                       onToggleProvider: props.onToggleProvider,
                     });
                   })
@@ -13450,97 +13427,55 @@ h('div', { className: 'utb-bar' },
           : null);
     }
 
-    /**
-     * 二级页：单个运行环境（provider）的诊断。
-     *
-     * 打开就**真实跑一次 Host 诊断**（`POST /plugins/ui-testing/diagnose`，NDJSON）：节点/边只用
-     * Host 的五个 stage 结果说话（PASS/WARN/FAIL/SKIPPED/UNKNOWN），动画只由 stage-start /
-     * stage-end 推动，六轴与事件流都来自本 run 的 run-end。没有 run 就没有绿色：这里不拿
-     * readiness 快照冒充「已检查」。
-     */
-    function TargetEnvDiagnostics(props) {
-      const group = props.group || { id: '', title: '', targets: [] };
-      const target = props.target || {};
-      const runKey = diagRunKey(group.id, target.id);
-      const [run, setRun] = React.useState(() => DIAG_RUNS.get(runKey) || diagEmptyRun(target.id));
+    function TargetEnvDiagnostics({ group }) {
+      const [run, setRun] = React.useState(() => diagEmptyRun());
+      const target = group.targets.find(item => item.id === run.provider) || { id: run.provider, name: run.provider };
+      const isBlender = group.id === 'three-d';
+      // Starting another run resets the state to idle; the provider the Host resolved last time is
+      // still the subject, so keep it. Dropping it would blank `data-uts-diagnostics` (and the
+      // fifth-node name) for the whole in-flight window.
+      const providerRef = React.useRef('');
+      if (run.provider) providerRef.current = run.provider;
       // readiness 只用于「就绪快照」时间戳与（没有 run 时的）六轴兜底，run 期间不轮询。
       const hostConfig = useHostConfig(null, 'global', {
         pollMs: run.phase === 'running' ? 0 : DIAG_POLL_MS,
-        initial: props.initialState,
         silent: true,
       });
       const state = hostConfig.state;
-      const lastGoodRef = React.useRef(
-        props.initialState && props.initialState.revision !== null && !props.initialState.error
-          ? props.initialState
-          : null,
-      );
+      const lastGoodRef = React.useRef(null);
       if (!state.error && state.revision !== null) lastGoodRef.current = state;
       const stateError = String(state.error || '');
       const live = stateError ? (lastGoodRef.current || state) : state;
       const abortRef = React.useRef(null);
-      const aliveRef = React.useRef(true);
 
-      const applyRun = React.useCallback((next) => {
-        if (!aliveRef.current) return;
-        setRun(next);
-        DIAG_RUNS.set(runKey, next);
-      }, [runKey]);
-
-      const startRun = React.useCallback((mode) => {
-        try {
-          startRunUnsafe(mode);
-        } catch (error) {
-          const message = '诊断 run 启动失败：' + String((error && error.message) || error);
-          try { console.error('[ui-testing] ' + message, error); } catch { /* ignore */ }
-          applyRun(Object.assign(diagEmptyRun(target.id), { phase: 'finished', error: message }));
-        }
-      }, [applyRun, target.id]);
-      // The run keeps its own AbortController: the readiness polling controller must never abort it.
-      const startRunUnsafe = React.useCallback((mode) => {
-        if (abortRef.current) { try { abortRef.current.abort(); } catch { /* ignore */ } }
-        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const startRun = React.useCallback(mode => {
+        abortRef.current?.abort();
+        const controller = new AbortController();
         abortRef.current = controller;
-        let current = Object.assign(diagEmptyRun(target.id), { phase: 'running', provider: target.id, mode });
-        applyRun(current);
+        const canApply = () => abortRef.current === controller && !controller.signal.aborted;
+        let current = { ...diagEmptyRun(providerRef.current), phase: 'running', mode };
+        setRun(current);
         startDiagnoseRun({
-          provider: target.id,
-          environment: group.id,
-          mode,
-          signal: controller ? controller.signal : undefined,
-          onEvent: (event) => {
+          environment: group.id, mode, signal: controller.signal,
+          onEvent: event => {
             current = diagApplyEvent(current, event);
-            applyRun(Object.assign({}, current));
+            if (canApply()) setRun(current);
           },
         }).then(() => {
-          if (!aliveRef.current) return;
-          if (current.phase !== 'finished') {
-            current = Object.assign({}, current, { phase: 'finished' });
-            applyRun(current);
+          if (canApply() && current.phase !== 'finished') {
+            setRun({ ...current, phase: 'finished', error: '诊断连接已结束，未收到本轮结论。' });
           }
-        }).catch((error) => {
-          if (!aliveRef.current) return;
-          if (error && error.name === 'AbortError') return;
-          current = Object.assign({}, current, { phase: 'finished', error: hostConfigError(error) });
-          applyRun(current);
+        }).catch(error => {
+          if (canApply()) setRun({ ...current, phase: 'finished', error: error.message || '诊断请求失败' });
         });
-      }, [applyRun, target.id]);
+      }, [group.id]);
 
       React.useEffect(() => {
-        aliveRef.current = true;
-        // 每次进入诊断页（= 每次点卡片「诊断」）都发起一次新的 observe run：用户点诊断就是要
-        // 真实走一遍工具调用，缓存只用于「离开/失败时把上次结果回显出来」，绝不阻止新 run。
-        // 旧动画不会被重放：动画只由本次 run 的 stage 事件打开。
-        const stored = DIAG_RUNS.get(runKey);
-        if (stored && stored.phase === 'finished' && stored.error) setRun(stored);
         startRun('observe');
-        return () => {
-          aliveRef.current = false;
-          if (abortRef.current) { try { abortRef.current.abort(); } catch { /* ignore */ } }
-        };
-      }, [runKey, startRun]);
+        return () => abortRef.current?.abort();
+      }, [startRun]);
 
-      const model = diagRunModel(run, target);
+      const model = diagRunModel(run, target, group.id);
       const rows = diagRunRows(run);
       const overall = model.overall;
       // 本轮还没有结论时（没跑过 / 没跑出结果）统一说 `待诊断` / `诊断未完成`，不用五态里的词。
@@ -13550,13 +13485,9 @@ h('div', { className: 'utb-bar' },
       const overallText = run.phase === 'running'
         ? '诊断进行中 · 第 ' + (activeStage || '?') + ' 阶段'
         : (runless || (diagStateLabel(overall.status) + (overall.reason ? ' · ' + diagReasonLabel(overall.reason) : '')));
-      // ③ WARN browser-not-running 时才提供「启动浏览器后继续诊断」，用户点之前绝不启动。
-      const coldBrowser = (run.stages || {})['3'] && run.stages['3'].status === 'WARN'
-        && String(run.stages['3'].reason || '').includes('browser-not-running');
-      // A run is in flight until its stream closes: the action is disabled meanwhile.
       const runBusy = run.phase === 'running';
-      // "Already connected" = this run really reached the CDP stage (③ PASS).
-      const hasConnection = Boolean((run.stages || {})['3'] && run.stages['3'].status === 'PASS');
+      const canStart = run.axes?.enabled === 'true' || Boolean(run.error);
+      const hasConnection = run.axes?.connection === 'ok';
       const runId = run.runId || '';
       const axesSource = run.axes
         ? DIAG_AXIS_ORDER.map((axisKey) => {
@@ -13579,7 +13510,7 @@ h('div', { className: 'utb-bar' },
             targetId: '',
           };
         })
-        : providerAxes(live, group.id || '', target.id || '');
+        : target.id ? providerAxes(live, group.id, target.id) : environmentAxes(live, group.id);
       // 没有真正读过 readiness 时不要编一个时间（06:00 那种 epoch 文案会被当成真实读数）。
       const updatedIso = live.lastReadAt ? diagIsoAt(live.lastReadAt) : '';
       const runTimeIso = diagIsoAt(run.finishedAt || run.startedAt || 0);
@@ -13597,10 +13528,9 @@ h('div', { className: 'utb-bar' },
         'data-uts-run-mode': run.mode || '',
         'data-uts-run-source': run.axes ? 'run' : 'readiness',
       },
-        h('p', { className: 'uts-page-desc', 'data-uts-diag-scope': 'run' },
-          '打开本页会真实执行一次诊断检查（不会启动浏览器），结果按五个阶段逐条返回；'
-          + '需要浏览器时可用下方动作显式启动，离开本页会中止本次检查。'
-          + '本页只反映当前作用域这一次诊断的结果，不代表其它会话中的调试目标不可用。'),
+        h('p', { className: 'uts-page-desc', 'data-uts-diag-scope': 'run' }, isBlender
+          ? '打开时检查 Blender 配置与版本。点击「开始诊断」可启动临时 Blender 实例并验证视口画面。'
+          : '打开时检查当前选用的运行环境。点击「开始诊断」可启动所选浏览器并检查调试页面。'),
         h('div', { className: 'uts-diag-summary' },
           h('span', {
             className: 'uts-diag-overall',
@@ -13633,31 +13563,26 @@ h('div', { className: 'utb-bar' },
             ? h('p', { className: 'uts-diag-stale', 'data-uts-diag-error': 'true' },
               '就绪快照读取失败（不影响本轮结果）：' + stateError)
             : null,
-          // 常驻动作：打开页面本身只做 observe（不启动浏览器），"开始诊断"才手动触发一轮 start。
-          // 浏览器没在跑时由这一轮自己启动；已连接时只重新检查，不重启。run 进行中禁用，避免并发两轮。
           h('div', { className: 'uts-diag-action', 'data-uts-diag-action': 'start' },
             h('button', {
-              type: 'button',
-              className: 'uts-link-btn',
-              'data-uts-diag-start': 'true',
-              'data-uts-diag-run': 'start',
-              'data-uts-action-disabled': runBusy ? 'true' : 'false',
-              'data-uts-diag-action-note': runBusy ? 'busy' : coldBrowser || !hasConnection ? 'cold' : 'warm',
-              // 说明文字不再占版面：搬到按钮的悬停提示里（三种分支同一套文案）。
-              title: runBusy
-                ? '本次诊断正在进行中，完成后再开始下一轮。'
-                : (coldBrowser || !hasConnection
-                  ? '会启动所选浏览器（' + (target.name || target.id) + '）并创建受管调试页；不会接管其它会话的标签。'
-                  : '会重新执行五个阶段的检查，不会重启浏览器。'),
-              disabled: runBusy,
-              onClick: () => { if (!runBusy) startRun('start'); },
+              type: 'button', className: 'uts-link-btn',
+              'data-uts-diag-start': 'true', 'data-uts-diag-run': 'start',
+              'data-uts-action-disabled': runBusy || !canStart ? 'true' : 'false',
+              'data-uts-diag-action-note': runBusy ? 'busy' : hasConnection ? 'warm' : 'cold',
+              title: runBusy ? '本次诊断正在进行中。'
+                : !canStart ? '请先启用运行环境。'
+                  : isBlender ? '启动临时 Blender 实例，检查后自动关闭。'
+                    : hasConnection ? '重新检查当前连接，不会重启浏览器。'
+                    : '启动所选浏览器并创建受管调试页。',
+              disabled: runBusy || !canStart,
+              onClick: () => startRun('start'),
             }, '开始诊断'))),
 
         /* ① 实时调试拓扑：五节点 + 四条边（横排），全部取本次 run 的 stage 结果 */
         h('section', { className: 'uts-diag-panel', 'data-uts-diag-section': 'topology' },
           h('div', { className: 'uts-diag-panel-head' },
             h('h3', { className: 'uts-diag-panel-title' }, '调试流程')),
-          h('div', { className: 'uts-diag-chain-scroll' },
+          h('div', { className: 'uts-diag-chain-scroll', tabIndex: 0, 'aria-label': '五步调试流程' },
             h('div', {
               className: 'uts-diag-chain',
               'data-uts-topology': 'true',
@@ -13897,10 +13822,7 @@ h('div', { className: 'utb-bar' },
       if (!open) return null;
       const group = TARGET_ENV_GROUPS.find((item) => item.id === overlay.groupId)
         || { id: overlay.groupId, title: overlay.groupId, targets: [] };
-      const target = (group.targets || []).find((item) => item.id === overlay.providerId)
-        || { id: overlay.providerId, name: overlay.providerId, state: 'planned' };
-      const titleText = (target.name || target.id) + ' 诊断';
-      const tag = target.state === 'preview' ? '纯视口' : target.state === 'supported' ? '已实现' : target.state === 'unsupported' ? '未支持' : '未接入';
+      const titleText = group.title + '诊断';
       const tree = h('div', {
         className: 'uts-diag-modal-overlay',
         'data-uts-diag-modal-overlay': 'true',
@@ -13910,16 +13832,14 @@ h('div', { className: 'utb-bar' },
       },
         h('div', {
           className: 'uts-diag-modal-panel',
-          'data-uts-diag-modal': target.id || '',
+          'data-uts-diag-modal': group.id,
           role: 'dialog',
           'aria-modal': 'true',
           'aria-label': titleText,
           onClick: (event) => event.stopPropagation(),
         },
           h('header', { className: 'uts-diag-modal-head' },
-            h('div', { className: 'uts-diag-modal-title' },
-              h('h2', { className: 'uts-page-title' }, titleText),
-              h('span', { className: 'uts-tag', 'data-uts-tag': target.state || 'planned' }, tag)),
+            h('h2', { className: 'uts-page-title' }, titleText),
             h('button', {
               type: 'button',
               className: 'uts-link-btn uts-diag-modal-close',
@@ -13928,7 +13848,7 @@ h('div', { className: 'utb-bar' },
               onClick: () => closeDiagnostics(),
             }, '关闭')),
           h('div', { className: 'uts-diag-modal-body' },
-            h(TargetEnvDiagnostics, { group, target }))));
+            h(TargetEnvDiagnostics, { key: group.id, group }))));
       // `shell.overlay` items can end up inside a stacking context that sits below the settings
       // modal; portalling to <body> is the only placement that is reliably on top.
       if (reactDom && typeof reactDom.createPortal === 'function' && typeof document !== 'undefined') {
@@ -13950,8 +13870,6 @@ h('div', { className: 'utb-bar' },
       const [submittingEnv, setSubmittingEnv] = React.useState('');
       const [submittingProvider, setSubmittingProvider] = React.useState('');
       const [notice, setNotice] = React.useState(null);
-      // 二级诊断页：记录 (环境, 运行环境)，为空时显示环境分组列表。
-      const [diagnosing, setDiagnosing] = React.useState(null);
       const aliveRef = React.useRef(true);
       React.useEffect(() => () => { aliveRef.current = false; }, []);
       const configReady = state.revision !== null && !state.error;
@@ -14053,7 +13971,7 @@ h('div', { className: 'utb-bar' },
               h('div', { className: 'uts-filter' },
                 h('span', null, '隐藏未实现'),
                 h(TargetEnvSwitch, { label: '隐藏未实现', checked: hideUnimplemented, onChange: setHideUnimplemented })))),
-          h('p', { className: 'uts-page-desc' }, '面向 DeepSeekHarness 的前端 GUI 调试与测试插件：Web / Chromium 已实现；Windows/Linux/macOS 桌面、Android、TUI、HarmonyOS、小程序、游戏与 3D 共九种调试环境规划中。'),
+          h('p', { className: 'uts-page-desc' }, '启用 Web 或 3D 视图，并选择用于调试的运行环境。'),
           errorText
             ? h('p', {
                 className: 'uts-config-error',
@@ -14067,24 +13985,18 @@ h('div', { className: 'utb-bar' },
         h('div', { className: 'uts-body' },
           h('div', { className: 'uts-groups' }, groups.length
             ? groups.map((group) => {
-                const axes = environmentAxes(state, group.id);
-                const targetAxis = axes.find((axis) => axis.axis === 'target') || { status: 'not-probed', reason: '' };
-                const readinessEntry = state.readiness ? state.readiness[group.id] : null;
+                const providers = providersFromConfig(state.config, group.id);
                 return h(TargetEnvGroup, {
                   key: group.id,
                   group,
-                  axes,
-                  checkedAt: readinessEntry ? readinessEntry.checkedAt : '',
                   expanded: expanded[group.id] === true,
                   onToggle: toggleGroup,
                   envEnabled: enabledFromConfig(state.config, group.id) === true,
-                  providers: providersFromConfig(state.config, group.id),
-                  currentProvider: currentProviderFromState(state),
+                  providers,
+                  currentProvider: Object.keys(providers || {}).find(id => providers[id] === true),
                   configReady,
                   configError: state.loading ? '正在读取宿主配置…' : state.error,
                   busy: submittingEnv === group.id || submittingProvider !== '',
-                  targetAxis,
-                  onDiagnose: (providerId, trigger) => openDiagnostics(group.id, providerId, trigger),
                   onToggleEnv: (next) => toggleEnvironment(group, next),
                   onToggleProvider: (providerId, next) => toggleProvider(group, providerId, next),
                 });

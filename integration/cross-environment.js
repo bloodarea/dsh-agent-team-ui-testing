@@ -835,9 +835,6 @@ export function createCrossEnvironment({
    *   window, instead of a static `not-probed`/`unbound` projection (plan §6.2, A13).
    */
   async function readinessFor(snapshot, liveTarget = null) {
-    // Readiness for an enabled/selected Web environment needs its adapter; a disabled one is
-    // answered from static metadata without loading it (A13 + A14).
-    prepareWeb(snapshot);
     const checkedAt = Date.now();
     const expiresAt = checkedAt + READINESS_TTL_MS;
     const live = liveTarget && typeof liveTarget === 'object' && liveTarget.runtimeId
@@ -887,7 +884,7 @@ export function createCrossEnvironment({
       // (that is what "打开设置页不扫描未启用环境" means). `selected` alone is not enough — when
       // every environment is disabled the resolver still reports a fallback, which is not a
       // request to probe anything.
-      const adapter = meta.planned ? null : (enabled ? safeResolveAdapter(id, snapshot) : null);
+      const adapter = !meta.planned && enabled ? safeResolveAdapter(id, snapshot) : null;
       if (!adapter) {
         if (!meta.planned && !enabled) {
           const support = meta.status === 'supported' ? SUPPORT.SUPPORTED : SUPPORT.UNSUPPORTED;
@@ -931,7 +928,9 @@ export function createCrossEnvironment({
       }
       let report;
       try {
-        report = await adapter.probe({ scope: resolveRequestScope({ mode: 'legacy' }), snapshot, signal: AbortSignal.timeout(2000) });
+        const scope = resolveRequestScope({ mode: 'legacy' });
+        const probeSnapshot = selected ? snapshot : snapshotForScope({ ...scope, environment: id });
+        report = await adapter.probe({ scope, snapshot: probeSnapshot, signal: AbortSignal.timeout(2000) });
       } catch (error) {
         report = createReadinessReport({
           environment: id,
@@ -989,6 +988,7 @@ export function createCrossEnvironment({
 
   function safeResolveAdapter(id, snapshot) {
     try {
+      registerEnvironmentAdapters(id);
       const resolved = adapterRegistry.resolve({ ...snapshot, environment: id, adapterId: id }, { ignoreEnabled: true });
       return resolved.targetAdapter;
     } catch {

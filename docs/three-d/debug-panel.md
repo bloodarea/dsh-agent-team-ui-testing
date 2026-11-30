@@ -81,7 +81,7 @@ Blender 是 3D 视图的**运行环境**（provider），工程支持度为 `sup
 
 ## 视口行为
 
-Host 按需在隔离的显示环境里启动 Blender，Linux 使用私有 Xvfb 显示，Windows 使用独立的 Win32 桌面。当前 Windows 桌面不会显示 Blender 的原生窗口或切走焦点。面板把鼠标事件发给 Blender，并接收包含选择高亮和弹出菜单的原生画面。主画面等比放进所选输出尺寸，标注截图使用主画面的分辨率。Linux 默认使用 Mesa 软件 OpenGL 渲染。连续移动事件会合并，按下和释放会按顺序送达。
+Host 按需在隔离的显示环境里启动 Blender，Linux 使用私有 Xvfb 显示，Windows 使用独立的 Win32 桌面。当前 Windows 桌面不会显示 Blender 的原生窗口或切走焦点。面板把鼠标事件发给 Blender，并接收包含选择高亮和弹出菜单的原生画面。主画面等比放进所选输出尺寸，标注截图使用主画面的分辨率。Linux 使用 Mesa 软件渲染，Blender 4.5 LTS 调试视口显式使用 Vulkan。连续移动事件会合并，按下和释放会按顺序送达。
 
 同一 DSH 工作区内的会话共享一个 Blender 实例，包括已打开的工程和未保存的场景改动。不同 DSH 工作区各有自己的实例。关闭面板、切换会话或长时间空闲时，实例继续运行。选择工程或重载会重启当前工作区的实例，并影响该工作区内的其他会话。未绑定会话的面板可使用独立预览实例。
 
@@ -93,11 +93,11 @@ Host 按需在隔离的显示环境里启动 Blender，Linux 使用私有 Xvfb �
 
 ## 控制状态与 Agent 控制能力
 
-底部状态栏左下角显示「空闲」「人类操作中」「已暂停接管」，对应 `idle/interacting/paused`；进入标注时显示「标注中」。状态取自当前会话的视口读回，尚未取得有效状态时显示「控制状态待确认」。暂停、恢复和回滚由 Agent 通过 `blender_control` 调用，面板不提供这些操作按钮。
+底部状态栏左下角显示「空闲」「人类操作中」「已暂停接管」，对应 `idle/interacting/paused`；进入标注时显示「标注中」。状态取自当前会话的视口读回，尚未取得有效状态时显示「控制状态待确认」。暂停、恢复和回滚由 Agent 通过 `blender_control` 调用，面板不提供这些操作按钮。 Blender 4.5 LTS 可显示并操作视口，底栏显示「仅视口」。Agent 控制与检查点需要 Blender 5.3 或更新版本以及通过握手。
 
 `blender_control` 的 `pause` / `resume` 切换共享实例的写入控制状态；暂停立即拦截后续写入，读取与普通 live 画面仍可观察。`rollback` 恢复可达检查点，省略 `checkpointId` 时选择最近点。回滚改变场景且可能使后续检查点失效，完成后应重新读取场景和视图；检查点不能替代工程保存。
 
-`/blender/frame` 的响应头 `X-DSH-Blender-Control-State` 与 `X-DSH-Blender-Checkpoint-Count` 提供当前控制状态与检查点数量，面板据此更新底栏。底层 `POST /blender/control` 接口保留 `{action:'pause'|'resume'|'rollback', checkpointId?}`，沿用会话/工作区作用域鉴权；无 scope 头返回 **401**，跨工作区返回 **403**。
+`/blender/frame` 的响应头 `X-DSH-Blender-Control-State` 与 `X-DSH-Blender-Checkpoint-Count` 提供当前控制状态与检查点数量，面板据此更新底栏。仅视口模式返回控制状态 `unavailable`，省略检查点数量。底层 `POST /blender/control` 接口保留 `{action:'pause'|'resume'|'rollback', checkpointId?}`，沿用会话/工作区作用域鉴权；无 scope 头返回 **401**，跨工作区返回 **403**。
 
 验证时核对状态位于底栏左端且工具栏没有暂停、恢复和回滚入口；通过 Agent 工具暂停并确认后续写入被拦截，恢复后检查状态回到实时 `idle` 或 `interacting`。回滚后读回几何，不以状态文字代替场景核对。接口接入还应检查无作用域及跨工作区请求分别被拒绝。
 

@@ -23,7 +23,8 @@
  *   diagnostics       { allowedTools: string[], probes: [{ id, tool, args }] } — which read-only
  *                     probes this environment offers to the public diagnostics surface. An entry
  *                     without probes is reported as "declares no probes", which is a different
- *                     answer from "not probed yet".
+ *                     answer from "not probed yet". `open` optionally supplies environment-owned
+ *                     transport, dependency, target and cleanup checks for one diagnostic run.
  *   driver(snapshot)  -> { provider, blocked } : the provider gate for one resolved snapshot
  *   executionClassFor(name, args) -> execution class or null
  *   surfaceAvailable({ config }) -> boolean : whether the operation table may be declared at all
@@ -81,6 +82,7 @@ export function defineEnvironmentEntry(spec, { log = () => {} } = {}) {
     operations,
     tools: Object.freeze(Array.isArray(spec.tools) ? [...spec.tools] : []),
     diagnostics: Object.freeze({
+      open: typeof spec.diagnostics?.open === 'function' ? spec.diagnostics.open : null,
       allowedTools: Object.freeze(Array.isArray(spec.diagnostics?.allowedTools) ? [...spec.diagnostics.allowedTools] : []),
       probes: Object.freeze(Array.isArray(spec.diagnostics?.probes)
         ? spec.diagnostics.probes.map((probe) => Object.freeze({ ...probe }))

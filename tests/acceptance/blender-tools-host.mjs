@@ -52,7 +52,7 @@ test('real plugin register/when/dispatch uses Blender entry without a Web target
 });
 
 test('independent Python executes the real tick/reply functions and keeps object.remove hash refusal', () => {
-  const result = spawnSync('python', ['tests/acceptance/blender-tools-viewport.py'], { encoding: 'utf8', cwd: new URL('../..', import.meta.url), timeout: 30000 });
+  const result = spawnSync(process.env.DSH_BLENDER_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-B', 'tests/acceptance/blender-tools-viewport.py'], { encoding: 'utf8', cwd: new URL('../..', import.meta.url), timeout: 30000 });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stderr, /Ran 4 tests/);
   assert.match(result.stderr, /OK/);

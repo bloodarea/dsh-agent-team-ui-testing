@@ -8,26 +8,11 @@ Blender 基线由 [manifest](../../schemas/blender/manifest.v1.json) 声明，�
 
 Blender 官方发布版以归档形式提供，解压即用、不写系统目录、不需要 root。这是插件环境的推荐形态：路径可预测，版本可核对，卸载即删目录。
 
-从 [download.blender.org/release](https://download.blender.org/release/) 选取版本目录下载。4.5 是 LTS 系列，发布物为：
-
-| 平台 | 归档 |
-| --- | --- |
-| Linux x64 | `blender-4.5.9-linux-x64.tar.xz` |
-| Windows x64 | `blender-4.5.9-windows-x64.zip` |
-| Windows arm64 | `blender-4.5.9-windows-arm64.zip` |
-| macOS arm64 | `blender-4.5.9-macos-arm64.dmg` |
-| macOS x64 | `blender-4.5.9-macos-x64.dmg` |
+完整 Agent 工具支持要求 Blender 5.3 或更新版本，并以启动后的受控操作握手为准。Blender 4.5 LTS 可以在调试面板中进行视口操作。需要从面板连同 Agent 一起工作时，请从 [Blender 官方下载页](https://www.blender.org/download/) 选择与平台和架构匹配、达到基线的版本。
 
 ### Linux
 
-```sh
-mkdir -p ~/opt && cd ~/opt
-curl -LO https://download.blender.org/release/Blender4.5/blender-4.5.9-linux-x64.tar.xz
-tar -xf blender-4.5.9-linux-x64.tar.xz && rm blender-4.5.9-linux-x64.tar.xz
-~/opt/blender-4.5.9-linux-x64/blender --version
-```
-
-解压后约 1.2 GB。不需要 `sudo`，也不依赖发行版包管理器。
+将官方归档解压到 `~/opt`，运行解压目录中的 `blender --version`。插件可从 `PATH`、`~/.local/bin` 或 `~/opt/blender-*` 查找 Blender，也可在启动 DSH 前用 `DSH_UI_TESTING_BLENDER` 指定完整的可执行文件路径。Linux 上的 4.5 LTS 调试视口启动时使用 Vulkan，以便在 Xvfb 上采集原生窗口画面。
 
 ### Windows
 

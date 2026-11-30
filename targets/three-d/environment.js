@@ -4,6 +4,7 @@ import { delimiter, join } from 'node:path';
 import { ENVIRONMENTS, ENVIRONMENT_CAPABILITIES, CAPABILITY_IDS, defineEnvironmentEntry, AdapterError } from '../../core/index.js';
 import { blenderManifest } from '../../tools/blender/schema.js';
 import { createBlenderViewport } from './runtime.js';
+import { openBlenderDiagnostics } from './diagnostics.js';
 import { createBlenderTools, createBlenderJobStore, blenderExecutionClassFor, assertBlenderInput } from './tools.js';
 import { hashJson } from './spec/json.js';
 
@@ -206,7 +207,11 @@ export async function inspectBlenderBinding(context, viewport, resolveInstanceWo
   };
 }
 
-export function createBlenderEnvironmentEntry({ log = () => {}, viewport = null, getViewport: injectedViewport = null, viewportOptions = {}, resolveContext: resolveBaseContext = async () => null, resolveInstanceWorkspace = async () => null, getDisclosure, ...services } = {}) {
+export function createBlenderEnvironmentEntry({
+  log = () => {}, viewport = null, getViewport: injectedViewport = null, viewportOptions = {},
+  resolveContext: resolveBaseContext = async () => null, resolveInstanceWorkspace = async () => null, getDisclosure,
+  resolveDiagnosticWorkspace = async () => null, canStartDiagnostic = () => true, ...services
+} = {}) {
   let ownedViewport;
   const getViewport = () => injectedViewport?.() ?? viewport ?? (ownedViewport ??= createBlenderViewport(viewportOptions));
   const diagnostics = new WeakMap();
@@ -247,11 +252,11 @@ export function createBlenderEnvironmentEntry({ log = () => {}, viewport = null,
   function create() {
     const targetAdapter = {
       manifest: manifest('three-d', 'target'),
-      async probe({ snapshot }) {
+      async probe({ snapshot, signal }) {
         const checkedAt = Date.now(); const blocked = resolveBlenderDriver(snapshot).blocked;
         let dependency = { status: 'not-probed' };
         if (!blocked) {
-          try { const result = await getViewport().probe(); dependency = { status: result.compatible ? 'ok' : 'failed', checkedAt, evidence: result }; }
+          try { const result = await getViewport().probe(signal); dependency = { status: result.compatible ? 'ok' : result.viewportOnly ? 'degraded' : 'failed', checkedAt, evidence: result }; }
           catch (error) { dependency = { status: 'failed', reason: 'dependency-missing', checkedAt }; }
         }
         return { environment: 'three-d', configRevision: snapshot.revision, checkedAt, axes: { support: { status: 'supported' }, enabled: { status: blocked ? 'false' : 'true' }, dependency, connection: { status: 'not-probed' }, target: { status: 'unbound' }, capability: probeCapabilities({ checkedAt }) } };
@@ -283,6 +288,10 @@ export function createBlenderEnvironmentEntry({ log = () => {}, viewport = null,
   }
   return defineEnvironmentEntry({ id: ENVIRONMENTS.THREE_D, label: 'Blender', operations: BLENDER_TOOL_OPERATIONS, capabilities, tools,
     driver: resolveBlenderDriver, executionClassFor: blenderExecutionClassFor,
+    diagnostics: { open: request => openBlenderDiagnostics(request, {
+      getViewport, createDiagnosticViewport: () => createBlenderViewport({ ...viewportOptions, useDefaultProject: false, configDirectory: null }),
+      resolveWorkspace: resolveDiagnosticWorkspace, canStart: canStartDiagnostic,
+    }) },
     surfaceAvailable: ({ config } = {}) => [config?.global, ...Object.values(config?.workspaces ?? {})].some(scope => scope?.enabledEnvironments?.includes('three-d') && scope?.environments?.['three-d']?.enabled !== false && scope?.environments?.['three-d']?.providers?.blender?.enabled === true),
     providerSupport: provider => provider === 'blender' ? 'supported' : 'unsupported', resolveExecutable,
     providerReadiness({ snapshot, entryConfig, checkedAt, axes }) { const enabled = entryConfig?.enabled === true && entryConfig?.providers?.blender?.enabled === true; return { blender: { id: 'blender', selected: snapshot.provider === 'blender', enabled, support: 'supported', implemented: true, axes: { support: { status: 'supported', checkedAt }, enabled: { status: enabled ? 'true' : 'false', checkedAt }, dependency: axes?.dependency ?? { status: 'not-probed', checkedAt }, connection: axes?.connection ?? { status: 'not-probed', checkedAt }, target: axes?.target ?? { status: 'unbound', checkedAt }, capability: axes?.capability ?? probeCapabilities({ checkedAt }) } } }; },

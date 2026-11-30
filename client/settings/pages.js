@@ -21,13 +21,6 @@
         h('span', { className: 'uts-switch-track', 'aria-hidden': true }, h('span', { className: 'uts-switch-thumb' })));
     }
 
-    /**
-     * 第五节点目标卡片：名称 + 启用分开关，页脚左侧「可用」（已实现）/「未支持 · 未接入」（灰字占位）、右侧「诊断」。
-     *
-     * 不再显示的东西：当前使用 / 未选中标签（开关已经反映启用状态）、已实现 / 未支持 / 未接入
-     * 标签（改用「可用」一枚）、接口 / 执行端（③④，在诊断页）、依赖状态（诊断页六轴之一）。
-     * 不显示任何写死版本：启用状态来自 Host 配置，目标状态来自 Host 就绪结果。
-     */
     function TargetEnvCard(props) {
       const target = props.target || {};
       const configReady = props.configReady === true;
@@ -81,42 +74,20 @@
               }))),
           // 说明统一压到两行（超出省略，完整文字在 title 里）：卡片不再因为说明多一行就高低不齐。
           target.note ? h('div', { className: 'uts-card-note', title: target.note }, target.note) : null,
-          // 卡片页脚：左边是状态槽（已实现一枚绿色「可用」；未实现一行灰字「未支持 / 未接入」），
-          // 右边固定「诊断」按钮，永远贴右下角。原来的 已实现/未支持/未接入 标签样式（药丸）不再用，
-          // 未实现只作灰字占位，避免它和「可用」抢同一层的视觉重量。
           h('div', { className: 'uts-card-foot' },
             providerSupported
-              ? h('span', {
-                className: 'uts-tag uts-available-tag',
-                'data-uts-tag': 'supported',
-                'data-uts-available': 'true',
-              }, '可用')
-              // 未实现也占住左槽位（灰色小字，非标签）：不然整行只剩右侧按钮，左轻右重。
-              : h('span', {
-                className: 'uts-card-state',
-                'data-uts-card-state': target.state || 'planned',
-              }, stateText),
-            h('div', { className: 'uts-card-actions' },
-              h('button', {
-                type: 'button',
-                className: 'uts-diagnose-btn',
-                'data-uts-diagnose': target.id,
-                title: '单独查看 ' + target.name + ' 的六轴诊断',
-                onClick: (event) => {
-                  if (typeof props.onDiagnose === 'function') props.onDiagnose(target.id, event && event.currentTarget);
-                },
-              }, '诊断')))));
+              ? h('span', { className: 'uts-tag uts-available-tag', 'data-uts-tag': 'supported', 'data-uts-available': 'true' }, '可用')
+              : h('span', { className: 'uts-card-state', 'data-uts-card-state': target.state || 'planned' }, stateText))));
     }
 
     /**
      * 一个环境分组：默认收齐（用户 2026-11-07 要求），点分组标题展开/收起该环境的候选卡片。
-     * 六轴就绪条始终可见（不受折叠影响）；标题是 h4 里的 button（`aria-expanded`/`aria-controls`），
+     * 分组诊断按钮独立于展开状态；标题是 h4 里的 button（`aria-expanded`/`aria-controls`），
      * 卡片区域按需渲染为 region。
      */
     function TargetEnvGroup(props) {
       const group = props.group;
       const expanded = props.expanded === true;
-      const axes = props.axes || [];
       const regionId = 'uts-group-' + group.id;
       return h('div', {
         className: 'uts-group',
@@ -155,7 +126,14 @@
               onChange: (next) => {
                 if (typeof props.onToggleEnv === 'function') props.onToggleEnv(next);
               },
-            }))),
+            })),
+          group.targets.some(target => target.state === 'supported' || target.state === 'preview')
+            ? h('button', {
+              type: 'button', className: 'uts-diagnose-btn', 'data-uts-diagnose': group.id,
+              'aria-label': '诊断 ' + group.title,
+              onClick: event => openDiagnostics(group.id, event.currentTarget),
+            }, '诊断')
+            : null),
         expanded
           ? h('div', { className: 'uts-cards', id: regionId, role: 'region', 'aria-label': group.title },
               group.targets.length
@@ -171,7 +149,6 @@
                       configReady: props.configReady,
                       configError: props.configError,
                       busy: props.busy,
-                      onDiagnose: props.onDiagnose,
                       onToggleProvider: props.onToggleProvider,
                     });
                   })
@@ -179,97 +156,55 @@
           : null);
     }
 
-    /**
-     * 二级页：单个运行环境（provider）的诊断。
-     *
-     * 打开就**真实跑一次 Host 诊断**（`POST /plugins/ui-testing/diagnose`，NDJSON）：节点/边只用
-     * Host 的五个 stage 结果说话（PASS/WARN/FAIL/SKIPPED/UNKNOWN），动画只由 stage-start /
-     * stage-end 推动，六轴与事件流都来自本 run 的 run-end。没有 run 就没有绿色：这里不拿
-     * readiness 快照冒充「已检查」。
-     */
-    function TargetEnvDiagnostics(props) {
-      const group = props.group || { id: '', title: '', targets: [] };
-      const target = props.target || {};
-      const runKey = diagRunKey(group.id, target.id);
-      const [run, setRun] = React.useState(() => DIAG_RUNS.get(runKey) || diagEmptyRun(target.id));
+    function TargetEnvDiagnostics({ group }) {
+      const [run, setRun] = React.useState(() => diagEmptyRun());
+      const target = group.targets.find(item => item.id === run.provider) || { id: run.provider, name: run.provider };
+      const isBlender = group.id === 'three-d';
+      // Starting another run resets the state to idle; the provider the Host resolved last time is
+      // still the subject, so keep it. Dropping it would blank `data-uts-diagnostics` (and the
+      // fifth-node name) for the whole in-flight window.
+      const providerRef = React.useRef('');
+      if (run.provider) providerRef.current = run.provider;
       // readiness 只用于「就绪快照」时间戳与（没有 run 时的）六轴兜底，run 期间不轮询。
       const hostConfig = useHostConfig(null, 'global', {
         pollMs: run.phase === 'running' ? 0 : DIAG_POLL_MS,
-        initial: props.initialState,
         silent: true,
       });
       const state = hostConfig.state;
-      const lastGoodRef = React.useRef(
-        props.initialState && props.initialState.revision !== null && !props.initialState.error
-          ? props.initialState
-          : null,
-      );
+      const lastGoodRef = React.useRef(null);
       if (!state.error && state.revision !== null) lastGoodRef.current = state;
       const stateError = String(state.error || '');
       const live = stateError ? (lastGoodRef.current || state) : state;
       const abortRef = React.useRef(null);
-      const aliveRef = React.useRef(true);
 
-      const applyRun = React.useCallback((next) => {
-        if (!aliveRef.current) return;
-        setRun(next);
-        DIAG_RUNS.set(runKey, next);
-      }, [runKey]);
-
-      const startRun = React.useCallback((mode) => {
-        try {
-          startRunUnsafe(mode);
-        } catch (error) {
-          const message = '诊断 run 启动失败：' + String((error && error.message) || error);
-          try { console.error('[ui-testing] ' + message, error); } catch { /* ignore */ }
-          applyRun(Object.assign(diagEmptyRun(target.id), { phase: 'finished', error: message }));
-        }
-      }, [applyRun, target.id]);
-      // The run keeps its own AbortController: the readiness polling controller must never abort it.
-      const startRunUnsafe = React.useCallback((mode) => {
-        if (abortRef.current) { try { abortRef.current.abort(); } catch { /* ignore */ } }
-        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const startRun = React.useCallback(mode => {
+        abortRef.current?.abort();
+        const controller = new AbortController();
         abortRef.current = controller;
-        let current = Object.assign(diagEmptyRun(target.id), { phase: 'running', provider: target.id, mode });
-        applyRun(current);
+        const canApply = () => abortRef.current === controller && !controller.signal.aborted;
+        let current = { ...diagEmptyRun(providerRef.current), phase: 'running', mode };
+        setRun(current);
         startDiagnoseRun({
-          provider: target.id,
-          environment: group.id,
-          mode,
-          signal: controller ? controller.signal : undefined,
-          onEvent: (event) => {
+          environment: group.id, mode, signal: controller.signal,
+          onEvent: event => {
             current = diagApplyEvent(current, event);
-            applyRun(Object.assign({}, current));
+            if (canApply()) setRun(current);
           },
         }).then(() => {
-          if (!aliveRef.current) return;
-          if (current.phase !== 'finished') {
-            current = Object.assign({}, current, { phase: 'finished' });
-            applyRun(current);
+          if (canApply() && current.phase !== 'finished') {
+            setRun({ ...current, phase: 'finished', error: '诊断连接已结束，未收到本轮结论。' });
           }
-        }).catch((error) => {
-          if (!aliveRef.current) return;
-          if (error && error.name === 'AbortError') return;
-          current = Object.assign({}, current, { phase: 'finished', error: hostConfigError(error) });
-          applyRun(current);
+        }).catch(error => {
+          if (canApply()) setRun({ ...current, phase: 'finished', error: error.message || '诊断请求失败' });
         });
-      }, [applyRun, target.id]);
+      }, [group.id]);
 
       React.useEffect(() => {
-        aliveRef.current = true;
-        // 每次进入诊断页（= 每次点卡片「诊断」）都发起一次新的 observe run：用户点诊断就是要
-        // 真实走一遍工具调用，缓存只用于「离开/失败时把上次结果回显出来」，绝不阻止新 run。
-        // 旧动画不会被重放：动画只由本次 run 的 stage 事件打开。
-        const stored = DIAG_RUNS.get(runKey);
-        if (stored && stored.phase === 'finished' && stored.error) setRun(stored);
         startRun('observe');
-        return () => {
-          aliveRef.current = false;
-          if (abortRef.current) { try { abortRef.current.abort(); } catch { /* ignore */ } }
-        };
-      }, [runKey, startRun]);
+        return () => abortRef.current?.abort();
+      }, [startRun]);
 
-      const model = diagRunModel(run, target);
+      const model = diagRunModel(run, target, group.id);
       const rows = diagRunRows(run);
       const overall = model.overall;
       // 本轮还没有结论时（没跑过 / 没跑出结果）统一说 `待诊断` / `诊断未完成`，不用五态里的词。
@@ -279,13 +214,9 @@
       const overallText = run.phase === 'running'
         ? '诊断进行中 · 第 ' + (activeStage || '?') + ' 阶段'
         : (runless || (diagStateLabel(overall.status) + (overall.reason ? ' · ' + diagReasonLabel(overall.reason) : '')));
-      // ③ WARN browser-not-running 时才提供「启动浏览器后继续诊断」，用户点之前绝不启动。
-      const coldBrowser = (run.stages || {})['3'] && run.stages['3'].status === 'WARN'
-        && String(run.stages['3'].reason || '').includes('browser-not-running');
-      // A run is in flight until its stream closes: the action is disabled meanwhile.
       const runBusy = run.phase === 'running';
-      // "Already connected" = this run really reached the CDP stage (③ PASS).
-      const hasConnection = Boolean((run.stages || {})['3'] && run.stages['3'].status === 'PASS');
+      const canStart = run.axes?.enabled === 'true' || Boolean(run.error);
+      const hasConnection = run.axes?.connection === 'ok';
       const runId = run.runId || '';
       const axesSource = run.axes
         ? DIAG_AXIS_ORDER.map((axisKey) => {
@@ -308,7 +239,7 @@
             targetId: '',
           };
         })
-        : providerAxes(live, group.id || '', target.id || '');
+        : target.id ? providerAxes(live, group.id, target.id) : environmentAxes(live, group.id);
       // 没有真正读过 readiness 时不要编一个时间（06:00 那种 epoch 文案会被当成真实读数）。
       const updatedIso = live.lastReadAt ? diagIsoAt(live.lastReadAt) : '';
       const runTimeIso = diagIsoAt(run.finishedAt || run.startedAt || 0);
@@ -326,10 +257,9 @@
         'data-uts-run-mode': run.mode || '',
         'data-uts-run-source': run.axes ? 'run' : 'readiness',
       },
-        h('p', { className: 'uts-page-desc', 'data-uts-diag-scope': 'run' },
-          '打开本页会真实执行一次诊断检查（不会启动浏览器），结果按五个阶段逐条返回；'
-          + '需要浏览器时可用下方动作显式启动，离开本页会中止本次检查。'
-          + '本页只反映当前作用域这一次诊断的结果，不代表其它会话中的调试目标不可用。'),
+        h('p', { className: 'uts-page-desc', 'data-uts-diag-scope': 'run' }, isBlender
+          ? '打开时检查 Blender 配置与版本。点击「开始诊断」可启动临时 Blender 实例并验证视口画面。'
+          : '打开时检查当前选用的运行环境。点击「开始诊断」可启动所选浏览器并检查调试页面。'),
         h('div', { className: 'uts-diag-summary' },
           h('span', {
             className: 'uts-diag-overall',
@@ -362,31 +292,26 @@
             ? h('p', { className: 'uts-diag-stale', 'data-uts-diag-error': 'true' },
               '就绪快照读取失败（不影响本轮结果）：' + stateError)
             : null,
-          // 常驻动作：打开页面本身只做 observe（不启动浏览器），"开始诊断"才手动触发一轮 start。
-          // 浏览器没在跑时由这一轮自己启动；已连接时只重新检查，不重启。run 进行中禁用，避免并发两轮。
           h('div', { className: 'uts-diag-action', 'data-uts-diag-action': 'start' },
             h('button', {
-              type: 'button',
-              className: 'uts-link-btn',
-              'data-uts-diag-start': 'true',
-              'data-uts-diag-run': 'start',
-              'data-uts-action-disabled': runBusy ? 'true' : 'false',
-              'data-uts-diag-action-note': runBusy ? 'busy' : coldBrowser || !hasConnection ? 'cold' : 'warm',
-              // 说明文字不再占版面：搬到按钮的悬停提示里（三种分支同一套文案）。
-              title: runBusy
-                ? '本次诊断正在进行中，完成后再开始下一轮。'
-                : (coldBrowser || !hasConnection
-                  ? '会启动所选浏览器（' + (target.name || target.id) + '）并创建受管调试页；不会接管其它会话的标签。'
-                  : '会重新执行五个阶段的检查，不会重启浏览器。'),
-              disabled: runBusy,
-              onClick: () => { if (!runBusy) startRun('start'); },
+              type: 'button', className: 'uts-link-btn',
+              'data-uts-diag-start': 'true', 'data-uts-diag-run': 'start',
+              'data-uts-action-disabled': runBusy || !canStart ? 'true' : 'false',
+              'data-uts-diag-action-note': runBusy ? 'busy' : hasConnection ? 'warm' : 'cold',
+              title: runBusy ? '本次诊断正在进行中。'
+                : !canStart ? '请先启用运行环境。'
+                  : isBlender ? '启动临时 Blender 实例，检查后自动关闭。'
+                    : hasConnection ? '重新检查当前连接，不会重启浏览器。'
+                    : '启动所选浏览器并创建受管调试页。',
+              disabled: runBusy || !canStart,
+              onClick: () => startRun('start'),
             }, '开始诊断'))),
 
         /* ① 实时调试拓扑：五节点 + 四条边（横排），全部取本次 run 的 stage 结果 */
         h('section', { className: 'uts-diag-panel', 'data-uts-diag-section': 'topology' },
           h('div', { className: 'uts-diag-panel-head' },
             h('h3', { className: 'uts-diag-panel-title' }, '调试流程')),
-          h('div', { className: 'uts-diag-chain-scroll' },
+          h('div', { className: 'uts-diag-chain-scroll', tabIndex: 0, 'aria-label': '五步调试流程' },
             h('div', {
               className: 'uts-diag-chain',
               'data-uts-topology': 'true',
@@ -626,10 +551,7 @@
       if (!open) return null;
       const group = TARGET_ENV_GROUPS.find((item) => item.id === overlay.groupId)
         || { id: overlay.groupId, title: overlay.groupId, targets: [] };
-      const target = (group.targets || []).find((item) => item.id === overlay.providerId)
-        || { id: overlay.providerId, name: overlay.providerId, state: 'planned' };
-      const titleText = (target.name || target.id) + ' 诊断';
-      const tag = target.state === 'preview' ? '纯视口' : target.state === 'supported' ? '已实现' : target.state === 'unsupported' ? '未支持' : '未接入';
+      const titleText = group.title + '诊断';
       const tree = h('div', {
         className: 'uts-diag-modal-overlay',
         'data-uts-diag-modal-overlay': 'true',
@@ -639,16 +561,14 @@
       },
         h('div', {
           className: 'uts-diag-modal-panel',
-          'data-uts-diag-modal': target.id || '',
+          'data-uts-diag-modal': group.id,
           role: 'dialog',
           'aria-modal': 'true',
           'aria-label': titleText,
           onClick: (event) => event.stopPropagation(),
         },
           h('header', { className: 'uts-diag-modal-head' },
-            h('div', { className: 'uts-diag-modal-title' },
-              h('h2', { className: 'uts-page-title' }, titleText),
-              h('span', { className: 'uts-tag', 'data-uts-tag': target.state || 'planned' }, tag)),
+            h('h2', { className: 'uts-page-title' }, titleText),
             h('button', {
               type: 'button',
               className: 'uts-link-btn uts-diag-modal-close',
@@ -657,7 +577,7 @@
               onClick: () => closeDiagnostics(),
             }, '关闭')),
           h('div', { className: 'uts-diag-modal-body' },
-            h(TargetEnvDiagnostics, { group, target }))));
+            h(TargetEnvDiagnostics, { key: group.id, group }))));
       // `shell.overlay` items can end up inside a stacking context that sits below the settings
       // modal; portalling to <body> is the only placement that is reliably on top.
       if (reactDom && typeof reactDom.createPortal === 'function' && typeof document !== 'undefined') {
@@ -679,8 +599,6 @@
       const [submittingEnv, setSubmittingEnv] = React.useState('');
       const [submittingProvider, setSubmittingProvider] = React.useState('');
       const [notice, setNotice] = React.useState(null);
-      // 二级诊断页：记录 (环境, 运行环境)，为空时显示环境分组列表。
-      const [diagnosing, setDiagnosing] = React.useState(null);
       const aliveRef = React.useRef(true);
       React.useEffect(() => () => { aliveRef.current = false; }, []);
       const configReady = state.revision !== null && !state.error;
@@ -782,7 +700,7 @@
               h('div', { className: 'uts-filter' },
                 h('span', null, '隐藏未实现'),
                 h(TargetEnvSwitch, { label: '隐藏未实现', checked: hideUnimplemented, onChange: setHideUnimplemented })))),
-          h('p', { className: 'uts-page-desc' }, '面向 DeepSeekHarness 的前端 GUI 调试与测试插件：Web / Chromium 已实现；Windows/Linux/macOS 桌面、Android、TUI、HarmonyOS、小程序、游戏与 3D 共九种调试环境规划中。'),
+          h('p', { className: 'uts-page-desc' }, '启用 Web 或 3D 视图，并选择用于调试的运行环境。'),
           errorText
             ? h('p', {
                 className: 'uts-config-error',
@@ -796,24 +714,18 @@
         h('div', { className: 'uts-body' },
           h('div', { className: 'uts-groups' }, groups.length
             ? groups.map((group) => {
-                const axes = environmentAxes(state, group.id);
-                const targetAxis = axes.find((axis) => axis.axis === 'target') || { status: 'not-probed', reason: '' };
-                const readinessEntry = state.readiness ? state.readiness[group.id] : null;
+                const providers = providersFromConfig(state.config, group.id);
                 return h(TargetEnvGroup, {
                   key: group.id,
                   group,
-                  axes,
-                  checkedAt: readinessEntry ? readinessEntry.checkedAt : '',
                   expanded: expanded[group.id] === true,
                   onToggle: toggleGroup,
                   envEnabled: enabledFromConfig(state.config, group.id) === true,
-                  providers: providersFromConfig(state.config, group.id),
-                  currentProvider: currentProviderFromState(state),
+                  providers,
+                  currentProvider: Object.keys(providers || {}).find(id => providers[id] === true),
                   configReady,
                   configError: state.loading ? '正在读取宿主配置…' : state.error,
                   busy: submittingEnv === group.id || submittingProvider !== '',
-                  targetAxis,
-                  onDiagnose: (providerId, trigger) => openDiagnostics(group.id, providerId, trigger),
                   onToggleEnv: (next) => toggleEnvironment(group, next),
                   onToggleProvider: (providerId, next) => toggleProvider(group, providerId, next),
                 });

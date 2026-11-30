@@ -462,6 +462,8 @@ export function createBlenderCapture({ getViewport, getArtifactStore }) {
       return viewport.command({ id: randomUUID(), targetId: args.targetId, generation: args.generation,
         runtimeGeneration: connection.runtimeGeneration, op, payload, ...(exec?.deadlineMs ? { deadlineMs: exec.deadlineMs } : {}) }, exec?.signal, context.workspaceKey, context.projectPath, context.workspaceRoot);
     };
+    // Human panel frames can be available even when the runtime cannot admit Agent commands.
+    if (!connection.hello) await send('hello', {});
     let png; let views; let outputWidth = frameSize[0]; let outputHeight = frameSize[1]; let layout; let workspace; let shading; let shadingUnavailable = false;
     if (source === 'inspection_sheet') {
       const presets = args.views ?? ['front', 'right', 'top', 'iso_3_4'];
@@ -945,7 +947,7 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
         runtimeGeneration: record.runtimeGeneration, op: operation, payload: body, ...(exec?.deadlineMs ? { deadlineMs: exec.deadlineMs } : {}) }, exec.signal, context.workspaceKey, context.projectPath, context.workspaceRoot);
     };
     try {
-      if (!viewport.status(context.workspaceKey).connection.hello) await send('hello', {});
+      if (op !== 'hello' && !viewport.status(context.workspaceKey).connection.hello) await send('hello', {});
       if (beforeSend) await beforeSend(refreshed);
       return await send(op, payload);
     } catch (error) {

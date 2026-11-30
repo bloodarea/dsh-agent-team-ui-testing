@@ -10,14 +10,14 @@
 | --- | --- |
 | [快速开始](getting-started.md) | 怎样安装插件并完成第一次启用 |
 | [支持哪些目标环境](target-environments.md) | Web、3D 和其余规划中环境的区别与开关含义 |
-| [环境设置与诊断](settings.md) | 在设置页开启环境、切换浏览器、检查连接是否正常 |
+| [环境设置与诊断](settings.md) | 在设置页开启环境、切换运行环境、诊断浏览器或 Blender |
 | [调试面板怎么用](debug-panel.md) | 怎样打开调试面板、切换视图、画标注和截图。Web 的消息位置见[提示与状态](web/debug-panel.md#提示与状态) |
 | [Blender 工程选择和预览](three-d/debug-panel.md#工程选择和重载) | 在当前工作区浏览 `.blend` 工程，查看按需生成的预览 |
 | [插件能帮你测什么（能力概览）](capability-tiers.md) | 从查接口、点按钮到对比截图、录屏分析的四类能力 |
 | [Tools 与 Skills 概览](tools.md) | 插件提供哪些工具和操作手册，Agent 如何切换当前会话的目标环境 |
 | [多标签与多目标管理](multi-tab.md) | 同时打开多个网页或目标时，你和 AI 怎样互不干扰 |
 | [诊断提示语对照](diagnose-reason-codes.md) | 诊断窗口出现提示语时的含义说明 |
-| [如何验证与反馈问题](verification.md) | 如何确认插件工作正常，遇到问题时该附带什么信息 |
+| [如何验证与反馈问题](verification.md) | 如何确认插件工作正常，遇到问题时该附带什么信息。另见[设置页配置接口验收](developer/verification.md#跨环境基础与环境开关验收) |
 
 ## 按目标环境查看
 

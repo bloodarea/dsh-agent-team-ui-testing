@@ -27,8 +27,8 @@
 ## 诊断流与证据判读
 
 - 诊断请求通过 `POST /plugins/ui-testing/diagnose` 发起，返回 **NDJSON** 事件流（逐阶段推送 `run-start`、`stage-start`、`stage-end`、`run-end`）。
-- 请求携带 `environment`（被诊断的目标环境 id），Host 按该字段诊断，不看面板当前的视图选择。
-- 诊断有 `observe`（打开弹层自动执行，不启动目标）和 `start`（「开始诊断」触发，按环境适配器要求启动/连接）两种模式。
+- 设置页请求携带 `environment`（设置分组 ID）。Host 从该分组的配置解析 provider，并在 `run-start` 事件中返回 `environment` 和 `provider`。界面用该事件更新第五个节点。旧调用方仍可传入 `provider`。
+- 诊断有 `observe`（打开弹层自动执行，不启动目标）和 `start`（「开始诊断」触发，按环境适配器要求启动/连接）两种模式。Blender 的设置页诊断以 `unassigned` 作用域执行，`start` 使用独立测试场景和临时实例。会话作用域的诊断可读取该工作区已存在实例的视口状态。
 - 六轴就绪取自 `run-end.axes`，带 `source=run`、`runId`、`checkedAt` 与 `checks` 明细；无本轮结论时回退到注明来源的 readiness 快照。
 - 诊断期间暂停页面 readiness 轮询；结束后轮询只更新快照时间，不覆盖本轮结果。
 - 机器码与界面中文的完整映射见[诊断状态码](../diagnose-reason-codes.md)（受 `tests/contracts/diagnose-status-text.test.mjs` 约束）。

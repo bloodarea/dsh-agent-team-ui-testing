@@ -45,7 +45,8 @@ const spawnProcess = (_path, args) => {
       try { request = JSON.parse(input); } catch { callback(); return; }
       const response = { channel: 'command-reply', id: request.id, targetId: request.targetId,
         generation: request.generation, runtimeGeneration: request.runtimeGeneration, ok: true,
-        result: { op: request.op, version: '5.3.0', supportedOps: expectedSupportedOps } };
+        result: { op: request.op, version: request.payload?.testHelloVersion ?? '5.3.0',
+          supportedOps: request.payload?.testHelloOps ?? expectedSupportedOps } };
       if (request.payload?.testError) {
         response.ok = false;
         delete response.result;

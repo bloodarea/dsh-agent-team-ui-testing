@@ -1,6 +1,6 @@
 # 诊断状态码（中英对照）
 
-诊断页（设置页每张卡片的「诊断」）上出现的每个状态码都在这里对照：**英文码是机器契约，中文是给人看的**。
+诊断页（设置页环境分组的「诊断」）上出现的每个状态码都在这里对照：**英文码是机器契约，中文是给人看的**。
 
 ## 两种文字分居两处
 
@@ -32,6 +32,11 @@
 | `Failed to fetch` | 连不上宿主（请求失败） | 浏览器原话、对用户没有信息量，换成说清对象 |
 | `stage-start` | 阶段开始 | 某一段开始检查 |
 | `stage-end` | 阶段结束 | 某一段检查结束 |
+| `blender-hello` | 命令握手 | Blender 检查项 |
+| `blender-version` | 安装版本 | Blender 检查项 |
+| `blender-agent-version` | 代理工具版本要求 | Blender 检查项 |
+| `blender-frame` | 视口画面 | Blender 检查项 |
+| `blender-view` | 视口读回 | Blender 检查项 |
 | `readonly-eval` | 只读求值 | 在页面里执行只读表达式 |
 | `target-list` | 目标列表 | 标签页 / 目标清单 |
 | `snapshot` | 快照 | 结构化快照 |
@@ -78,6 +83,12 @@
 | `adapter-unresolved` | 没取到该运行环境的执行适配器 | 阶段 2 |
 | `no-runtime-entry` | 插件还没建立运行时入口 | 阶段 2、阶段 3 |
 | `busy` | 插件正在处理别的操作，稍后再试 | 阶段 3 |
+| `blender-not-running` | 当前诊断作用域没有运行中的 Blender 实例 | Blender 诊断 |
+| `blender-agent-incompatible` | Blender 版本或操作清单不满足 Agent 工具要求 | Blender 诊断 |
+| `blender-start-failed` | 无法启动 Blender 测试实例 | Blender 诊断 |
+| `blender-handshake-failed` | Blender 命令握手未完成 | Blender 诊断 |
+| `blender-dependency-unavailable` | 无法读取 Blender 可执行文件或版本 | Blender 诊断 |
+| `blender-view-unavailable` | 无法读回 Blender 视口 | Blender 诊断 |
 | `browser-not-running` | 浏览器未运行 | 阶段 3 |
 | `provider-mismatch` | 实际在跑的浏览器与所选运行环境不一致 | 阶段 3 |
 | `cdp-protocol-error` | 浏览器调试协议返回错误 | 阶段 3 |
