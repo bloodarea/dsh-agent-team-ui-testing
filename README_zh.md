@@ -23,7 +23,7 @@
   <a href="https://github.com/bloodarea/dsh-agent-team-ui-testing/releases"><img src="https://img.shields.io/badge/status-pre--release-orange?style=flat-square" alt="预发布"></a>
 </p>
 
-> **当前进展：预发布。跨环境公共底座已落地，Web / Chromium 是首个已接入的真实目标环境。** 3D 已作为纯视口目标接入，其余目标环境的真实适配器待接入；当前可用功能与验证范围见[能力分层（capability-tiers.md）](docs/capability-tiers.md)和[验证与贡献（verification.md）](docs/verification.md)。
+> **当前进展：预发布。跨环境公共底座已落地，Web / Chromium 与 3D / Blender 已作为真实目标环境接入（`supported`），其余八个目标环境的真实适配器待接入；**当前可用功能与验证范围见[能力分层（capability-tiers.md）](docs/capability-tiers.md)和[验证与贡献（verification.md）](docs/verification.md)。
 
 ## 项目愿景与目标环境
 
@@ -40,7 +40,7 @@
 | HarmonyOS | 鸿蒙应用及相应容器 | 待接入 |
 | 小程序 | 各平台小程序容器 | 待接入 |
 | 游戏 | Unity、Unreal、Godot、Cocos 等 | 待接入 |
-| 3D | 三维应用与编辑工具 | 已接入 Blender 视口，可用鼠标操作、标注与截图；暂无 Agent 执行工具 |
+| 3D | 三维应用与编辑工具 | 已接入 Blender 视口（Linux/Windows，鼠标操作、标注与截图）及 13 个 `blender_*` 工具与 `blender-director` Skill（见[3D 工具与 Skill](docs/three-d/blender-agent.md)） |
 
 这里的 Linux、Windows、macOS 指原生桌面测试目标；当前 Web 适配器已经可以运行在这三类宿主系统上。Web 下已接入 Edge 驱动，真实 Edge 启动尚未验证。Firefox 尚未支持。详见[目标环境定义](docs/target-environments.md)和 [Web 目标环境配置](docs/web/browser-runtime.md)。
 
@@ -67,8 +67,10 @@ flowchart TB
     A["DSH Agent / Agent Team"] --> I["integration · 配置、注册与执行准入"]
     I --> C["core · 通用契约、模型与证据"]
     I --> W["Web 适配器 · 已接入"]
-    I -.-> N["其余目标环境 · 待接入（3D 仅纯视口）"]
+    I --> B["3D / Blender 适配器 · 已接入"]
+    I -.-> N["其余八个目标环境 · 规划中"]
     W --> R["Chrome / Chromium"]
+    B --> BL["Blender（Linux / Windows）"]
     F["fake · 仅契约测试"] -.-> I
 ```
 
@@ -120,7 +122,7 @@ dsh plugin --profile web add dsh-agent-team-ui-testing
 
 ## 后续方向
 
-- 为其余目标环境逐步接入真实适配器，补齐各自的执行端、观察和真实验收；3D 在纯视口之外仍需 Agent 执行工具。
+- 为其余目标环境逐步接入真实适配器，补齐各自的执行端、观察和真实验收；完善 Blender 3D 可选视觉 Provider 与工程生命周期覆盖。
 - 在现有公共契约上继续拆分 Web 专属实现，减少 Host 入口中的平台耦合；需要自研执行端时再扩展 `engines/`。
 - 加固 Web 通道，补齐动态行为、真实浏览器和长期运行场景的验证。
 - 在现有团队页面归属和控制权机制上，完善多 Agent 协作、人类接管与发布质量。

@@ -23,7 +23,7 @@ Give a single Agent or an Agent Team in [DeepSeekHarness (DSH)](https://github.c
   <a href="https://github.com/bloodarea/dsh-agent-team-ui-testing/releases"><img src="https://img.shields.io/badge/status-pre--release-orange?style=flat-square" alt="Pre-release"></a>
 </p>
 
-> **Current progress: pre-release. The shared cross-environment foundation is implemented; Web / Chromium is the first real target integration.** 3D is integrated as a viewport-only target; real adapters for the remaining environments are pending. Available features and verification boundaries are documented in [capability tiers (capability-tiers.md)](docs/capability-tiers.md) and [verification (verification.md)](docs/verification.md).
+> **Current progress: pre-release. The shared cross-environment foundation is implemented; Web / Chromium and 3D / Blender are integrated as supported target environments (`supported`), while real adapters for the remaining eight environments are pending.** Available features and verification boundaries are documented in [capability tiers (capability-tiers.md)](docs/capability-tiers.md) and [verification (verification.md)](docs/verification.md).
 
 ## Vision and target environments
 
@@ -40,7 +40,7 @@ The project brings Web, desktop, mobile, terminal, mini program, game and 3D app
 | HarmonyOS | HarmonyOS applications and containers | Pending |
 | Mini programs | Platform-specific mini program containers | Pending |
 | Games | Unity, Unreal, Godot, Cocos and similar runtimes | Pending |
-| 3D | Three-dimensional applications and editing tools | Blender viewport with mouse input, annotations and screenshots; no Agent execution tools yet |
+| 3D | Three-dimensional applications and editing tools | Blender viewport (Linux/Windows) with mouse input, annotations and screenshots, plus 13 `blender_*` tools and `blender-director` Skill ([3D tools & Skill](docs/three-d/blender-agent.md)) |
 
 Linux, Windows and macOS here are native desktop testing targets. The current Web adapter already runs on all three host systems. Web has a wired Edge driver, and a real Edge launch remains unverified. Firefox is unsupported. See the [target environment definitions](docs/target-environments.md) and [Web target configuration](docs/web/browser-runtime.md).
 
@@ -67,8 +67,10 @@ flowchart TB
     A["DSH Agent / Agent Team"] --> I["integration · Configuration, registration and admission"]
     I --> C["core · Common contracts, models and evidence"]
     I --> W["Web adapter · Integrated"]
-    I -.-> N["Other target environments · Pending (3D: viewport only)"]
+    I --> B["3D / Blender adapter · Integrated"]
+    I -.-> N["Other eight target environments · Planned"]
     W --> R["Chrome / Chromium"]
+    B --> BL["Blender (Linux / Windows)"]
     F["fake · Contract tests only"] -.-> I
 ```
 
@@ -120,7 +122,7 @@ For other installation sources and version pinning, see [Getting started](docs/g
 
 ## Next directions
 
-- Integrate real adapters for the remaining target environments, including their executors, observations and real acceptance tests; 3D still needs Agent execution tools on top of its viewport.
+- Integrate real adapters for the remaining target environments, including their executors, observations and real acceptance tests; extend Blender 3D optional vision providers and project lifecycle coverage.
 - Continue separating Web-specific implementation from the Host entry point using the existing common contracts; expand `engines/` when a self-developed executor is needed.
 - Harden Web execution and extend dynamic, real-browser and long-running validation.
 - Build on existing team ownership and control mechanisms to improve multi-agent collaboration, human takeover and release quality.
