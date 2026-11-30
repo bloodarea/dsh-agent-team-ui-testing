@@ -28,8 +28,7 @@
         }
       },
       "required": [
-        "action",
-        "grantId"
+        "action"
       ],
       "additionalProperties": false
     },
@@ -79,8 +78,7 @@
         }
       },
       "required": [
-        "action",
-        "grantId"
+        "action"
       ],
       "additionalProperties": false
     }

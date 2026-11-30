@@ -57,6 +57,346 @@
     "finiteNumber": {
       "type": "number"
     },
+    "objectSelector": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "description": "Blender object name or dsh stableId, including externally created objects."
+    },
+    "stableId": {
+      "type": "string",
+      "pattern": "^(part|obj|mat|lig|cam|mod)_[a-z][a-z0-9_]{0,47}$"
+    },
+    "target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "stableId": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/stableId"
+            }
+          },
+          "required": [
+            "stableId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "stableIds": {
+              "type": "array",
+              "items": {
+                "$ref": "urn:dsh:blender:common:1#/$defs/stableId"
+              },
+              "minItems": 1,
+              "maxItems": 1024
+            }
+          },
+          "required": [
+            "stableIds"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "colorLinear": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "planeSize": {
+      "oneOf": [
+        {
+          "$ref": "urn:dsh:blender:common:1#/$defs/positiveVec3"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      ]
+    },
+    "workspace": {
+      "enum": [
+        "layout",
+        "modeling",
+        "sculpting",
+        "uv-editing",
+        "texture-paint",
+        "shading",
+        "animation",
+        "rendering",
+        "compositing"
+      ]
+    },
+    "shading": {
+      "enum": [
+        "WIREFRAME",
+        "SOLID",
+        "MATERIAL",
+        "RENDERED"
+      ]
+    },
+    "viewPreset": {
+      "enum": [
+        "front",
+        "back",
+        "left",
+        "right",
+        "top",
+        "bottom",
+        "iso_3_4"
+      ]
+    },
+    "projection": {
+      "enum": [
+        "perspective",
+        "orthographic",
+        "PERSP",
+        "ORTHO",
+        "CAMERA"
+      ]
+    },
+    "overlays": {
+      "type": "object",
+      "properties": {
+        "showWireframes": {
+          "type": "boolean"
+        },
+        "showFaceOrientation": {
+          "type": "boolean"
+        },
+        "showOverlays": {
+          "type": "boolean"
+        },
+        "showAxis": {
+          "type": "boolean"
+        },
+        "showStats": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "costProfile": {
+      "type": "object",
+      "properties": {
+        "callOverhead": {
+          "enum": [
+            "single",
+            "batched",
+            "polling"
+          ]
+        },
+        "latencyClass": {
+          "enum": [
+            "instant",
+            "interactive",
+            "heavy",
+            "async"
+          ],
+          "description": "Estimated baseline: instant (<100ms), interactive (0.1-2s), heavy (2-30s), async (>30s). These are routing estimates, not measured guarantees."
+        },
+        "contextTokenWeight": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "computeResource": {
+          "enum": [
+            "cpu-light",
+            "cpu-heavy",
+            "gpu-viewport",
+            "gpu-cycles"
+          ]
+        },
+        "mutationRisk": {
+          "enum": [
+            "none",
+            "reversible-scene",
+            "view-only",
+            "workspace-disk"
+          ]
+        },
+        "recoveryCost": {
+          "enum": [
+            "none",
+            "view-restore",
+            "auto-undo",
+            "manual-file-overwrite"
+          ]
+        }
+      },
+      "required": [
+        "callOverhead",
+        "latencyClass",
+        "contextTokenWeight",
+        "computeResource",
+        "mutationRisk",
+        "recoveryCost"
+      ],
+      "additionalProperties": false
+    },
+    "costProfileVariant": {
+      "type": "object",
+      "properties": {
+        "when": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "engine": {
+              "enum": [
+                "CYCLES",
+                "EEVEE"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "filters": {
+              "enum": [
+                "none",
+                "ids-or-fields"
+              ]
+            },
+            "mode": {
+              "enum": [
+                "plan",
+                "apply"
+              ]
+            },
+            "async": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "Match all predicates against tool input. filters=none means ids and fields are absent or empty; ids-or-fields means either array is non-empty. Ordered variants use the first match, otherwise use the action default costProfile. An omitted engine or async predicate matches either value."
+        },
+        "costProfile": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/costProfile"
+        }
+      },
+      "required": [
+        "when",
+        "costProfile"
+      ],
+      "additionalProperties": false
+    },
+    "humanControlState": {
+      "enum": [
+        "idle",
+        "interacting",
+        "paused"
+      ]
+    },
+    "bboxWorld": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+        },
+        "max": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+        },
+        "center": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+        },
+        "dimensions": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "center",
+        "dimensions"
+      ],
+      "additionalProperties": false
+    },
+    "resolution": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8192
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8192
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "executionTimeoutMs": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 3600000
+    },
+    "assetFormat": {
+      "enum": [
+        "glb",
+        "gltf",
+        "fbx",
+        "obj"
+      ]
+    },
+    "axis": {
+      "enum": [
+        "Y-up",
+        "Z-up"
+      ]
+    },
+    "modifierType": {
+      "enum": [
+        "SUBSURF",
+        "BEVEL",
+        "MIRROR",
+        "SOLIDIFY",
+        "ARRAY",
+        "BOOLEAN",
+        "SHRINKWRAP",
+        "WEIGHTED_NORMAL"
+      ]
+    },
     "vec3": {
       "type": "array",
       "items": {
@@ -128,16 +468,16 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
         }
       },
       "required": [
         "targetId",
-        "generation",
-        "expectSceneRevision",
-        "leaseId",
-        "expectControlRevision",
-        "idemKey",
-        "grantId"
+        "generation"
       ],
       "additionalProperties": false
     },
@@ -170,16 +510,16 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
         }
       },
       "required": [
         "targetId",
-        "generation",
-        "expectViewRevision",
-        "leaseId",
-        "expectControlRevision",
-        "idemKey",
-        "grantId"
+        "generation"
       ],
       "additionalProperties": false
     },
@@ -204,9 +544,7 @@
           },
           "required": [
             "opId",
-            "opVersion",
-            "args",
-            "stepId"
+            "args"
           ],
           "additionalProperties": false
         },
@@ -229,9 +567,7 @@
           },
           "required": [
             "opId",
-            "opVersion",
-            "args",
-            "stepId"
+            "args"
           ],
           "additionalProperties": false
         },
@@ -254,9 +590,7 @@
           },
           "required": [
             "opId",
-            "opVersion",
-            "args",
-            "stepId"
+            "args"
           ],
           "additionalProperties": false
         },
@@ -279,9 +613,7 @@
           },
           "required": [
             "opId",
-            "opVersion",
-            "args",
-            "stepId"
+            "args"
           ],
           "additionalProperties": false
         },
@@ -304,9 +636,7 @@
           },
           "required": [
             "opId",
-            "opVersion",
-            "args",
-            "stepId"
+            "args"
           ],
           "additionalProperties": false
         },
@@ -329,9 +659,7 @@
           },
           "required": [
             "opId",
-            "opVersion",
-            "args",
-            "stepId"
+            "args"
           ],
           "additionalProperties": false
         },
@@ -354,9 +682,7 @@
           },
           "required": [
             "opId",
-            "opVersion",
-            "args",
-            "stepId"
+            "args"
           ],
           "additionalProperties": false
         },
@@ -379,9 +705,168 @@
           },
           "required": [
             "opId",
-            "opVersion",
-            "args",
-            "stepId"
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opId": {
+              "const": "script.exec"
+            },
+            "opVersion": {
+              "const": 1
+            },
+            "args": {
+              "$ref": "urn:dsh:blender:operation:script.exec:v1"
+            },
+            "stepId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "required": [
+            "opId",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opId": {
+              "const": "modifier.ensure"
+            },
+            "opVersion": {
+              "const": 1
+            },
+            "args": {
+              "$ref": "urn:dsh:blender:operation:modifier.ensure:v1"
+            },
+            "stepId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "required": [
+            "opId",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opId": {
+              "const": "modifier.apply"
+            },
+            "opVersion": {
+              "const": 1
+            },
+            "args": {
+              "$ref": "urn:dsh:blender:operation:modifier.apply:v1"
+            },
+            "stepId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "required": [
+            "opId",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opId": {
+              "const": "uv.unwrap"
+            },
+            "opVersion": {
+              "const": 1
+            },
+            "args": {
+              "$ref": "urn:dsh:blender:operation:uv.unwrap:v1"
+            },
+            "stepId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "required": [
+            "opId",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opId": {
+              "const": "material.preset"
+            },
+            "opVersion": {
+              "const": 1
+            },
+            "args": {
+              "$ref": "urn:dsh:blender:operation:material.preset:v1"
+            },
+            "stepId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "required": [
+            "opId",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opId": {
+              "const": "light.ensure"
+            },
+            "opVersion": {
+              "const": 1
+            },
+            "args": {
+              "$ref": "urn:dsh:blender:operation:light.ensure:v1"
+            },
+            "stepId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "required": [
+            "opId",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opId": {
+              "const": "camera.ensure"
+            },
+            "opVersion": {
+              "const": 1
+            },
+            "args": {
+              "$ref": "urn:dsh:blender:operation:camera.ensure:v1"
+            },
+            "stepId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "required": [
+            "opId",
+            "args"
           ],
           "additionalProperties": false
         }

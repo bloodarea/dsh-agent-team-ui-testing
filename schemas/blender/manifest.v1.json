@@ -4,6 +4,7 @@
   "contractVersion": "1",
   "blenderBaseline": "5.3.0",
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Use the first matching costProfileVariants entry, otherwise action.costProfile. Every when predicate must match input exactly; filters=none means ids and fields are absent or empty, filters=ids-or-fields means either array is non-empty. Omitted predicates impose no constraint; a render without engine uses the conservative Cycles baseline. Latency classes estimate instant (<100ms), interactive (0.1-2s), heavy (2-30s), async (>30s).",
   "tools": [
     {
       "toolName": "blender_tools",
@@ -18,6 +19,14 @@
           "outputSchemaRef": "tools/v1/blender_tools.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -34,6 +43,14 @@
           "outputSchemaRef": "tools/v1/blender_tools.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -56,6 +73,14 @@
           "outputSchemaRef": "tools/v1/blender_capabilities.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -72,12 +97,116 @@
         {
           "action": "status",
           "capabilityId": "three-d.targets",
-          "executionClass": "cold-read",
+          "executionClass": "blender-main-read",
           "sideEffectClass": "read",
           "inputSchemaRef": "tools/v1/blender_control.input.schema.json",
           "outputSchemaRef": "tools/v1/blender_control.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 30000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "pause",
+          "capabilityId": "three-d.targets",
+          "executionClass": "job-control",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_control.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_control.output.schema.json",
+          "grantScopes": [],
+          "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 30000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "resume",
+          "capabilityId": "three-d.targets",
+          "executionClass": "job-control",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_control.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_control.output.schema.json",
+          "grantScopes": [],
+          "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 30000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "checkpoint",
+          "capabilityId": "three-d.targets",
+          "executionClass": "blender-scene-write",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_control.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_control.output.schema.json",
+          "grantScopes": [],
+          "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "none"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 30000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "rollback",
+          "capabilityId": "three-d.targets",
+          "executionClass": "blender-scene-write",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_control.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_control.output.schema.json",
+          "grantScopes": [],
+          "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "reversible-scene",
+            "recoveryCost": "auto-undo"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -88,12 +217,20 @@
         {
           "action": "acquire",
           "capabilityId": "three-d.targets",
-          "executionClass": "cold-read",
+          "executionClass": "job-control",
           "sideEffectClass": "write",
           "inputSchemaRef": "tools/v1/blender_control.input.schema.json",
           "outputSchemaRef": "tools/v1/blender_control.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -104,12 +241,20 @@
         {
           "action": "renew",
           "capabilityId": "three-d.targets",
-          "executionClass": "cold-read",
+          "executionClass": "job-control",
           "sideEffectClass": "write",
           "inputSchemaRef": "tools/v1/blender_control.input.schema.json",
           "outputSchemaRef": "tools/v1/blender_control.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -120,12 +265,20 @@
         {
           "action": "release",
           "capabilityId": "three-d.targets",
-          "executionClass": "cold-read",
+          "executionClass": "job-control",
           "sideEffectClass": "write",
           "inputSchemaRef": "tools/v1/blender_control.input.schema.json",
           "outputSchemaRef": "tools/v1/blender_control.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -148,10 +301,18 @@
           "outputSchemaRef": "tools/v1/blender_project.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
-            "maxMs": 30000,
+            "maxMs": 3600000,
             "asyncOverBudget": true
           }
         },
@@ -164,10 +325,68 @@
           "outputSchemaRef": "tools/v1/blender_project.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
-            "maxMs": 30000,
+            "maxMs": 3600000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "start",
+          "capabilityId": "three-d.project",
+          "executionClass": "cold-read",
+          "sideEffectClass": "read",
+          "inputSchemaRef": "tools/v1/blender_project.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_project.output.schema.json",
+          "grantScopes": [],
+          "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 3600000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "new",
+          "capabilityId": "three-d.project",
+          "executionClass": "project-lifecycle",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_project.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_project.output.schema.json",
+          "grantScopes": [
+            "project:write"
+          ],
+          "leaseResource": "project:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "manual-file-overwrite"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 3600000,
             "asyncOverBudget": true
           }
         },
@@ -182,28 +401,18 @@
             "project:write"
           ],
           "leaseResource": "project:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "manual-file-overwrite"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
-            "maxMs": 30000,
-            "asyncOverBudget": true
-          }
-        },
-        {
-          "action": "reload",
-          "capabilityId": "three-d.project",
-          "executionClass": "project-lifecycle",
-          "sideEffectClass": "read",
-          "inputSchemaRef": "tools/v1/blender_project.input.schema.json",
-          "outputSchemaRef": "tools/v1/blender_project.output.schema.json",
-          "grantScopes": [
-            "project:write"
-          ],
-          "leaseResource": "project:write",
-          "timeoutPolicy": {
-            "defaultMs": 10000,
-            "minMs": 100,
-            "maxMs": 30000,
+            "maxMs": 3600000,
             "asyncOverBudget": true
           }
         },
@@ -218,10 +427,18 @@
             "project:write"
           ],
           "leaseResource": "project:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "manual-file-overwrite"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
-            "maxMs": 30000,
+            "maxMs": 3600000,
             "asyncOverBudget": true
           }
         },
@@ -236,10 +453,44 @@
             "project:write"
           ],
           "leaseResource": "project:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "manual-file-overwrite"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
-            "maxMs": 30000,
+            "maxMs": 3600000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "reload",
+          "capabilityId": "three-d.project",
+          "executionClass": "project-lifecycle",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_project.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_project.output.schema.json",
+          "grantScopes": [
+            "project:write"
+          ],
+          "leaseResource": "project:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "manual-file-overwrite"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 3600000,
             "asyncOverBudget": true
           }
         },
@@ -254,10 +505,111 @@
             "project:write"
           ],
           "leaseResource": "project:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "manual-file-overwrite"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
-            "maxMs": 30000,
+            "maxMs": 3600000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "import",
+          "capabilityId": "three-d.project",
+          "executionClass": "project-lifecycle",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_project.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_project.output.schema.json",
+          "grantScopes": [
+            "project:write"
+          ],
+          "leaseResource": "project:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "reversible-scene",
+            "recoveryCost": "auto-undo"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 3600000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "export",
+          "capabilityId": "three-d.project",
+          "executionClass": "project-lifecycle",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_project.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_project.output.schema.json",
+          "grantScopes": [
+            "project:write"
+          ],
+          "leaseResource": "project:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "manual-file-overwrite"
+          },
+          "costProfileVariants": [
+            {
+              "when": {
+                "async": true
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "async",
+                "contextTokenWeight": "low",
+                "computeResource": "cpu-heavy",
+                "mutationRisk": "workspace-disk",
+                "recoveryCost": "manual-file-overwrite"
+              }
+            }
+          ],
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 3600000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "loadAsset",
+          "capabilityId": "three-d.project",
+          "executionClass": "project-lifecycle",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_project.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_project.output.schema.json",
+          "grantScopes": [
+            "project:write"
+          ],
+          "leaseResource": "project:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "reversible-scene",
+            "recoveryCost": "auto-undo"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 3600000,
             "asyncOverBudget": true
           }
         }
@@ -276,6 +628,197 @@
           "outputSchemaRef": "tools/v1/blender_scene_query.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
+          "costProfileVariants": [
+            {
+              "when": {
+                "filters": "ids-or-fields"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "low",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "full",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "heavy",
+                "contextTokenWeight": "high",
+                "computeResource": "cpu-heavy",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "scene",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "low",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "hierarchy",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "object",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "low",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "mesh",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "material",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "modifier",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "uv",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "rig",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "nodes",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "animation",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "kind": "physics",
+                "filters": "none"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            }
+          ],
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -300,6 +843,42 @@
             "scene:write"
           ],
           "leaseResource": "scene:write",
+          "costProfile": {
+            "callOverhead": "batched",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "reversible-scene",
+            "recoveryCost": "auto-undo"
+          },
+          "costProfileVariants": [
+            {
+              "when": {
+                "mode": "plan"
+              },
+              "costProfile": {
+                "callOverhead": "batched",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "mode": "apply"
+              },
+              "costProfile": {
+                "callOverhead": "batched",
+                "latencyClass": "heavy",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-heavy",
+                "mutationRisk": "reversible-scene",
+                "recoveryCost": "auto-undo"
+              }
+            }
+          ],
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -322,6 +901,14 @@
           "outputSchemaRef": "tools/v1/blender_view.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -333,11 +920,91 @@
           "action": "set",
           "capabilityId": "three-d.view",
           "executionClass": "blender-view-write",
-          "sideEffectClass": "read",
+          "sideEffectClass": "write",
           "inputSchemaRef": "tools/v1/blender_view.input.schema.json",
           "outputSchemaRef": "tools/v1/blender_view.output.schema.json",
           "grantScopes": [],
           "leaseResource": "view:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "low",
+            "computeResource": "gpu-viewport",
+            "mutationRisk": "view-only",
+            "recoveryCost": "view-restore"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 30000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "focus",
+          "capabilityId": "three-d.view",
+          "executionClass": "blender-view-write",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_view.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_view.output.schema.json",
+          "grantScopes": [],
+          "leaseResource": "view:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "low",
+            "computeResource": "gpu-viewport",
+            "mutationRisk": "view-only",
+            "recoveryCost": "view-restore"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 30000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "preset",
+          "capabilityId": "three-d.view",
+          "executionClass": "blender-view-write",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_view.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_view.output.schema.json",
+          "grantScopes": [],
+          "leaseResource": "view:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "low",
+            "computeResource": "gpu-viewport",
+            "mutationRisk": "view-only",
+            "recoveryCost": "view-restore"
+          },
+          "timeoutPolicy": {
+            "defaultMs": 10000,
+            "minMs": 100,
+            "maxMs": 30000,
+            "asyncOverBudget": true
+          }
+        },
+        {
+          "action": "restore",
+          "capabilityId": "three-d.view",
+          "executionClass": "blender-view-write",
+          "sideEffectClass": "write",
+          "inputSchemaRef": "tools/v1/blender_view.input.schema.json",
+          "outputSchemaRef": "tools/v1/blender_view.output.schema.json",
+          "grantScopes": [],
+          "leaseResource": "view:write",
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "low",
+            "computeResource": "gpu-viewport",
+            "mutationRisk": "view-only",
+            "recoveryCost": "view-restore"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -362,10 +1029,126 @@
             "artifact:write"
           ],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "medium",
+            "computeResource": "gpu-viewport",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
+          "costProfileVariants": [
+            {
+              "when": {
+                "source": "live"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "gpu-viewport",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "source": "inspection_sheet"
+              },
+              "costProfile": {
+                "callOverhead": "batched",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "gpu-viewport",
+                "mutationRisk": "view-only",
+                "recoveryCost": "view-restore"
+              }
+            },
+            {
+              "when": {
+                "source": "render",
+                "engine": "EEVEE"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "gpu-viewport",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "source": "render",
+                "engine": "CYCLES"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "async",
+                "contextTokenWeight": "medium",
+                "computeResource": "gpu-cycles",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "source": "render"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "async",
+                "contextTokenWeight": "medium",
+                "computeResource": "gpu-cycles",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "source": "agentView"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "gpu-viewport",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "source": "humanView"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "gpu-viewport",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "source": "checkpoint"
+              },
+              "costProfile": {
+                "callOverhead": "single",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            }
+          ],
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
-            "maxMs": 30000,
+            "maxMs": 3600000,
             "asyncOverBudget": true
           }
         }
@@ -386,6 +1169,14 @@
             "artifact:write"
           ],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "batched",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -410,6 +1201,14 @@
             "artifact:write"
           ],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "batched",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -434,6 +1233,14 @@
             "spec:write"
           ],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-light",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -452,6 +1259,14 @@
             "spec:read"
           ],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -470,6 +1285,14 @@
             "spec:write"
           ],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-light",
+            "mutationRisk": "workspace-disk",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -495,6 +1318,42 @@
             "scene:write"
           ],
           "leaseResource": "scene:write",
+          "costProfile": {
+            "callOverhead": "batched",
+            "latencyClass": "heavy",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-heavy",
+            "mutationRisk": "reversible-scene",
+            "recoveryCost": "auto-undo"
+          },
+          "costProfileVariants": [
+            {
+              "when": {
+                "mode": "plan"
+              },
+              "costProfile": {
+                "callOverhead": "batched",
+                "latencyClass": "interactive",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-light",
+                "mutationRisk": "none",
+                "recoveryCost": "none"
+              }
+            },
+            {
+              "when": {
+                "mode": "apply"
+              },
+              "costProfile": {
+                "callOverhead": "batched",
+                "latencyClass": "heavy",
+                "contextTokenWeight": "medium",
+                "computeResource": "cpu-heavy",
+                "mutationRisk": "reversible-scene",
+                "recoveryCost": "auto-undo"
+              }
+            }
+          ],
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -517,6 +1376,14 @@
           "outputSchemaRef": "tools/v1/blender_job.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "polling",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -533,6 +1400,14 @@
           "outputSchemaRef": "tools/v1/blender_job.output.schema.json",
           "grantScopes": [],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "interactive",
+            "contextTokenWeight": "medium",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -551,6 +1426,14 @@
             "job:control"
           ],
           "leaseResource": null,
+          "costProfile": {
+            "callOverhead": "single",
+            "latencyClass": "instant",
+            "contextTokenWeight": "low",
+            "computeResource": "cpu-light",
+            "mutationRisk": "none",
+            "recoveryCost": "none"
+          },
           "timeoutPolicy": {
             "defaultMs": 10000,
             "minMs": 100,
@@ -633,9 +1516,78 @@
       "executionClass": "blender-scene-write",
       "sideEffectClass": "scene-write",
       "timeoutMs": 10000
+    },
+    {
+      "opId": "script.exec",
+      "opVersion": 1,
+      "schemaRef": "operations/v1/script.exec.schema.json",
+      "support": "supported",
+      "executionClass": "blender-scene-write",
+      "sideEffectClass": "scene-write",
+      "timeoutMs": 30000
+    },
+    {
+      "opId": "modifier.ensure",
+      "opVersion": 1,
+      "schemaRef": "operations/v1/modifier.ensure.schema.json",
+      "support": "supported",
+      "executionClass": "blender-scene-write",
+      "sideEffectClass": "scene-write",
+      "timeoutMs": 10000
+    },
+    {
+      "opId": "modifier.apply",
+      "opVersion": 1,
+      "schemaRef": "operations/v1/modifier.apply.schema.json",
+      "support": "supported",
+      "executionClass": "blender-scene-write",
+      "sideEffectClass": "scene-write",
+      "timeoutMs": 10000
+    },
+    {
+      "opId": "uv.unwrap",
+      "opVersion": 1,
+      "schemaRef": "operations/v1/uv.unwrap.schema.json",
+      "support": "supported",
+      "executionClass": "blender-scene-write",
+      "sideEffectClass": "scene-write",
+      "timeoutMs": 10000
+    },
+    {
+      "opId": "material.preset",
+      "opVersion": 1,
+      "schemaRef": "operations/v1/material.preset.schema.json",
+      "support": "supported",
+      "executionClass": "blender-scene-write",
+      "sideEffectClass": "scene-write",
+      "timeoutMs": 10000
+    },
+    {
+      "opId": "light.ensure",
+      "opVersion": 1,
+      "schemaRef": "operations/v1/light.ensure.schema.json",
+      "support": "supported",
+      "executionClass": "blender-scene-write",
+      "sideEffectClass": "scene-write",
+      "timeoutMs": 10000
+    },
+    {
+      "opId": "camera.ensure",
+      "opVersion": 1,
+      "schemaRef": "operations/v1/camera.ensure.schema.json",
+      "support": "supported",
+      "executionClass": "blender-scene-write",
+      "sideEffectClass": "scene-write",
+      "timeoutMs": 10000
     }
   ],
   "errorCodes": [
+    {
+      "code": "CONTROL_PAUSED",
+      "category": "state",
+      "retryable": false,
+      "recovery": "Wait for the human to resume shared Blender control before writing or changing the view."
+    },
     {
       "code": "AUTHORIZATION_REQUIRED",
       "category": "authorization",

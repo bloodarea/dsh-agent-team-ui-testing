@@ -49,7 +49,7 @@ for (const origin of ['timeout', 'cancel']) {
     assert.equal(result.state, 'failed'); assert.equal(result.effectState, 'none'); assert.equal(result.progress, 1);
     assert.deepEqual(result.observed, observed);
     assert.deepEqual(result.to, { state: 'failed', effectState: 'none' });
-    assert.deepEqual(f.read(), { jobId: f.jobId, state: 'failed', progress: 1, effectState: 'none',
+    assert.deepEqual(f.read(), { jobId: f.jobId, state: 'failed', status: 'failed', progress: 1, effectState: 'none',
       ...(origin === 'timeout' ? { error: { code: 'OPERATION_TIMEOUT', message: 'No execution receipt.' } } : {}) });
   });
 
@@ -141,7 +141,7 @@ test('reconciliation preserves genuine result receipts, removes contradictory re
   assert.deepEqual(absentResult.from.result, { artifactId: 'art_execution_receipt' });
 });
 
-test('reconciliation remains library-only, advertises the limitation, and keeps frozen job responses valid', async t => {
+test('reconciliation remains library-only, advertises service bounds, and keeps job responses valid', async t => {
   const f = fixture(t);
   const inputSchema = getSchema('urn:dsh:blender:tool:blender_job:input:v1');
   assert.deepEqual(inputSchema.oneOf.map(branch => branch.properties.action.const), ['status', 'result', 'cancel']);
@@ -152,9 +152,7 @@ test('reconciliation remains library-only, advertises the limitation, and keeps 
   }).map(tool => [tool.name, tool]));
   const caps = await tools.get('blender_capabilities').execute({ action: 'status' }, {});
   const limitations = caps.data.declaration.limitations.join(' ');
-  assert.match(limitations, /no automatic over-budget dispatcher/);
-  assert.match(limitations, /library-level createBlenderJobStore\(\)\.reconcile/);
-  assert.match(limitations, /not exposed by the frozen blender_job tool schema/);
+  assert.match(limitations, /Reference analysis and jobs remain service-backed and bounded by their configured stores/);
   await assert.rejects(tools.get('blender_job').execute({ action: 'reconcile', jobId: f.jobId, observed: applied() }, {}), { code: 'SCHEMA_INVALID' });
   f.store.reconcile(f.jobId, context, { observed: applied() });
   for (const action of ['status', 'result']) {

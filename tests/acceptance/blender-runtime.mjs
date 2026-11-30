@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
+import { readFileSync } from 'node:fs';
 import { createBlenderViewport } from '../../targets/three-d/runtime.js';
 
 let pid = 4000;
+const kernelSource = readFileSync(new URL('../../targets/three-d/agent_runtime.py', import.meta.url), 'utf8');
+function kernelSet(name, nextName) {
+  const body = nextName
+    ? kernelSource.match(new RegExp(`${name} = \\{([\\s\\S]*?)\\}\\s*${nextName}`, 'u'))?.[1]
+    : kernelSource.match(new RegExp(`${name} = \\{([\\s\\S]*?)\\}`, 'u'))?.[1];
+  assert.ok(body, `Python ${name} declaration exists`);
+  return [...body.matchAll(/'([^']+)'/gu)].map(match => match[1]);
+}
+const expectedSupportedOps = [...new Set([
+  ...kernelSet('COMMAND_OPS', 'MACRO_OPS'),
+  ...kernelSet('MACRO_OPS', 'SUPPORTED_OPS'),
+  ...kernelSet('SUPPORTED_OPS'),
+])].sort();
+assert.equal(expectedSupportedOps.length, 30, 'V5 handshake must expose the exact kernel op set');
 const newline = String.fromCharCode(10);
 const spawnProcess = (_path, args) => {
   const child = new EventEmitter();
@@ -30,8 +45,16 @@ const spawnProcess = (_path, args) => {
       try { request = JSON.parse(input); } catch { callback(); return; }
       const response = { channel: 'command-reply', id: request.id, targetId: request.targetId,
         generation: request.generation, runtimeGeneration: request.runtimeGeneration, ok: true,
-        result: { op: request.op, version: '5.3.0', supportedOps: ['collection.ensure', 'object.ensure', 'object.parent', 'object.transform',
-          'mesh.primitive', 'object.remove', 'material.ensure', 'material.assign'] } };
+        result: { op: request.op, version: '5.3.0', supportedOps: expectedSupportedOps } };
+      if (request.payload?.testError) {
+        response.ok = false;
+        delete response.result;
+        response.error = { code: 'ROLLBACK_FAILED', message: 'undo stopped after changing the scene',
+          effectState: 'unknown', undoAttempts: 9,
+          sceneBefore: { objectCount: 10, digest: 'before' },
+          sceneAfter: { objectCount: 3, digest: 'after' },
+          rollbackFailure: { code: 'CAPABILITY_UNAVAILABLE', effectState: 'unknown' } };
+      }
       setTimeout(() => child.stdout.write('DSH_VIEWPORT command ' + JSON.stringify(response) + newline), request.payload?.testDelay || 0);
       callback();
     },
@@ -59,7 +82,19 @@ assert.ok(running.pid > 0);
 assert.match(running.internalToken, /^[a-f0-9]{48}$/u);
 assert.equal(running.connection.runtimeGeneration.length, 32);
 assert.equal(running.connection.hello.version, '5.3.0');
-assert.equal(running.connection.hello.supportedOps.length, 8);
+assert.equal(running.connection.hello.supportedOps.length, expectedSupportedOps.length);
+assert.deepEqual(running.connection.hello.supportedOps.slice().sort(), expectedSupportedOps);
+
+await assert.rejects(pool.command({ id: 'error-details', targetId: 'target-1', generation: 4,
+  op: 'control.rollback', payload: { testError: true } }, undefined, 'w'), (error) => {
+  assert.equal(error.code, 'ROLLBACK_FAILED');
+  assert.equal(error.message, 'undo stopped after changing the scene');
+  assert.deepEqual(error.details, { effectState: 'unknown', undoAttempts: 9,
+    sceneBefore: { objectCount: 10, digest: 'before' },
+    sceneAfter: { objectCount: 3, digest: 'after' },
+    rollbackFailure: { code: 'CAPABILITY_UNAVAILABLE', effectState: 'unknown' } });
+  return true;
+});
 
 await assert.rejects(pool.command({ id: 'c2', targetId: 'target-1', generation: 4,
   op: 'scene.apply', payload: { ops: [{ opId: 'script.run', args: { source: 'print(1)' } }] } }, undefined, 'w'),

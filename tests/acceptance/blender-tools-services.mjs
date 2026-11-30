@@ -105,7 +105,10 @@ test('live verify independently queries scene; assertions use pass/fail/unknown 
   const failed = await f.invoke('blender_verify', { ...args, assertions: [{ ...args.assertions[0], expected: false }] }); assert.equal(failed.data.status, 'fail');
   const unknown = await f.invoke('blender_verify', { ...args, assertions: [{ id: 'material', kind: 'material', subject: 'obj_present', expected: 'mat_paint' }] });
   assert.equal(unknown.data.status, 'inconclusive'); assert.equal(unknown.data.assertions[0].status, 'unknown');
-  await reject(f.invoke('blender_verify', { ...args, grantId: undefined }), 'AUTHORIZATION_REQUIRED');
+  // V5 direct-call governance: verification is read-only evidence, so omitting the legacy grantId is
+  // allowed; a forged one must still be refused.
+  const directVerify = await f.invoke('blender_verify', { ...args, grantId: undefined }); assert.equal(directVerify.data.status, 'pass');
+  await reject(f.invoke('blender_verify', { ...args, grantId: 'forged_grant' }), 'GRANT_INVALID');
   await reject(f.invoke('blender_verify', { ...args, assertions: [{ ...args.assertions[0], expected: 'yes' }] }), 'SEMANTIC_INVALID');
   await reject(f.invoke('blender_verify', { ...args, generation: 999 }), 'GENERATION_MISMATCH');
 });
@@ -134,7 +137,7 @@ test('reference basic normalizes frozen PNG, reads ROI pixels and puts source/co
   assert.equal(f.calls.length, 0);
 });
 
-test('capability unavailableActions agrees with callable save/agentView and unavailable lifecycle/capture branches', async t => {
+test('capability unavailableActions agrees with callable lifecycle/capture and declares only genuinely unimplemented branches', async t => {
   const f = await fixture(t); const write = f.acquire();
   const { createBlenderCapture } = await import('../../targets/three-d/tools.js');
   const { readFile, writeFile } = await import('node:fs/promises'); const { createHash } = await import('node:crypto');
@@ -151,7 +154,7 @@ test('capability unavailableActions agrees with callable save/agentView and unav
   const projectLease = f.coordinator.control({ action: 'acquire', resource: 'project', grantId: projectControl.challenge.grantId }, f.context, f.record);
   const projectWrite = { ...f.live, grantId: projectControl.challenge.grantId, leaseId: projectLease.leaseId, expectControlRevision: projectLease.controlRevision, expectSceneRevision: f.record.sceneRevision, idemKey: 'services_project_save' };
   let frames = 0;
-  f.viewport.frame = async () => { frames++; return { png: encodeRgbaPng(1, 1, Uint8Array.from([10, 20, 30, 255])) }; };
+  f.viewport.frame = async () => { frames++; return { png: encodeRgbaPng(1, 1, Uint8Array.from([10, 20, 30, 255])), workspace: 'layout', shading: 'SOLID' }; };
   const tools = new Map(createBlenderTools({ getViewport: () => f.viewport, coordinator: f.coordinator, resolveContext: async () => f.context,
     artifactStore: f.artifactStore, specStore: f.specStore, jobStore: f.jobStore,
     capture: createBlenderCapture({ getViewport: () => f.viewport, getArtifactStore: () => f.artifactStore }) }).map(tool => [tool.name, tool]));
@@ -160,16 +163,13 @@ test('capability unavailableActions agrees with callable save/agentView and unav
     assert.deepEqual(validateToolOutput(name, value), { valid: true, errors: [] }); return value;
   };
   const caps = await invoke('blender_capabilities', { action: 'status' });
-  assert.deepEqual(caps.data.declaration.unavailableActions, ['project.open', 'project.reload', 'project.saveAs', 'project.close', 'capture.humanView', 'capture.checkpoint', 'capture.sequence']);
-  assert.match(caps.data.declaration.limitations.join(' '), /Atomic file saving is provided by Blender save_as_mainfile/);
-  assert.match(caps.data.declaration.limitations.join(' '), /runtime only saves to the already-bound active project path/);
-  assert.match(caps.data.declaration.limitations.join(' '), /Only agentView capture is available/);
+  // V5 makes project lifecycle and humanView calls available; only the two capture branches that V5 never
+  // specifies (checkpoint reader and frame-sequence collector) remain genuinely unavailable.
+  assert.deepEqual(caps.data.declaration.unavailableActions, ['capture.checkpoint', 'capture.sequence']);
+  assert.match(caps.data.declaration.limitations.join(' '), /Authorization tokens are optional for direct calls/);
+  assert.match(caps.data.declaration.limitations.join(' '), /Verification remains evidence-based/);
+  assert.match(caps.data.declaration.limitations.join(' '), /Checkpoint and sequence capture selectors are not connected/);
   const samples = {
-    'project.open': { action: 'open', path: 'fixture.blend', expectGeneration: null, leaseId: 'lease_any', expectControlRevision: 0, idemKey: 'open', grantId: write.grantId },
-    'project.reload': { action: 'reload', write: projectWrite },
-    'project.saveAs': { action: 'saveAs', write: projectWrite, path: 'fixture.blend' },
-    'project.close': { action: 'close', write: projectWrite },
-    'capture.humanView': { action: 'capture', ...f.live, source: 'humanView' },
     'capture.checkpoint': { action: 'capture', ...f.live, source: 'checkpoint', checkpointId: 'checkpoint_fixture' },
     'capture.sequence': { action: 'capture', ...f.live, source: 'agentView', sequence: { start: 1, end: 2, step: 1 } },
   };
@@ -183,7 +183,7 @@ test('capability unavailableActions agrees with callable save/agentView and unav
   assert.equal(captured.ok, true); assert.equal(frames, 1); assert.ok((await f.read(captured.data.artifactId)).bytes.length > 0);
   assert.equal(f.record.busy, false); assert.deepEqual(f.calls.map(call => call.op), ['project.save']);
   const cold = await fixture(t, { stores: false }); const missing = (await cold.invoke('blender_capabilities', { action: 'status' })).data.declaration.unavailableActions;
-  assert.deepEqual(missing, [...caps.data.declaration.unavailableActions.slice(0, 4), 'spec_revision.create', 'spec_revision.get', 'spec_revision.commit', 'spec_apply.artifact', 'reference_analyze', 'capture', 'capture.humanView', 'capture.checkpoint', 'capture.sequence', 'verify']);
+  assert.deepEqual(missing, ['spec_revision.create', 'spec_revision.get', 'spec_revision.commit', 'spec_apply.artifact', 'capture', 'reference_analyze', 'verify', 'capture.checkpoint', 'capture.sequence']);
   for (const action of ['job.status', 'job.result', 'job.cancel', 'spec_revision.create', 'spec_revision.get', 'spec_revision.commit', 'reference_analyze', 'verify', 'spec_apply.artifact', 'capture']) assert.equal(caps.data.declaration.unavailableActions.includes(action), false, action);
 });
 

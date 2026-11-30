@@ -84,6 +84,168 @@
             "size"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "sphere"
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 256
+            },
+            "rings": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 256
+            }
+          },
+          "required": [
+            "kind",
+            "radius"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "icosphere"
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "subdivisions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            }
+          },
+          "required": [
+            "kind",
+            "radius"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "cone"
+            },
+            "radius1": {
+              "type": "number",
+              "minimum": 0
+            },
+            "radius2": {
+              "type": "number",
+              "minimum": 0
+            },
+            "depth": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 256
+            }
+          },
+          "required": [
+            "kind",
+            "radius1",
+            "radius2",
+            "depth"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "torus"
+            },
+            "majorRadius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "minorRadius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "majorSegments": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 256
+            },
+            "minorSegments": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 256
+            }
+          },
+          "required": [
+            "kind",
+            "majorRadius",
+            "minorRadius"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "plane"
+            },
+            "size": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/planeSize"
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256
+            }
+          },
+          "required": [
+            "kind",
+            "size"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "grid"
+            },
+            "size": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/planeSize"
+            },
+            "xSegments": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 256
+            },
+            "ySegments": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 256
+            }
+          },
+          "required": [
+            "kind",
+            "size",
+            "xSegments",
+            "ySegments"
+          ],
+          "additionalProperties": false
         }
       ]
     }

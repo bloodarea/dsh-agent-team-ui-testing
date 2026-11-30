@@ -10,12 +10,14 @@ import { promisify } from 'node:util';
 import { createBlenderViewport } from '../../targets/three-d/runtime.js';
 import { createBlenderCapture } from '../../targets/three-d/tools.js';
 import { encodeRgbaPng } from '../../targets/three-d/spec/index.js';
+import { OP_IDS } from '../../tools/blender/schema.js';
 
 const size = [960, 540];
 // Test-only fixture bytes: the production capture must still read Blender's PNG.
 const png = encodeRgbaPng(...size, new Uint8Array(size[0] * size[1] * 4).fill(255));
-const supportedOps = ['collection.ensure', 'object.ensure', 'object.parent', 'object.transform',
-  'mesh.primitive', 'object.remove', 'material.ensure', 'material.assign'];
+const supportedOps = [...new Set([...OP_IDS, 'hello', 'scene.query', 'scene.apply', 'project.save',
+  'project.lifecycle', 'asset.io', 'view.get', 'view.set', 'view.preset', 'view.focus',
+  'control.checkpoint', 'control.rollback', 'control.state', 'control.status', 'render.still'])];
 let pid = 17000;
 
 function fixture(t, response, bytes = png) {

@@ -82,7 +82,8 @@ test('same workspace scene lease excludes another agent until the owner releases
   assert.equal(record.controls.scene, writeA.expectControlRevision, 'rejected acquisition must not change the control revision');
   const released = f.coordinator.control({ action: 'release', resource: 'scene', leaseId: writeA.leaseId,
     expectControlRevision: writeA.expectControlRevision }, agentA, record);
-  assert.equal(released.status, 'available');
+  assert.equal(released.status, 'idle');
+  assert.equal(released.leaseState, 'available');
   assert.equal(released.controlRevision, writeA.expectControlRevision + 1);
   const writeB = f.acquire(agentB);
   assert.notEqual(writeB.leaseId, writeA.leaseId);
@@ -105,7 +106,8 @@ test('different workspaces isolate records, revisions, leases and committed idem
   assert.equal(recordB.sceneRevision, 0);
   assert.equal(recordB.dirty, false);
   const beforeB = controlStatus(f, agentB);
-  assert.equal(beforeB.status, 'available');
+  assert.equal(beforeB.status, 'idle');
+  assert.equal(beforeB.leaseState, 'available');
   assert.equal(beforeB.controlRevision, 0);
   assert.equal(beforeB.leaseId, undefined);
   const writeB = f.acquire(agentB, writeA.idemKey);

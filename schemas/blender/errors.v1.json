@@ -2,6 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "errorCodes": [
     {
+      "code": "CONTROL_PAUSED",
+      "category": "state",
+      "retryable": false,
+      "recovery": "Wait for the human to resume shared Blender control before writing or changing the view."
+    },
+    {
       "code": "AUTHORIZATION_REQUIRED",
       "category": "authorization",
       "retryable": false,

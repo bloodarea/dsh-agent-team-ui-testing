@@ -1,13 +1,13 @@
 import { spawn, execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { blenderDesktopLaunch } from './hidden-window.js';
-import { isBlenderProjectName } from './projects.js';
+import { blenderProjectVersion, isBlenderProjectName, saveBlenderProjectPreview } from './projects.js';
 import { createBlenderReferences, referenceError } from './references.js';
 
 const SCRIPT = fileURLToPath(new URL('./viewport.py', import.meta.url));
@@ -182,9 +182,13 @@ const EDITORS = new Set(['outliner', 'properties', 'select-visibility', 'gizmos'
 const SHADING_TYPES = new Set(['WIREFRAME', 'SOLID', 'MATERIAL', 'RENDERED']);
 const BLENDER_WORKSPACES = new Set(['layout', 'modeling', 'sculpting', 'uv-editing', 'texture-paint',
   'shading', 'animation', 'rendering', 'compositing']);
-const COMMAND_OPS = new Set(['hello', 'scene.query', 'scene.apply', 'project.save', 'view.get', 'view.set']);
+const COMMAND_OPS = new Set(['hello', 'scene.query', 'scene.apply', 'project.save', 'project.lifecycle',
+  'asset.io', 'view.get', 'view.set', 'view.preset', 'view.focus',
+  'script.exec', 'control.checkpoint', 'control.rollback', 'control.state', 'control.status', 'render.still']);
 const SCENE_OPS = new Set(['collection.ensure', 'object.ensure', 'object.parent', 'object.transform',
-  'mesh.primitive', 'object.remove', 'material.ensure', 'material.assign']);
+  'mesh.primitive', 'object.remove', 'material.ensure', 'material.assign', 'script.exec',
+  'modifier.ensure', 'modifier.apply', 'uv.unwrap', 'material.preset', 'light.ensure', 'camera.ensure']);
+const SUPPORTED_OPS = new Set([...COMMAND_OPS, ...SCENE_OPS]);
 const BASELINE_VERSION = [5, 3, 0];
 
 function versionAtLeast(version, baseline = BASELINE_VERSION) {
@@ -305,7 +309,29 @@ export function encodeViewportResponse(result) {
 
 export function createBlenderViewport(options = {}) {
   const instances = new Map();
+  const instanceWorkspaceRoots = new Map();
   let disposing;
+
+  function getInstance(workspaceKey, projectPath, workspaceRoot) {
+    const selectedWorkspaceRoot = workspaceRoot ?? options.workspaceRoot ?? null;
+    const requestedRoot = selectedWorkspaceRoot === null || selectedWorkspaceRoot === ''
+      ? null
+      : (typeof selectedWorkspaceRoot === 'string' && isAbsolute(selectedWorkspaceRoot) ? resolve(selectedWorkspaceRoot) : null);
+    if (selectedWorkspaceRoot && !requestedRoot) throw new ViewportError('ASSET_WORKSPACE_UNBOUND', 'Blender workspace root must be an absolute path.', 400);
+    let instance = instances.get(workspaceKey);
+    if (instance) {
+      const boundRoot = instanceWorkspaceRoots.get(workspaceKey) ?? null;
+      if (requestedRoot && boundRoot && requestedRoot !== boundRoot) throw new ViewportError('ASSET_WORKSPACE_UNBOUND', 'Running Blender instance was not started with this workspace root.', 409);
+      // An existing instance cannot gain child-process env after startup. Adopt the root only
+      // for pool binding; loadAsset in a rootless kernel still fails closed as intended.
+      if (requestedRoot && !boundRoot) instanceWorkspaceRoots.set(workspaceKey, requestedRoot);
+      return instance;
+    }
+    instance = createBlenderInstance({ ...options, workspaceRoot: requestedRoot });
+    instances.set(workspaceKey, instance);
+    instanceWorkspaceRoots.set(workspaceKey, requestedRoot);
+    return instance;
+  }
 
   async function release(workspaceKey) {
     const keys = workspaceKey === undefined ? [...instances.keys()] : [workspaceKey];
@@ -315,7 +341,7 @@ export function createBlenderViewport(options = {}) {
       try {
         await instance.dispose();
       } finally {
-        if (instances.get(key) === instance) instances.delete(key);
+        if (instances.get(key) === instance) { instances.delete(key); instanceWorkspaceRoots.delete(key); }
       }
     }));
     const failures = results.filter((result) => result.status === 'rejected').map((result) => result.reason);
@@ -350,30 +376,49 @@ export function createBlenderViewport(options = {}) {
     removeReference(workspaceKey, generation, id) {
       return referencesFor(workspaceKey, generation).remove(id);
     },
-    frame(request, signal, workspaceKey = 'recent', projectPath) {
-      if (disposing || signal.aborted) {
+    frame(request, signal, workspaceKey = 'recent', projectPath, workspaceRoot) {
+      if (disposing || signal?.aborted) {
         return Promise.reject(new ViewportError('ABORTED', 'Blender 视口请求已取消。', 499));
       }
-      let instance = instances.get(workspaceKey);
-      if (!instance) {
-        instance = createBlenderInstance(options);
-        instances.set(workspaceKey, instance);
-      }
-      return instance.frame(request, projectPath);
+      let instance;
+      try { instance = getInstance(workspaceKey, projectPath, workspaceRoot); }
+      catch (error) { return Promise.reject(error); }
+      return instance.frame(request, projectPath, instanceWorkspaceRoots.get(workspaceKey));
     },
-    command(request, signal, workspaceKey = 'recent', projectPath) {
+    command(request, signal, workspaceKey = 'recent', projectPath, workspaceRoot) {
       if (disposing || signal?.aborted) {
         return Promise.reject(new ViewportError('ABORTED', 'Blender 命令已取消。', 499));
       }
-      let instance = instances.get(workspaceKey);
-      if (!instance) {
-        instance = createBlenderInstance(options);
-        instances.set(workspaceKey, instance);
-      }
+      let instance;
+      try { instance = getInstance(workspaceKey, projectPath, workspaceRoot); }
+      catch (error) { return Promise.reject(error); }
       return instance.command(request, signal, projectPath);
     },
     probe() {
       return probeBlender(options);
+    },
+    /**
+     * Explicitly bring the Blender instance up for a workspace.
+     *
+     * Every other entry point refuses without a running target (`capture never starts one`), which
+     * left an Agent with no way to launch Blender at all. This is the one start path: it reuses the
+     * same `ensure()` the frame/command paths use, so a process started here is indistinguishable
+     * from one started by the panel. It never sends a command and never touches the scene.
+     */
+    async start(workspaceKey = 'recent', signal = null, projectPath, workspaceRoot) {
+      if (disposing || signal?.aborted) {
+        throw new ViewportError('ABORTED', 'Blender 视口请求已取消。', 499);
+      }
+      // `getInstance` binds the workspace first so this start uses the same key every later
+      // frame/command call resolves; the instance owns `ensure`, which is the real launch path.
+      const instance = getInstance(workspaceKey, projectPath, workspaceRoot);
+      const status = await instance.start(signal ?? lifetime.signal, projectPath, workspaceKey);
+      return {
+        workspaceKey,
+        generation: status?.connection?.runtimeGeneration ?? null,
+        project: status?.projectPath ?? null,
+        connection: status?.connection ?? null,
+      };
     },
     status(workspaceKey = 'recent') {
       return instances.get(workspaceKey)?.status(workspaceKey) ?? {
@@ -451,6 +496,15 @@ function createBlenderInstance(options = {}) {
 
     const env = { ...process.env, LIBGL_ALWAYS_SOFTWARE: process.env.LIBGL_ALWAYS_SOFTWARE || '1',
       LP_NUM_THREADS: process.env.LP_NUM_THREADS || '4' };
+    // The child inherits no ambient authority root: only an explicit Host-resolved absolute
+    // workspace root is allowed to authorize loadAsset inside the kernel.
+    delete env.DSH_BLENDER_WORKSPACE_ROOT;
+    if (options.workspaceRoot !== null && options.workspaceRoot !== undefined) {
+      if (typeof options.workspaceRoot !== 'string' || !isAbsolute(options.workspaceRoot)) {
+        throw new ViewportError('ASSET_WORKSPACE_UNBOUND', 'Blender workspace root must be an absolute path.', 400);
+      }
+      env.DSH_BLENDER_WORKSPACE_ROOT = resolve(options.workspaceRoot);
+    }
     // Keep Blender's desktop profile separate from the debug runtime.
     for (const key of Object.keys(env)) {
       if (/^BLENDER_USER_/i.test(key)) delete env[key];
@@ -483,6 +537,7 @@ function createBlenderInstance(options = {}) {
     if (project) {
       const info = isAbsolute(project) && /\.blend$/i.test(project) && await stat(project).catch(() => null);
       if (!info?.isFile()) throw new ViewportError('BLENDER_PROJECT_INVALID', 'Blender 工程须为可读的绝对 .blend 路径。', 503);
+      runtime.previewVersion = await blenderProjectVersion(project).catch(() => null);
     }
     signal.throwIfAborted();
     args.push('--python', SCRIPT, '--', frame);
@@ -496,7 +551,16 @@ function createBlenderInstance(options = {}) {
     return current;
   }
 
-  async function render(request, projectPath) {
+  async function persistOpenedProjectPreview(current, root, png) {
+    const version = current.previewVersion;
+    current.previewVersion = null;
+    if (!root || !version || !current.projectPath) return;
+    const canonicalRoot = await realpath(root);
+    const name = relative(canonicalRoot, current.projectPath).replaceAll('\\', '/');
+    if (isBlenderProjectName(name)) await saveBlenderProjectPreview(canonicalRoot, name, png, version);
+  }
+
+  async function render(request, projectPath, workspaceRoot) {
     // HTTP frames use [width, height]; agent capture uses the schema's named size.
     const size = Array.isArray(request.size) ? request.size
       : (request.size && Number.isInteger(request.size.width) && Number.isInteger(request.size.height)
@@ -542,7 +606,10 @@ function createBlenderInstance(options = {}) {
         throw new ViewportError('BLENDER_FRAME_FAILED', 'Blender 返回的实际分辨率与请求不符。', 502);
       }
       current.references ??= createBlenderReferences(current.generation);
-      if (!interactive) return png;
+      if (!interactive) {
+        await persistOpenedProjectPreview(current, workspaceRoot, png).catch(() => {});
+        return png;
+      }
       const content = [xValue, yValue, widthValue, heightValue].map(Number);
       const [x, y, width, height] = content;
       if (!width || !height || x + width > request.size[0] || y + height > request.size[1]) {
@@ -553,6 +620,7 @@ function createBlenderInstance(options = {}) {
         id, png: await readViewportPng(join(current.root, `editor-${id}.png`)),
       })));
       signal.throwIfAborted();
+      await persistOpenedProjectPreview(current, workspaceRoot, png).catch(() => {});
       return { png, content, generation: current.generation, shading, workspace, editors,
         project: current.project, playing: playback === 'playing' };
     } catch (error) {
@@ -581,6 +649,10 @@ function createBlenderInstance(options = {}) {
       generation: request.generation, runtimeGeneration: current.runtimeGeneration,
       op: request.op, payload: request.payload,
     };
+    const projectAction = request.op === 'project.lifecycle' ? request.payload.action : null;
+    const openingPath = projectAction === 'open' ? request.payload.path : projectAction === 'reload' ? current.projectPath : null;
+    const openingVersion = await blenderProjectVersion(typeof openingPath === 'string' ? openingPath : null).catch(() => null);
+    if (waitSignal.aborted) throw new ViewportError('BLENDER_COMMAND_NOT_SENT', '命令已在发送前取消。', 499);
     const pending = lineFrom(current.blender, (line) => {
       const match = /^DSH_VIEWPORT command (.+)$/u.exec(line);
       if (!match) return undefined;
@@ -597,19 +669,34 @@ function createBlenderInstance(options = {}) {
     }
     if (!response.ok) {
       lastCommand = { id: request.id, op: request.op, state: 'failed' };
-      throw new ViewportError(response.error?.code || 'BLENDER_COMMAND_FAILED', response.error?.message || 'Blender 命令失败。', 422);
+      const error = new ViewportError(response.error?.code || 'BLENDER_COMMAND_FAILED', response.error?.message || 'Blender 命令失败。', 422);
+      // Preserve kernel side-effect evidence across transport for public error mapping.
+      if (response.error && typeof response.error === 'object') {
+        const { code: _code, message: _message, ...details } = response.error;
+        if (Object.keys(details).length) error.details = { ...(error.details ?? {}), ...details };
+      }
+      throw error;
     }
-    if (request.op === 'hello'
-        && (!versionAtLeast(response.result?.version)
-          || !Array.isArray(response.result?.supportedOps)
-          || response.result.supportedOps.length !== SCENE_OPS.size
-          || response.result.supportedOps.some((op) => !SCENE_OPS.has(op)))) {
-      lastCommand = { id: request.id, op: request.op, state: 'failed', reason: 'runtime-capability-mismatch' };
-      throw new ViewportError('BLENDER_VERSION_UNSUPPORTED', 'Blender 版本或受控 op 清单不兼容。', 503);
+    if (request.op === 'hello') {
+      const supportedOps = response.result?.supportedOps;
+      const supportedSet = Array.isArray(supportedOps) ? new Set(supportedOps) : null;
+      if (!versionAtLeast(response.result?.version)
+          || !supportedSet
+          || supportedSet.size !== SUPPORTED_OPS.size
+          || [...SUPPORTED_OPS].some((op) => !supportedSet.has(op))) {
+        lastCommand = { id: request.id, op: request.op, state: 'failed', reason: 'runtime-capability-mismatch' };
+        throw new ViewportError('BLENDER_VERSION_UNSUPPORTED', 'Blender 版本或受控 op 清单不兼容。', 503);
+      }
     }
     if (request.op === 'hello') {
       current.hello = { version: response.result.version, supportedOps: [...response.result.supportedOps] };
     }
+    if (projectAction && response.result && Object.hasOwn(response.result, 'projectPath')) {
+      current.projectPath = response.result.projectPath || null;
+      current.previewVersion = openingVersion;
+    }
+    if (request.op === 'project.save') current.previewVersion = null;
+    if (request.op === 'asset.io' && response.result && Object.hasOwn(response.result, 'projectPath')) current.projectPath = response.result.projectPath || current.projectPath;
     lastCommand = { id: request.id, op: request.op, state: 'succeeded' };
     return response.result;
   }
@@ -619,7 +706,8 @@ function createBlenderInstance(options = {}) {
     if (disposing || lifetime.signal.aborted) return fail('ABORTED', 'Blender 命令已取消。', 499);
     if (active) return fail('BLENDER_BUSY', '当前工作区的 Blender 实例正在处理请求。', 409);
     if (!request || typeof request !== 'object' || Array.isArray(request)
-        || Object.keys(request).some((key) => !['id', 'targetId', 'generation', 'runtimeGeneration', 'op', 'payload'].includes(key))
+        || Object.keys(request).some((key) => !['id', 'targetId', 'generation', 'runtimeGeneration', 'op', 'payload', 'deadlineMs'].includes(key))
+        || (request.deadlineMs !== undefined && (!Number.isSafeInteger(request.deadlineMs) || request.deadlineMs < 100 || request.deadlineMs > 3600000))
         || !['id', 'targetId', 'generation', 'op', 'payload'].every((key) => key in request)
         || typeof request.id !== 'string' || !request.id || request.id.length > 128
         || typeof request.targetId !== 'string' || !request.targetId || request.targetId.length > 128
@@ -635,7 +723,7 @@ function createBlenderInstance(options = {}) {
       return fail('INVALID_ARGUMENT', 'Blender 场景操作未注册或超出批次上限。');
     }
     if (signal?.aborted) return fail('ABORTED', 'Blender 命令在发送前已取消。', 499);
-    const timeout = AbortSignal.timeout(options.commandTimeoutMs || TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(request.deadlineMs ?? (options.commandTimeoutMs || TIMEOUT_MS));
     const waitSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const operation = runCommand(request, projectPath, waitSignal);
     active = operation;
@@ -685,13 +773,23 @@ function createBlenderInstance(options = {}) {
   return {
     status,
     command,
+    /**
+     * Bring this instance up without sending a command. `ensure` lives in this scope; exposing it
+     * here is what lets an Agent launch Blender explicitly, since every other entry point refuses
+     * (`capture never starts one`).
+     */
+    async start(signal, projectPath, workspaceKey) {
+      if (disposing) throw new ViewportError('ABORTED', 'Blender 视口已释放。', 499);
+      await ensure(signal ?? lifetime.signal, projectPath);
+      return status(workspaceKey);
+    },
     references() {
       if (disposing || !runtime?.blender || runtime.blender.child.exitCode !== null || runtime.blender.child.signalCode !== null) return undefined;
       return runtime.references;
     },
-    async frame(request, projectPath) {
+    async frame(request, projectPath, workspaceRoot) {
       if (disposing || active) throw new ViewportError('BLENDER_BUSY', '当前工作区的 Blender 视口正在处理请求。', 409);
-      active = render(request, projectPath);
+      active = render(request, projectPath, workspaceRoot);
       try {
         return await active;
       } finally {

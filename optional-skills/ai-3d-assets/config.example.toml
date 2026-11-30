@@ -1,0 +1,56 @@
+# =====================================================================
+# ai-3d-assets-env/config.toml 示例模板
+# 复制本文件为 config.toml，并将尖括号占位符替换为本机实际路径。
+# =====================================================================
+
+[runtime]
+serial_gpu_only = true
+hf_home = "<CACHE_ROOT>/hf"
+torch_home = "<CACHE_ROOT>/torch"
+
+[envs]
+ai3d = "<CONDA_ENVS_DIR>/ai3d/python"
+gen3d = "<CONDA_ENVS_DIR>/gen3d/python"
+smplerx = "<CONDA_ENVS_DIR>/smplerx/python"
+flowhmr = "<CONDA_ENVS_DIR>/flowhmr/python"
+
+[engines]
+moge = "<ENGINES_ROOT>/MoGe"
+sharp = "<ENGINES_ROOT>/ml-sharp"
+worldmirror = "<ENGINES_ROOT>/HY-World-2.0"
+spatiallm = "<ENGINES_ROOT>/SpatialLM"
+hunyuan3d_21 = "<ENGINES_ROOT>/Hunyuan3D-2.1"
+hunyuan3d_2mv = "<ENGINES_ROOT>/Hunyuan3D-2"
+partcrafter = "<ENGINES_ROOT>/PartCrafter"
+sapiens = "<ENGINES_ROOT>/sapiens"
+smplerx = "<ENGINES_ROOT>/SMPLer-X"
+flowhmr = "<ENGINES_ROOT>/flowhmr"
+pi4 = "<ENGINES_ROOT>/flowhmr/third_party/pi4_camera"
+
+[models_3d]
+moge3 = "<MODELS_ROOT>/3d/moge-3-vitl/model.pt"
+sharp = "<MODELS_ROOT>/3d/sharp"
+worldmirror2 = "<MODELS_ROOT>/3d/hy-worldmirror-2.0"
+spatiallm11 = "<MODELS_ROOT>/3d/spatiallm-1.1-qwen-0.5b"
+pi4 = "<MODELS_ROOT>/3d/pi4"
+hunyuan3d_21 = "<MODELS_ROOT>/3d/hunyuan3d-2.1"
+hunyuan3d_2mv = "<MODELS_ROOT>/3d/hunyuan3d-2mv"
+partcrafter = "<MODELS_ROOT>/3d/partcrafter"
+dinov2_giant = "<MODELS_ROOT>/components/vision_encoders/dinov2-giant"
+
+[models_human]
+dwpose_det = "<MODELS_ROOT>/human/dwpose/yolox_l.onnx"
+dwpose_pose = "<MODELS_ROOT>/human/dwpose/dw-ll_ucoco_384.onnx"
+sapiens_pose_1b = "<MODELS_ROOT>/human/sapiens-pose-1b/sapiens_1b_goliath_best_goliath_AP_639_torchscript.pt2"
+sapiens_seg_1b = "<MODELS_ROOT>/human/sapiens-seg-1b/sapiens_1b_goliath_best_goliath_mIoU_7994_epoch_151_torchscript.pt2"
+mediapipe_face = "<MODELS_ROOT>/human/mediapipe/face_landmarker.task"
+smplerx = "<MODELS_ROOT>/human/smpler-x"
+smplx = "<MODELS_ROOT>/human/smplx"
+smplh = "<MODELS_ROOT>/human/smplh"
+flowhmr = "<MODELS_ROOT>/human/flowhmr-0.46b/flowhmr_latest/flowhmr_latest.ckpt"
+sam3d_body = "<MODELS_ROOT>/human/sam-3d-body-dinov3"
+
+[models_image]
+birefnet = "<MODELS_ROOT>/image/background_removal/BiRefNet-general-epoch_244.onnx"
+seethrough_nf4 = "<MODELS_ROOT>/image/layer_decomposition/seethrough-v0.0.2-layerdiff3d-nf4"
+seethrough_marigold_nf4 = "<MODELS_ROOT>/image/layer_decomposition/seethrough-v0.0.1-marigold-nf4"

@@ -62,12 +62,14 @@
         let hoverRefresh;
         let shadingRefresh;
         let playbackRefresh;
+        let controlRefresh;
         let queuedChange;
         let queue = [];
         async function refresh() {
           dirty = true;
           if (busy || retry || controller.signal.aborted) return;
           clearTimeout(playbackRefresh);
+          clearTimeout(controlRefresh);
           dirty = false;
           busy = true;
           const started = performance.now();
@@ -118,6 +120,13 @@
                 || content[0] + content[2] > requested.width || content[1] + content[3] > requested.height) {
               throw new Error('Blender 交互视口未就绪，请确认 Host 和面板已重新加载。');
             }
+            const controlState = response.headers.get('X-DSH-Blender-Control-State');
+            const checkpointHeader = response.headers.get('X-DSH-Blender-Checkpoint-Count');
+            const checkpointCount = checkpointHeader !== null && /^\d+$/u.test(checkpointHeader) ? Number(checkpointHeader) : NaN;
+            if (!['idle', 'interacting', 'paused'].includes(controlState) || !Number.isSafeInteger(checkpointCount)) {
+              throw new Error('Blender 控制读回不可用，请确认 Host 和面板已重新加载。');
+            }
+            if (!controller.signal.aborted) onStatus(current => ({ ...current, controlState, checkpointCount, controlScope: scope }));
             const shading = response.headers.get('X-DSH-Blender-Shading');
             const workspace = response.headers.get('X-DSH-Blender-Workspace');
             const reportedProject = response.headers.get('X-DSH-Blender-Project');
@@ -131,6 +140,9 @@
             if (!controller.signal.aborted) {
               setFrame({ images, started, generation: frameGeneration, content, shading, workspace, project: currentProject });
               setFailure('');
+              // Keep human-control and checkpoint readings fresh even while the viewport
+              // is stationary. This only requests background frames; it never focuses Blender.
+              controlRefresh = setTimeout(() => { void refresh(); }, controlState === 'interacting' ? 350 : 1000);
               if (response.headers.get('X-DSH-Blender-Playing') === '1') {
                 playbackRefresh = setTimeout(() => { void refresh(); }, 50);
               }
@@ -209,6 +221,7 @@
           clearTimeout(hoverRefresh);
           clearTimeout(shadingRefresh);
           clearTimeout(playbackRefresh);
+          clearTimeout(controlRefresh);
           element.removeEventListener('wheel', wheel);
           gesture.current = null;
           pendingChange.current = null;

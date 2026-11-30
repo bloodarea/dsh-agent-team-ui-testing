@@ -1,0 +1,72 @@
+{
+  "type": "object",
+  "properties": {
+    "sceneId": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+    },
+    "stableId": {
+      "type": "string",
+      "pattern": "^lig_[a-z][a-z0-9_]{0,47}$"
+    },
+    "lightType": {
+      "enum": [
+        "AREA",
+        "POINT",
+        "SUN",
+        "SPOT",
+        "HDRI"
+      ]
+    },
+    "location": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+    },
+    "rotation": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/quatWxyz"
+    },
+    "energy": {
+      "type": "number",
+      "minimum": 0
+    },
+    "color": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+    },
+    "size": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "sizeY": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "spotSize": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 180
+    },
+    "spotBlend": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "hdriName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "description": "Registered bpy image name for the HDRI environment."
+    },
+    "strength": {
+      "type": "number",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "sceneId",
+    "stableId",
+    "lightType"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dsh:blender:operation:light.ensure:v1",
+  "title": "light.ensure v1 args",
+  "description": "Closed operation arguments; contract unit is the Blender scene unit unless otherwise specified."
+}

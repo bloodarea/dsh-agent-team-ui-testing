@@ -6,6 +6,7 @@ from pathlib import Path
 from queue import Empty, SimpleQueue
 import struct
 import sys
+import time
 from threading import Thread
 import traceback
 
@@ -54,14 +55,18 @@ class Viewport:
         self.draw_handler = bpy.types.SpaceView3D.draw_handler_add(self.after_draw, (), 'WINDOW', 'POST_PIXEL')
 
     def find_main_view(self):
-        areas = (area for area in self.window.screen.areas if area.type == 'VIEW_3D')
-        self.area = max(areas, key=lambda area: area.width * area.height, default=None)
+        # Workspace changes replace Areas/Spaces after Blender's event pump. Never
+        # retain a previous workspace's region, including a VIEW_3D without RegionView3D.
+        screen = getattr(self.window, 'screen', None)
+        areas = [area for area in getattr(screen, 'areas', ()) if area.type == 'VIEW_3D']
+        ready = [area for area in areas if getattr(area.spaces.active, 'region_3d', None) is not None]
+        self.area = max(ready or areas, key=lambda area: area.width * area.height, default=None)
         self.space = self.area.spaces.active if self.area else None
         self.editors.settings.area = self.area
 
     def bind_workspace(self):
         self.find_main_view()
-        if self.workspaces.current != 'layout' or self.space is None:
+        if self.workspaces.current != 'layout' or self.space is None or getattr(self.space, 'region_3d', None) is None:
             return
         if hasattr(self, 'base_rotation'):
             return
@@ -114,6 +119,74 @@ class Viewport:
                 rgba = np.asarray(pixels, dtype=np.uint8).reshape(height, width, 4)
                 write_png(output, rgba[::-1, :, :3])
 
+    def render_still(self, engine, size, samples=None):
+        """Render the final scene through Blender's render pipeline, not GPUOffScreen."""
+        if engine not in ('CYCLES', 'EEVEE'):
+            raise ValueError('render.still engine must be CYCLES or EEVEE')
+        if not isinstance(size, (list, tuple)) or len(size) != 2 or any(not isinstance(value, int) or isinstance(value, bool) or value < 1 for value in size):
+            raise ValueError('render.still size must be [width, height]')
+        scene = bpy.context.scene
+        render = scene.render
+        output_path = Path(getattr(self, 'render_still_path', output.with_name('render-still.png'))).resolve()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        snapshot = {
+            'engine': render.engine,
+            'resolution_x': render.resolution_x,
+            'resolution_y': render.resolution_y,
+            'resolution_percentage': render.resolution_percentage,
+            'filepath': render.filepath,
+            'file_format': render.image_settings.file_format,
+        }
+        sample_slots = []
+        for owner, attribute in ((getattr(scene, 'cycles', None), 'samples'),
+                                 (getattr(scene, 'eevee', None), 'taa_render_samples'),
+                                 (getattr(scene, 'eevee', None), 'taa_samples')):
+            if owner is not None and hasattr(owner, attribute):
+                sample_slots.append((owner, attribute, getattr(owner, attribute)))
+        actual_engine = engine
+        try:
+            if engine == 'CYCLES':
+                render.engine = 'CYCLES'
+            else:
+                # Blender 5.x renamed EEVEE's RNA identifier; probe both without assuming bpy.
+                for candidate in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE'):
+                    try:
+                        render.engine = candidate
+                        actual_engine = candidate
+                        break
+                    except TypeError:
+                        continue
+                else:
+                    raise ValueError('EEVEE render engine identifier is unavailable')
+            render.resolution_x, render.resolution_y = size
+            render.resolution_percentage = 100
+            render.filepath = str(output_path)
+            render.image_settings.file_format = 'PNG'
+            if output_path.exists():
+                output_path.unlink()
+            if samples is not None:
+                owner = scene.cycles if actual_engine == 'CYCLES' else getattr(scene, 'eevee', None)
+                attributes = ('samples',) if actual_engine == 'CYCLES' else ('taa_render_samples', 'taa_samples')
+                attribute = next((name for name in attributes if owner is not None and hasattr(owner, name)), None)
+                if attribute is None:
+                    raise ValueError('requested render samples are unsupported by this engine')
+                setattr(owner, attribute, samples)
+            result = bpy.ops.render.render(write_still=True)
+            if 'FINISHED' not in result or not output_path.is_file():
+                raise RuntimeError('Blender did not produce the requested still render')
+            return {'filepath': str(output_path), 'width': size[0], 'height': size[1],
+                    'engine': engine, 'engineIdentifier': actual_engine,
+                    **({'samples': samples} if samples is not None else {})}
+        finally:
+            render.engine = snapshot['engine']
+            render.resolution_x = snapshot['resolution_x']
+            render.resolution_y = snapshot['resolution_y']
+            render.resolution_percentage = snapshot['resolution_percentage']
+            render.filepath = snapshot['filepath']
+            render.image_settings.file_format = snapshot['file_format']
+            for owner, attribute, value in sample_slots:
+                setattr(owner, attribute, value)
+
     def capture_window(self, width, height):
         # Blender composites the popup and the 3D editor into the same native window.
         native = output.with_name('native.png')
@@ -143,6 +216,8 @@ class Viewport:
 
     def apply_request(self, request):
         interactive = 'input' in request
+        if interactive and request['input']:
+            self.agent_runtime.last_input_ts = time.monotonic()
         workspace = request.get('workspace') if interactive else 'layout'
         if workspace and workspace != self.workspaces.current:
             self.pointer.dispatch([{'kind': 'escape'}])
@@ -200,6 +275,22 @@ class Viewport:
 
     def tick(self):
         try:
+            if getattr(self, 'command', None) is not None:
+                request, iterator = self.command
+                fields = ('id', 'targetId', 'generation', 'runtimeGeneration')
+                response = {key: request.get(key) for key in fields}
+                try:
+                    next(iterator)
+                    return 0.02
+                except StopIteration as completed:
+                    response.update({'channel': 'command-reply', 'ok': True, 'result': completed.value})
+                except Exception as error:
+                    response.update({'channel': 'command-reply', 'ok': False,
+                                     'error': {'code': getattr(error, 'code', 'BLENDER_COMMAND_FAILED'),
+                                               'message': str(error)[:512], **getattr(error, 'details', {})}})
+                self.command = None
+                reply('command ' + json.dumps(response, separators=(',', ':'), ensure_ascii=True))
+                return 0.02
             if self.setup is not None:
                 self.advance_setup()
                 return 0.02
@@ -229,10 +320,13 @@ class Viewport:
                         if any(not isinstance(response[key], (str, int)) or isinstance(response[key], bool) for key in fields):
                             raise ValueError('invalid command identity')
                         result = self.agent_runtime.execute(request)
+                        if hasattr(result, '__next__'):
+                            self.command = (request, result)
+                            return 0.02
                         response.update({'channel': 'command-reply', 'ok': True, 'result': result})
                     except Exception as error:
                         response.update({'channel': 'command-reply', 'ok': False,
-                                         'error': {'code': 'BLENDER_COMMAND_FAILED', 'message': str(error)[:512]}})
+                                         'error': {'code': getattr(error, 'code', 'BLENDER_COMMAND_FAILED'), 'message': str(error)[:512], **getattr(error, 'details', {})}})
                     reply('command ' + json.dumps(response, separators=(',', ':'), ensure_ascii=True))
                     return 0.02
                 if isinstance(request, list):
@@ -277,7 +371,8 @@ def start():
         preferences.filepaths.use_auto_save_temporary_files = False
         viewport = Viewport()
         Thread(target=read_requests, daemon=True).start()
-        bpy.app.timers.register(viewport.tick)
+        # Project open/reload replaces data; the command queue must survive file loads.
+        bpy.app.timers.register(viewport.tick, persistent=True)
         print(f'DSH_VIEWPORT {bpy.app.version_string}', flush=True)
     except Exception:
         traceback.print_exc()

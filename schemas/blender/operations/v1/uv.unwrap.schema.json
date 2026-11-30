@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "properties": {
+    "sceneId": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+    },
+    "target": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/target"
+    },
+    "method": {
+      "enum": [
+        "SMART_PROJECT",
+        "CUBE_PROJECT",
+        "ANGLE_BASED"
+      ]
+    },
+    "angleLimit": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 89
+    },
+    "islandMargin": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "packIslands": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "sceneId",
+    "target",
+    "method"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dsh:blender:operation:uv.unwrap:v1",
+  "title": "uv.unwrap v1 args",
+  "description": "Closed operation arguments; contract unit is the Blender scene unit unless otherwise specified."
+}

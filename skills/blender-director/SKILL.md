@@ -1,105 +1,73 @@
 ---
 name: blender-director
-description: Blender 资产制作与修订入口：把参考图、尺寸和交付目标整理为版本化 brief，按人物、场景、道具流程选择专业 System，使用 blender_tools 与 blender_capabilities 核对能力，经 blender_scene_apply 或 blender_spec_apply 先 plan 后 apply，并以 blender_scene_query、blender_verify 和独立产物逐项验证。适用于建模、材质、桌灯等道具、工程保存、参考图匹配和交付检查；缺能力或证据时明确阻塞与 unknown。
+description: Blender 3D 资产制作与已有模型修改总控：在未指定低模或草图时默认按高精度可交付作品制作，按道具、场景、人物或改模 Workflow 调配建模、材质、布光、绑定、动画与物理 System，通过 script.exec、dsh_blender_kit、四视图和视觉自审迭代交付工程与导出资产。
 ---
 
 # Blender Director
 
-## 何时使用与边界
+用于 `environmentId=three-d`、`providerId=blender` 的同屏 3D 制作与修改。加载前按 [catalog.json](catalog.json) 路由：先读对应 Workflow，再按当前阶段按需读取 `systems/`；成片 Lookdev、人物衣壳及陶瓷/石材材质可继续按需读 [Lookdev 与服装配方](references/lookdev-and-garment.md)，不一次展开全部手册。
 
-用于 `environmentId=three-d`、`providerId=blender` 的资产规划、制作、修订与交付。`list()` 只给入口摘要；`get()` 在同一作用域再次验证环境和 Blender provider 双开关，返回正文与目录型 `resourceBase`。禁用任一开关或选择其他环境时不可发现、不可加载。有效环境内未连接 Blender 也可读取手册，但读取成功不证明工具可执行。旧宿主无 Skill provider API 时保留 Web 回退，不注册全局 Blender 入口。
+## 作品质量基准（默认追求高成品质量）
 
-Skill 只产出 brief、操作提案与检查，**不拥有 Grant/Lease**，不直接写 Blender、不绕过 Tools、不自动扩权。所有实时写入必须 **plan → apply**，由工具核验授权、租约、目标身份和版本。不得执行模型生成的 Python、工程文本块、任意脚本、shell 或内部 HTTP 路由；`script.run` 不属于可用执行路径。
+除非用户在 Brief 中明确要求低多边形（Low-poly）、块面白模（Blockout）或草稿，否则**默认按高质量可交付作品制作**：
 
-## 按需加载与路由
+1. **造型完整、有结构逻辑**：区分主形（Primary）→ 次级结构（Secondary：倒角、接缝、厚度、转轴、边框）→ 细节（Tertiary：螺钉、卡扣、纹理层次）。功能部件必须真实支撑、咬合或嵌套连通——**严禁零件悬空、禁止把粗糙原语方块直接当最终角色或道具交付**。
+2. **光滑与拓扑可读**：所有曲面默认开启平滑着色并配足够分段与倒角/支撑环线，消除肉眼可见的平直棱面、法线翻转和破面穿插。
+3. **材质与灯光耐看**：同一资产按材质职责分层（金属/漆面/木纹/布料/皮肤/玻璃），优先结合真实微凹凸与粗糙度变化或精细贴图，**禁止用低分辨率双色棋盘格测试图冒充成品材质**；布光确保主暗对比清晰，**禁止正面贴脸强面积光在模型表面打出刺眼白洞**。
+4. **镜头构图得当**：所有截图与作品渲染应让主体占画面约 **55%–75%**，**禁止镜头拉远成屏幕中心一个小黑点**；每次重要阶段完成后必须亲自看四视图与材质渲染图，发现“不像/穿模/僵硬/像塑料积木”立刻返修。
+5. **按阶段调用专用 kit**：定稿机位用 `kit.lookdev.frame_camera(targets, fill_ratio=0.65)`（可在 `0.3–0.9` 按画面需要调整）；布光用 `kit.lookdev.setup_lighting(targets, mood=lighting_mood)`，再用 `kit.lookdev.clean_world_bg(color=world_color, strength=world_strength)` 收整世界背景。人物主体从 `kit.character.build_organic_base(height=character_height, proportions=proportions)` 起步，独立服装用 `kit.character.create_garment_shell(body, clearance=garment_clearance, thickness=garment_thickness)`；陶瓷/石材优先用 `kit.material.pbr_ceramic(base_color=ceramic_color)` / `kit.material.pbr_stone(base_color=stone_color)` 建程序化细节。
 
-先读 [catalog.json](catalog.json) 的 `version` 与 `entries[]`，再读所选 Workflow 和当前阶段需要的 System，避免一次加载所有正文。只接受目录内的已登记相对路径，不根据用户提供的 locator 或路径穿越打开资源。
+## 任务路由表
 
-- `requires[]` 是资源依赖 DAG；先加载必需条目。`optional[]` 只在 brief 要求时加载，可以互相提示，不形成执行依赖。
-- `pipelineIds[]` 是本目录中的 Workflow ID（`character`、`environment`、`prop`），用于路由，**不是**运行时图像算法或脚本 ID。
-- `requiredOps[]` 为 `{opId,minOpVersion}`。逐项与运行时能力目录核对版本和可用性；目录闭合不证明对应平台可执行。空数组仅表示该条目无可直接执行的已注册专业 op，不代表完整专业能力已经实现。
-- System/Workflow 的首个 JSON 块是版本化资源元数据。输出使用同版本的数据合同；能力限制必须带回 Director。
-
-| 任务 | Workflow | 按需专业资料 |
+| 任务类型 | Workflow | 优先加载的系统 |
 | --- | --- | --- |
-| 人体、服装、角色、姿态 | [character](workflows/character.md) | [建模拓扑](systems/modeling-topology.md)、[UV 材质纹理](systems/uv-material-texture.md)、需要时读 [骨骼蒙皮动画](systems/rig-skin-animation.md) |
-| 房间、建筑、模块与布景 | [environment](workflows/environment.md) | 建模拓扑、UV 材质纹理、[灯光相机渲染](systems/lighting-camera-render.md) |
-| 桌灯、家具、器械、独立资产 | [prop](workflows/prop.md) | 建模拓扑、UV 材质纹理、[优化导出 QA](systems/optimization-export-qa.md) |
-| 修改器、程序化系统 | 资产所属 Workflow | [修改器与 Geometry Nodes](systems/modifiers-geometry-nodes.md) |
-| 模拟、碰撞、缓存 | 资产所属 Workflow | [物理](systems/physics.md) |
+| 独立道具、灯具、家具、机械、器械 | [prop](workflows/prop.md) | [建模拓扑](systems/modeling-topology.md)、[UV 材质](systems/uv-material-texture.md)、[灯光渲染](systems/lighting-camera-render.md) |
+| 室内外空间、建筑、模块化场景布景 | [environment](workflows/environment.md) | 建模拓扑、[修改器与 GN](systems/modifiers-geometry-nodes.md)、灯光渲染、[物理](systems/physics.md) |
+| 人物、生物、服装、角色与动画 | [character](workflows/character.md) | 建模拓扑、UV 材质、[骨骼蒙皮动画](systems/rig-skin-animation.md)、物理 |
+| 打开 `.blend` 或导入外部模型改模 | [model-editing](workflows/model-editing.md) | 按需加载对应系统，收尾必经 [优化导出 QA](systems/optimization-export-qa.md) |
 
-复合任务拆为独立资产 brief，显式声明共用材质、对象与交付依赖。人物绑定、场景实例化、UV、物理、GN 或导出能力若不在当前目录可用范围，保留方案与中间产物，不宣布已完成。
+## 两条标准作业路径
 
-## 最短执行流程
+调用工具前先用 `blender_tools` 按需激活 `project`、`scene`、`view`、`reference`、`verify`、`jobs` 组，并用 `blender_capabilities` 读取真实可用能力与各工具 `costProfile`。
 
-1. **锁目标与输入**：读取用户目标、用途、单位、尺寸、近远镜头、目标格式、预算、现有工程及允许修改范围。参考图冻结为授权资产引用，保留摘要、来源、像素/裁切映射。可从工程读取的事实先读取，设计决策不从图像猜成确定值。
-2. **探能力**：用 `blender_tools` 选择本阶段需要的组，下一步确认实际收到的 schema；用 `blender_capabilities` 读取状态、op 版本、平台、预算及依赖。仅注册、声明或存在手册不能替代 `available` 与实际执行证据。
-3. **生成 brief**：输出下节结构，路由 Workflow，并列出未知、候选和待确认字段。关键设计约束缺失时先处理；允许时继续不依赖该项的阶段。
-4. **建立基线**：经 `blender_project` / `blender_scene_query` 读工程身份、generation、sceneRevision、稳定对象 ID 与受管摘要。既有工程优先增量修改；用户名称不充当对象 ID。
-5. **提案并 plan**：对规范化 Scene Specification 使用 `blender_spec_apply`；显式受控操作使用 `blender_scene_apply`。绑定 `sceneId/specRevision/specHash`（适用时）、target、generation 和预期 revision。读回影响集合、共享材质使用者、预算、不可编译字段与 planId，拒绝静默丢弃字段。
-6. **在租约下 apply**：通过 `blender_control` 取得允许的控制状态，使用工具返回的真实 Grant/Lease 和预期控制版本提交原计划。不得自行构造或借用其他工作区的 token。删除需专属删除权限和一次性 approval grant。
-7. **读回并独立验证**：经 `blender_job` 对账作业，`blender_scene_query` 核对实际值，按需用 `blender_capture`、`blender_verify` 或保存后的独立重开产物检查。派发成功、作业成功和数值/视觉断言通过是不同事实。
-8. **过门槛再交付**：依赖 DAG 的前置硬检查均为 pass 才推进；fail 返回最早失效阶段，unknown 补证据或记录用户接受的受限范围。最终收集工程/导出产物、摘要、规格版本、独立证据与未决项。
+### 新建资产路径
 
-## Brief 与阶段输出合同
+1. **拆解 Brief 与参考图**：明确尺寸单位、风格目标、交付格式与面数预算。有参考图时用 `blender_reference_analyze`（支持 `whitebox_v2` 与尺标 `anchors`）提取轮廓、对称轴、色调线索与物理尺度；无物理标尺时先锁定干净的相对比例再按现实人机尺度建模。
+2. **搭建比例与主形**：通过 `blender_project.action=new` 新建空白场景，`blender_view.action=set` 切到 `modeling`、`SOLID`。在 `script.exec` 中 `import dsh_blender_kit as kit` 按 `kit` 比例与主模块快速定型——回转体用 `kit.geo.lathe_profile(points, segments)`、曲面过渡用 `kit.geo.loft_sections(sections)`、管线电线用 `kit.geo.sweep_tube(points, radius, bevel)`，再用 `kit.qa.place_on` 对齐真实落位。人物不要停留在方块比例模型：优先用 `kit.character.build_organic_base(height=character_height, proportions=proportions)` 生成连续有机本体。
+3. **验证剪影与连通性**：用 `blender_capture.source=inspection_sheet` 看 `front / right / top / iso_3_4` 四视图；有参考图时在同一预设正交视角用 `blender_verify` 跑 `reference_diff` 校验剪影匹配度，确保主要轮廓、长宽比和部件连接关系过关后再加细节。
+4. **细化拓扑、材质与布光**：补齐倒角卡线、厚壁与 UV 展开；人物先用 `kit.character.create_garment_shell(body, clearance=garment_clearance, thickness=garment_thickness)` 起独立衣壳，再按角色 Workflow 建骨、修权重与动作。陶瓷器物或石质建筑分别优先用 `kit.material.pbr_ceramic(base_color=ceramic_color)` / `kit.material.pbr_stone(base_color=stone_color)`。切 `shading` / `MATERIAL`，进入成片阶段后依次调用 `kit.lookdev.frame_camera(targets, fill_ratio=0.65)` 以主体占屏 55%–75% 为目标取景、`kit.lookdev.setup_lighting(targets, mood='studio')` 建 Key/Fill/Rim 主辅轮廓光、`kit.lookdev.clean_world_bg(color=world_color, strength=world_strength)` 设干净背景；需要 HDRI 时通过 `blender_project.action=loadAsset` 登记后接入，避免后续背景操作覆盖已有 HDRI。
+5. **自检与交付**：同时看渲染效果与 `blender_verify` 校验（dimensions、grounded、contact/clearance、no_overlap、topology、assembly、material；绑定资产另加 rig/animation）。确认视觉与结构无明显瑕疵后，用 `blender_project.action=saveAs` 保存 `.blend`，再 `export` 并重开/回导抽检。
 
-Director 必须交付以下字段；可选 `specRef` 与 `projectRef` 不存在时省略，不伪造哈希或 revision。
+### 已有模型修改路径
 
-```json
-{
-  "briefId": "brief_asset",
-  "assetType": "prop",
-  "goal": "用户确认的目标",
-  "budgets": {"triangles": null, "textureBytes": null, "durationMs": null},
-  "deliverables": [{"kind": "project", "format": "blend"}],
-  "acceptance": [],
-  "assumptions": [],
-  "stages": [
-    {
-      "stageId": "blockout",
-      "needs": [],
-      "systemIds": ["modeling-topology"],
-      "requiredOps": [{"opId": "mesh.primitive", "minOpVersion": 1}],
-      "inputs": [],
-      "outputs": [],
-      "checks": [
-        {"id": "dimensions", "metric": "length", "unit": "m", "source": "brief", "expected": null, "tolerance": null, "observed": null, "evidenceIds": [], "verdict": "unknown"}
-      ]
-    }
-  ]
-}
-```
+1. **安全加载**：`.blend` 用 `blender_project.action=open`，`.glb/.gltf/.fbx/.obj` 用 `blender_project.action=import`（只传工作区相对路径，不执行工程内嵌脚本）。
+2. **全量盘点**：用 `blender_scene_query.kind=full`（`includeUnmanaged=true`）读取全部对象身份、`bboxWorld`、网格、修改器、材质与骨架关联；若要改共享网格或共享材质中的单个对象，先复制独立数据块再改，避免误伤其他零件。
+3. **打点并聚焦**：调 `blender_control.action=checkpoint` 记录修改前基线，`blender_view.action=focus` 框选目标对象，先拍一张四视图对照基线。
+4. **定点改模**：在 `blender_scene_apply` 的 `script.exec` 中显式传 `allowUnmanaged=true` 与 `targetObjects`，只修改目标及必需依赖，保持原对象层级与命名稳定。人体修形可参考 `kit.character.build_organic_base` 的轮廓，但保留原骨架/UV，不擅自替换本体；获准重做衣物时用 `kit.character.create_garment_shell`，陶瓷/石材表面分别用 `kit.material.pbr_ceramic` / `kit.material.pbr_stone`。仅在授权更新成片展示时，按 `kit.lookdev.frame_camera` → `kit.lookdev.setup_lighting` → `kit.lookdev.clean_world_bg` 更新相机、灯光和背景，并保留原机位用于前后对照。
+5. **前后对比与交付**：用同视角四视图和 `blender_verify` 验证目标改到位且未改部分保持不变；已绑定工程用 `blender_project.action=save` 保存（需保留原文件或首次落盘用 `saveAs`），再按需 `export` 并回导检查。
 
-- `assetType` 是 `character|environment|prop`。未分类先记录待分类假设；不要启动错误 Workflow。
-- `specRef={sceneId,revision,artifactId,sha256}`；`projectRef` 引用工具给出的工程/checkpoint，不填个人绝对路径。预算未知为 `null` 并附待确认项，不能记作 0。
-- `stageId` 唯一；`needs[]` 只能指向同 brief 的前置阶段且无环。`checks[].verdict` 只能为 `pass|fail|unknown`。每个检查给指标、单位、来源、容差与证据；主观审美给评审主体和依据，不能冒充机械量测。
-- System 输出统一为 `{version,briefId,stageId,specRef?,boundObjectIds[],proposal:{ops:[],limitations:[]},checks[],dependencies[],blockers[]}`。每个 op 带 `stepId,opId,opVersion,args`，提案不是执行回执。
-- 规格变更先经 `blender_spec_revision` 提交并读回新 revision/hash，再重做受影响计划；不能在旧 plan 上替换参数。
+## 执行接口、沙箱与同屏控权
 
-## 已注册操作与提交语义
+- **轻治理免繁琐审批**：日常建模与改模**免手动 grantId/leaseId 直调**——只要工作区已绑定且未暂停，写入由协调器自动串行排队并先打 Undo/Checkpoint（保留最近 10 步）。仅当**显式传入旧参数**（`grantId`、`leaseId`、`expectSceneRevision`、`planId`）时仍严格校验，需要预演可用 `mode=plan`。
+- **成本感知选路（`costProfile`）**：小改后用 `ids`/`kind`/`fields` 定向查询，不要每步拉 `full`；多角度形体自检首选一次 `inspection_sheet`（`live` 仅用于局部微调，Cycles `render` 只在表面/灯光阶段和终检使用）；同阶段可合并的变更放入同一 `script.exec` 或 `ops` 批（≤32 步）。
+- **AST 沙箱与安全红线**：`script.exec` 仅允许导入 `bpy`、`bmesh`、`mathutils`、`math`、`random`、`statistics`、`itertools`、`functools`、`collections` 与 `dsh_blender_kit`（`geo`、`character`、`material`、`uv`、`qa`、`gn`、`anim`、`physics`、`texture`、`lookdev`）。严禁 `os`/`sys`/`subprocess`/`socket`/`open`/`exec`/`eval`/双下划线反射，严禁在脚本中直接写盘或调 `images.load`——外部贴图/HDRI 一律经 `blender_project` 的 `loadAsset` 登记。
+- **三角面预算与异步**：注意求值后的真实网格（Subsurf/GN 实例实现会大幅增加面数），合理分配 `limits.maxTriangles` 与 `timeoutMs`（同步默认 30000 ms）；耗时渲染与导出交由 `blender_job` 异步跟踪，不要重复派发。
+- **同屏观察与 `paused` 控制权**：Agent 切工作区、着色或视角直接同步在人类调试面板中且不抢桌面焦点。切到 `rendering`/`compositing` 等无 `VIEW_3D` 工作区时会返回 `viewAvailable:false`，此时不调用 `focus`/`preset`，待需要四视图时切回 `modeling`/`shading`。人类正在操作遇 `BUSY` 稍等重试；收到 `CONTROL_PAUSED`（`paused` 状态）时立刻停写、只可只读查询或 `blender_capture.source=live`，等待人类恢复，绝不自动 `resume`。
 
-受控 op 仅有 `collection.ensure`、`object.ensure`、`object.parent`、`object.transform`、`mesh.primitive`、`object.remove`、`material.ensure`、`material.assign`。`mesh.primitive` 只用能力目录确认的 `box/cylinder/frustum`；`obj_*` 为 assembly Empty，`part_*` 为独立 Mesh，`mat_*` 为材质，均使用持久稳定 ID。局部 TRS 在 parent 后设置，四元数 WXYZ；父级逆矩阵遵守编译器合同。
+## 工具速查
 
-公开 `blender_scene_apply` 的请求使用 `action:"apply"`、`mode:"plan"|"apply"` 与 `ops:[{stepId,opId,opVersion,args}]`，其余必填项以实际 schema 为准。将一批限制在不超过 32 项，且满足更低运行时预算；跨批依赖逐批读回，不承诺全工程事务回滚。Runtime 的 `scene.apply` 只接受 `payload.ops` 批量形状，不能把 8 个 opId 当作 Runtime 单命令直发；Agent 始终通过公开 Tools 提交。
-
-未知材质参数保持 unknown/candidates；像素 `sampleSrgb8` 不等于线性物理 Base Color。只有明确批准才可使用占位材质，并列出占位和影响。重复 stableId、content hash 不符、非受管子对象或受管集合越界时停止，不接管用户数据。
-
-## 参考图与证据门槛
-
-先统一画幅、镜头和主形，再做细节。缺已标定镜头时，厚度、遮挡结构、光照与涂层的多种解释分别保留；相机编译能力不足则阻塞该步骤，不以改几何补偿错误透视。ROI、裁切及金字塔结果须能映射回原图坐标。
-
-T1/T2 结构与量测、T3 静帧和 T4 过程证据按问题选择，不要求机械逐层爬升。静态桌灯不强行进入物理/动画。几何通过不推出材质通过；无独立图、mask、相机标定或持久证据的视觉指标为 unknown。通用阈值来自本任务 brief，桌灯特定示例见 Prop Workflow，不能当成所有资产的通用阈值。
-
-## 错误与恢复
-
-| 观测/错误 | 处理 |
+| 字段 | 允许值 |
 | --- | --- |
-| provider 禁用、未连接、缺依赖或 op 不可用 | 记录具体依赖与能力状态，保存 brief 和提案；不得用 shell/Python 绕过 |
-| `REVISION_CONFLICT`、过期 target/generation、用户接管 | 停止写入；重读身份、控制与版本，在新基线重算 plan，按需重新申请授权/租约 |
-| 超时、取消、响应丢失、执行结果 unknown | 先按作业/幂等键对账已提交前缀，不盲目重发、杀进程或宣称回滚 |
-| 几何、材质或独立重开断言失败 | 定位最早失效阶段；仅修复相关对象与字段，重验所有受影响检查 |
-| 证据不完整或未测 | 对应检查 unknown，报告已完成范围与补证路径 |
+| `blender_control.action` | `status`、`pause`、`resume`、`checkpoint`、`rollback`（兼容 `acquire`/`renew`/`release`） |
+| `blender_project.action` | `list`、`status`、`new`、`open`、`save`、`saveAs`、`reload`、`close`、`import`、`export`、`loadAsset` |
+| `blender_view.action` | `get`、`set`、`focus`、`preset`、`restore` |
+| `blender_capture.source` | `live`、`inspection_sheet`、`render`（兼容 `agentView`/`humanView`） |
+| `blender_capture.options.restoreWorkspaceOnCapture` | `true`：临时切 `modeling` 采集后恢复工作区 |
+| `blender_capture` 无主 `VIEW_3D` | 默认 `CAPABILITY_UNAVAILABLE`；禁止伪造四视图 |
+| `blender_scene_query.kind` | `scene`、`object`、`mesh`、`material`、`modifier`、`uv`、`rig`、`full`、`nodes`、`animation`、`physics` |
 
-## 与预设团队交接
+`inspection_sheet` 需要真实 `VIEW_3D` 才能采集多视图；无该视图时默认返回 `CAPABILITY_UNAVAILABLE`，不要将同一张图伪装成四视图。若确需自动采集，可显式传 `restoreWorkspaceOnCapture=true`，由工具临时切至 `modeling` 完成采集后恢复工作区。
 
-需要视觉或专业评审时输出 `{briefId,task,assetRefs[],specRef?,questions[],checks[],expectedOutput}`。只交付已授权图像、标准化元数据与证据引用；建议须引用基线 revision、具体 JSON Pointer 和替代解释。预设团队决定角色、模型和调度，专家不会因此拥有工程租约或扩大授权。返回的 scene/patch/审查意见仍需同样的 schema、语义、权限检查；认可的修订先提交规格再编译。并发冲突在新基线重算。缺顾问时保留候选，继续未阻塞阶段。
+## 轻量 Brief 与阶段交付格式
+
+保持 Brief 与阶段汇报简洁聚焦：**Brief** 记录 `{briefId, assetType, goal, budgets, deliverables, acceptance, assumptions, stages, projectRef?, specRef?}`（各 stage 含 `stageId`、`needs`、`systemIds`、`checks`；`specRef` 仅在需要强公差或团队审校时启用，日常不依赖 `blender_spec_apply`/`blender_spec_revision`）。**阶段汇报** 输出 `{version, briefId, stageId, boundObjectIds, changes, checks, dependencies, blockers, projectRef?, specRef?}`，明确改了什么、视觉与断言发现了什么问题、还有哪些阻断或未验证项（未测即记 `unknown`，绝不把未通过项包装成 PASS）。

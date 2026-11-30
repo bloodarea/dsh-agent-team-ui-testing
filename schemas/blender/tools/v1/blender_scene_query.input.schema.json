@@ -13,19 +13,32 @@
         "live": {
           "$ref": "urn:dsh:blender:common:1#/$defs/live"
         },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
         "kind": {
           "enum": [
             "scene",
             "hierarchy",
             "object",
             "mesh",
-            "material"
+            "material",
+            "modifier",
+            "uv",
+            "rig",
+            "full",
+            "nodes",
+            "animation",
+            "physics"
           ]
         },
         "ids": {
           "type": "array",
           "items": {
-            "$ref": "urn:dsh:blender:common:1#/$defs/id"
+            "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
           },
           "minItems": 0,
           "maxItems": 256
@@ -55,11 +68,29 @@
             "original",
             "evaluated"
           ]
+        },
+        "includeUnmanaged": {
+          "type": "boolean"
+        },
+        "evaluated": {
+          "type": "boolean"
+        },
+        "relations": {
+          "type": "boolean"
+        },
+        "sampleFrames": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "description": "帧值会被 clamp 到场景时间轴，实际采样帧见输出 sampleFramesApplied"
         }
       },
       "required": [
         "action",
-        "live",
         "kind"
       ],
       "additionalProperties": false

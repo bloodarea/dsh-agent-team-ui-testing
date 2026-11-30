@@ -45,6 +45,47 @@
             "committed",
             "running"
           ]
+        },
+        "checkpointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdObjects": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+          },
+          "minItems": 0,
+          "maxItems": 1024
+        },
+        "modifiedObjects": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+          },
+          "minItems": 0,
+          "maxItems": 1024
+        },
+        "deletedObjects": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+          },
+          "minItems": 0,
+          "maxItems": 1024
+        },
+        "totalTriangles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bboxChanges": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0,
+          "maxItems": 10000
         }
       },
       "required": [],

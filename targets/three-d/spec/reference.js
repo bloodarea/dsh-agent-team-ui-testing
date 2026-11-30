@@ -1,5 +1,6 @@
 import { deflateSync, inflateSync } from 'node:zlib';
 import { fail, hashJson, sha256 } from './json.js';
+import { decodeReferenceJpeg, decodeReferenceWebp } from './reference-codecs.js';
 
 export const REFERENCE_LIMITS = Object.freeze({ maxBytes: 32 * 1024 * 1024, maxSide: 8192, maxPixels: 24 * 1024 * 1024, maxContours: 4096, maxContourPoints: 65536, maxTotalContourPoints: 262144 });
 const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -16,6 +17,27 @@ function chunk(type, bytes) {
   const label = Buffer.from(type, 'ascii'); const result = Buffer.alloc(bytes.length + 12);
   result.writeUInt32BE(bytes.length, 0); label.copy(result, 4); bytes.copy(result, 8); result.writeUInt32BE(crc32(Buffer.concat([label, bytes])), bytes.length + 8); return result;
 }
+function exifOrientation(payload) {
+  if (payload.length < 8) fail('DECODE_FAILED', 'Invalid PNG eXIf metadata.');
+  const little = payload.toString('ascii', 0, 2) === 'II';
+  if (!little && payload.toString('ascii', 0, 2) !== 'MM') fail('DECODE_FAILED', 'Invalid PNG eXIf byte order.');
+  const u16 = offset => little ? payload.readUInt16LE(offset) : payload.readUInt16BE(offset);
+  const u32 = offset => little ? payload.readUInt32LE(offset) : payload.readUInt32BE(offset);
+  if (u16(2) !== 42) fail('DECODE_FAILED', 'Invalid PNG eXIf TIFF header.');
+  const ifd = u32(4);
+  if (ifd + 2 > payload.length) fail('DECODE_FAILED', 'Invalid PNG eXIf IFD offset.');
+  const count = u16(ifd);
+  if (ifd + 2 + count * 12 > payload.length) fail('DECODE_FAILED', 'Truncated PNG eXIf IFD.');
+  let orientation = 1;
+  for (let entry = ifd + 2; entry < ifd + 2 + count * 12; entry += 12) {
+    if (u16(entry) !== 0x0112) continue;
+    if (u16(entry + 2) !== 3 || u32(entry + 4) !== 1) fail('DECODE_FAILED', 'Invalid PNG eXIf orientation tag.');
+    orientation = u16(entry + 8);
+    if (orientation < 1 || orientation > 8) fail('DECODE_FAILED', 'Invalid PNG eXIf orientation value.');
+    break;
+  }
+  return orientation;
+}
 export function encodeRgbaPng(widthPx, heightPx, pixels) {
   dimensions(widthPx, heightPx);
   if (!(pixels instanceof Uint8Array) || pixels.length !== widthPx * heightPx * 4) fail('INVALID_IMAGE', 'RGBA byte count does not match image dimensions.');
@@ -26,11 +48,30 @@ export function encodeRgbaPng(widthPx, heightPx, pixels) {
 }
 /** Bounded dependency-free CPU baseline; unsupported decoders/color transforms fail explicitly. */
 export function normalizeReferenceImage(input, { frameIndex } = {}) {
+  return normalizeImage(input, { frameIndex });
+}
+/** Render/capture PNGs retain encoded sRGB bytes; color tags are recorded, never transformed. */
+export function normalizeCaptureImage(input, { frameIndex } = {}) {
+  return normalizeImage(input, { frameIndex, allowColorChunks: true });
+}
+function normalizeImage(input, { frameIndex, allowColorChunks = false } = {}) {
   const bytes = Buffer.from(input);
   if (bytes.length > REFERENCE_LIMITS.maxBytes) fail('RESOURCE_LIMIT', 'Reference upload exceeds 32 MiB.');
-  if (!bytes.subarray(0, 8).equals(signature)) fail('ALGORITHM_UNAVAILABLE', 'CPU basic decoder currently accepts PNG only; JPEG/EXIF, WebP, GIF and AVIF require a registered decoder.');
+  if (!bytes.subarray(0, 8).equals(signature)) {
+    if (frameIndex !== undefined && frameIndex !== 0) fail('ALGORITHM_UNAVAILABLE', 'Still JPEG/WebP CPU decoders do not implement animation-frame selection.');
+    let decoded; let encoding;
+    if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8) { decoded = decodeReferenceJpeg(bytes); encoding = 'jpeg'; }
+    else if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') { decoded = decodeReferenceWebp(bytes); encoding = 'webp'; }
+    else fail('ALGORITHM_UNAVAILABLE', 'CPU reference normalization supports PNG and baseline JPEG; WebP support is subformat-limited. GIF, AVIF, BMP, and unknown formats have no registered CPU decoder.');
+    dimensions(decoded.widthPx, decoded.heightPx);
+    const png = encodeRgbaPng(decoded.widthPx, decoded.heightPx, decoded.pixels);
+    const decoder = decoded.decoder; let transparentPixels = 0;
+    if (encoding === 'webp') for (let p = 3; p < decoded.pixels.length; p += 4) if (decoded.pixels[p] !== 255) transparentPixels++;
+    const config = { pipelineVersion: `${decoder.name}/${decoder.version ?? decoder.algorithm}`, decoder, colorSpace: 'srgb', bitDepth: 8, alpha: encoding === 'webp' ? 'preserve' : 'opaque', untaggedColorPolicy: 'assume-srgb', sampling: 'deterministic' };
+    return { bytes: png, pixels: decoded.pixels, mediaType: 'image/png', sourceSha256: sha256(bytes), sha256: sha256(png), widthPx: decoded.widthPx, heightPx: decoded.heightPx, transparentPixels, decoder, configSha256: hashJson(config), assumptions: [`${encoding.toUpperCase()} normalized to 8-bit sRGB using the deterministic CPU decoder.`], derivedToSource: [...identity], sourceToDerived: [...identity], metadata: { widthPx: decoded.widthPx, heightPx: decoded.heightPx, colorSpace: 'srgb', encoding, channels: 'RGBA', normalized: true, decoder } };
+  }
   if (frameIndex !== undefined && frameIndex !== 0) fail('ALGORITHM_UNAVAILABLE', 'CPU basic PNG decoder has no animation-frame implementation.');
-  let offset = 8; let header; let ended = false; let sawData = false; let dataEnded = false; let srgb = false; const compressed = [];
+  let offset = 8; let header; let ended = false; let sawData = false; let dataEnded = false; let srgb = false; let gamma = null; let iccp = false; const compressed = [];
   while (offset < bytes.length) {
     if (offset + 12 > bytes.length) fail('DECODE_FAILED', 'Truncated PNG chunk.');
     const length = bytes.readUInt32BE(offset); const type = bytes.toString('ascii', offset + 4, offset + 8);
@@ -42,6 +83,21 @@ export function normalizeReferenceImage(input, { frameIndex } = {}) {
       if (header || length !== 13) fail('DECODE_FAILED', 'Invalid or duplicate PNG header.');
       header = { widthPx: payload.readUInt32BE(0), heightPx: payload.readUInt32BE(4), bitDepth: payload[8], colorType: payload[9] }; dimensions(header.widthPx, header.heightPx);
       if (payload[8] !== 8 || ![2, 6].includes(payload[9]) || payload[10] !== 0 || payload[11] !== 0 || payload[12] !== 0) fail('ALGORITHM_UNAVAILABLE', 'CPU basic supports non-interlaced 8-bit RGB/RGBA PNG only.');
+    } else if (allowColorChunks && type === 'iCCP') {
+      const end = payload.indexOf(0); const name = payload.subarray(0, end);
+      if (iccp || end < 1 || end > 79 || end + 2 >= length || payload[end + 1] !== 0 || name[0] === 32 || name[end - 1] === 32 || name.includes(Buffer.from('  ')) || [...name].some(value => value < 32 || (value > 126 && value < 161))) fail('DECODE_FAILED', 'Invalid PNG iCCP profile header.');
+      const profileBytes = payload.subarray(end + 2); let profile;
+      try { profile = inflateSync(profileBytes, { maxOutputLength: REFERENCE_LIMITS.maxBytes, info: true }); } catch { fail('DECODE_FAILED', 'Invalid or over-budget PNG iCCP compressed profile.'); }
+      if (!profile.buffer.length || profile.engine.bytesWritten !== profileBytes.length) fail('DECODE_FAILED', 'Invalid PNG iCCP compressed-stream boundary.');
+      iccp = true;
+    } else if (allowColorChunks && type === 'gAMA') {
+      if (gamma !== null || length !== 4 || payload.readUInt32BE(0) === 0) fail('DECODE_FAILED', 'Invalid PNG gAMA chunk.');
+      gamma = payload.readUInt32BE(0) / 100000;
+    } else if (allowColorChunks && type === 'cHRM') {
+      if (length !== 32) fail('DECODE_FAILED', 'Invalid PNG cHRM chunk.');
+    } else if (allowColorChunks && type === 'eXIf') {
+      const orientation = exifOrientation(payload);
+      if (orientation !== 1) fail('ALGORITHM_UNAVAILABLE', `PNG eXIf orientation ${orientation} requires explicit pixel reorientation.`, { reason: 'PNG_EXIF_ORIENTATION_UNSUPPORTED', orientation });
     } else if (['iCCP', 'eXIf', 'cHRM', 'gAMA', 'tRNS'].includes(type)) fail('ALGORITHM_UNAVAILABLE', `PNG ${type} needs an explicit registered color/orientation/transparency decoder.`);
     else if (['acTL', 'fcTL', 'fdAT'].includes(type)) fail('ALGORITHM_UNAVAILABLE', 'Animated PNG needs a registered frame decoder and explicit frame selection.');
     else if (type === 'sRGB') { if (srgb || length !== 1 || payload[0] > 3) fail('DECODE_FAILED', 'Invalid PNG sRGB chunk.'); srgb = true; }
@@ -73,16 +129,26 @@ export function normalizeReferenceImage(input, { frameIndex } = {}) {
     if (pixels[p * 4 + 3] !== 255) transparentPixels++;
   }
   const png = encodeRgbaPng(header.widthPx, header.heightPx, pixels);
-  const config = { pipelineVersion: 'cpu-basic-png-1.0.0', zlibVersion: process.versions.zlib, colorSpace: 'srgb', bitDepth: 8, alpha: 'preserve', untaggedColorPolicy: 'assume-srgb' };
-  return { bytes: png, pixels, mediaType: 'image/png', sourceSha256: sha256(bytes), sha256: sha256(png), widthPx: header.widthPx, heightPx: header.heightPx, transparentPixels, decoder: config.pipelineVersion, configSha256: hashJson(config), assumptions: srgb ? [] : ['Untagged PNG interpreted as sRGB; no ICC transform was applied.'], derivedToSource: [...identity], sourceToDerived: [...identity], metadata: { widthPx: header.widthPx, heightPx: header.heightPx, colorSpace: 'srgb', encoding: 'png', channels: 'RGBA', normalized: true } };
+  const config = { pipelineVersion: allowColorChunks ? 'cpu-capture-png-1.0.0' : 'cpu-basic-png-1.0.0', zlibVersion: process.versions.zlib, colorSpace: 'srgb', bitDepth: 8, alpha: 'preserve', untaggedColorPolicy: 'assume-srgb' };
+  const assumptions = allowColorChunks ? ['Capture PNG interpreted as encoded 8-bit sRGB; no ICC or gamma transform was applied.'] : srgb ? [] : ['Untagged PNG interpreted as sRGB; no ICC transform was applied.'];
+  return { bytes: png, pixels, mediaType: 'image/png', sourceSha256: sha256(bytes), sha256: sha256(png), widthPx: header.widthPx, heightPx: header.heightPx, transparentPixels, decoder: config.pipelineVersion, configSha256: hashJson(config), assumptions, derivedToSource: [...identity], sourceToDerived: [...identity], metadata: { widthPx: header.widthPx, heightPx: header.heightPx, colorSpace: 'srgb', encoding: 'png', channels: 'RGBA', normalized: true, ...(allowColorChunks ? { iCCP: iccp, gamma } : {}) } };
 }
-export const normalizeReferencePng = normalizeReferenceImage;
+export function normalizeReferencePng(input, options = {}) {
+  const bytes = Buffer.from(input);
+  if (!bytes.subarray(0, 8).equals(signature)) fail('ALGORITHM_UNAVAILABLE', 'normalizeReferencePng accepts PNG bytes only.');
+  return normalizeReferenceImage(bytes, options);
+}
 
-export function createRoiMapping({ widthPx, heightPx, rectPx = [0, 0, widthPx, heightPx], outputWidth = rectPx[2], outputHeight = rectPx[3], contentRect = [0, 0, outputWidth, outputHeight] }) {
-  dimensions(widthPx, heightPx); dimensions(outputWidth, outputHeight);
+export function createRoiMapping({ widthPx, heightPx, rectPx = [0, 0, widthPx, heightPx], scale, outputWidth, outputHeight, contentRect } = {}) {
+  dimensions(widthPx, heightPx);
+  if (scale !== undefined && (!Number.isFinite(scale) || scale <= 0)) fail('INVALID_ROI', 'ROI scale must be finite and greater than zero.');
+  outputWidth ??= scale === undefined ? rectPx[2] : Math.max(1, Math.round(rectPx[2] * scale));
+  outputHeight ??= scale === undefined ? rectPx[3] : Math.max(1, Math.round(rectPx[3] * scale));
+  contentRect ??= [0, 0, outputWidth, outputHeight];
+  dimensions(outputWidth, outputHeight);
   if (![...rectPx, ...contentRect].every(Number.isFinite) || rectPx.length !== 4 || contentRect.length !== 4 || rectPx.some(value => !Number.isInteger(value)) || rectPx[0] < 0 || rectPx[1] < 0 || rectPx[2] <= 0 || rectPx[3] <= 0 || rectPx[0] + rectPx[2] > widthPx || rectPx[1] + rectPx[3] > heightPx || contentRect[0] < 0 || contentRect[1] < 0 || contentRect[2] <= 0 || contentRect[3] <= 0 || contentRect[0] + contentRect[2] > outputWidth || contentRect[1] + contentRect[3] > outputHeight) fail('INVALID_ROI', 'ROI/content must be valid half-open rectangles inside their images.');
   const sx = rectPx[2] / contentRect[2]; const sy = rectPx[3] / contentRect[3]; const tx = rectPx[0] - contentRect[0] * sx; const ty = rectPx[1] - contentRect[1] * sy;
-  return { widthPx, heightPx, outputWidth, outputHeight, rectPx: [...rectPx], contentRect: [...contentRect], derivedToSource: [sx, 0, tx, 0, sy, ty, 0, 0, 1], sourceToDerived: [1 / sx, 0, -tx / sx, 0, 1 / sy, -ty / sy, 0, 0, 1], coordinateConvention: 'top-left-pixel-boundary-half-open', resampling: sx > 1 || sy > 1 ? 'area' : 'bilinear' };
+  return { widthPx, heightPx, outputWidth, outputHeight, rectPx: [...rectPx], contentRect: [...contentRect], requestedScale: scale ?? null, sourcePixelsPerOutputPixel: [sx, sy], derivedToSource: [sx, 0, tx, 0, sy, ty, 0, 0, 1], sourceToDerived: [1 / sx, 0, -tx / sx, 0, 1 / sy, -ty / sy, 0, 0, 1], coordinateConvention: 'top-left-pixel-boundary-half-open', resampling: sx > 1 || sy > 1 ? 'area' : 'bilinear' };
 }
 function project(matrix, point) { const [x, y] = point; const w = matrix[6] * x + matrix[7] * y + matrix[8]; if (!Number.isFinite(w) || Math.abs(w) < 1e-12) fail('INVALID_MAPPING', 'Degenerate homogeneous mapping.'); return [(matrix[0] * x + matrix[1] * y + matrix[2]) / w, (matrix[3] * x + matrix[4] * y + matrix[5]) / w]; }
 export function mapPointToSource(mapping, point) {

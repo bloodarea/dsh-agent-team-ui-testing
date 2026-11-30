@@ -58,7 +58,8 @@
           "enum": [
             "basic",
             "spatial",
-            "multiview"
+            "multiview",
+            "whitebox_v2"
           ]
         },
         "pipelineVersion": {
@@ -117,40 +118,88 @@
         "anchors": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "sourceId": {
-                "type": "string",
-                "pattern": "^src_[a-z][a-z0-9_]{0,47}$"
-              },
-              "pointsPx": {
-                "type": "array",
-                "items": {
-                  "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "pattern": "^src_[a-z][a-z0-9_]{0,47}$"
+                  },
+                  "p1": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "p2": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "lengthMeters": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "toleranceMeters": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
                 },
-                "minItems": 2,
-                "maxItems": 2
+                "required": [
+                  "sourceId",
+                  "p1",
+                  "p2",
+                  "lengthMeters"
+                ],
+                "additionalProperties": false
               },
-              "distanceM": {
-                "type": "number",
-                "exclusiveMinimum": 0
-              },
-              "toleranceM": {
-                "type": "number",
-                "exclusiveMinimum": 0
-              },
-              "sourceNoteArtifactId": {
-                "$ref": "urn:dsh:blender:common:1#/$defs/artifactId"
+              {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "pattern": "^src_[a-z][a-z0-9_]{0,47}$"
+                  },
+                  "pointsPx": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "distanceM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "toleranceM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "sourceNoteArtifactId": {
+                    "$ref": "urn:dsh:blender:common:1#/$defs/artifactId"
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "pointsPx",
+                  "distanceM",
+                  "toleranceM",
+                  "sourceNoteArtifactId"
+                ],
+                "additionalProperties": false
               }
-            },
-            "required": [
-              "sourceId",
-              "pointsPx",
-              "distanceM",
-              "toleranceM",
-              "sourceNoteArtifactId"
-            ],
-            "additionalProperties": false
+            ]
           },
           "minItems": 0,
           "maxItems": 32
@@ -180,8 +229,7 @@
       },
       "required": [
         "action",
-        "references",
-        "grantId"
+        "references"
       ],
       "additionalProperties": false
     }

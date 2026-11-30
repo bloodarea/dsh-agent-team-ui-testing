@@ -54,6 +54,9 @@
           "minLength": 1,
           "maxLength": 128
         },
+        "planHash": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/digest"
+        },
         "approvalGrantId": {
           "type": "string",
           "minLength": 1,
@@ -62,7 +65,6 @@
       },
       "required": [
         "action",
-        "mode",
         "targetId",
         "generation"
       ],

@@ -6,39 +6,49 @@
 
 ## 输入与输出
 
-输入为 `assetType=prop` 阶段 brief、规范化部件/尺寸/材质规格片段与 specRef、参考图与用途、枢轴/连接关系、交付镜头、预算、已绑定对象 ID、已有工程 revision 和实际 op 版本。桌灯归此 Workflow；不因为存在灯罩而跳过道具几何阶段。
+输入为 `assetType=prop` 的 Brief：道具品类（家具/灯具/工具/器械/生活品）、参考图与尺度锚点、结构连接要求、材质方向、预算与交付格式。默认按高水准英雄道具（Hero Prop）制作，除非 Brief 要求低模占位。输出按 [Director](../SKILL.md) 交付可编辑 `.blend` 源工程、目标导出文件、阶段 `checks` 与 `blockers`（无法确认项标 `unknown`）。
 
-输出为 `version=1.0.0` 的阶段 DAG、带版本和 stepId 的操作提案、验收 assertions、发现的 dependencies/limitations/blockers 和 checkpoint。沿用 Director 的 briefId/stageId/specRef/boundObjectIds/proposal/checks 合同。Workflow 空 requiredOps 按下表 System 展开，执行始终通过 Tools plan → 租约下 apply，不直接写 Blender。
+## 高质量道具构造原则（避免“几根几何体硬拼”）
 
-## 阶段顺序与门槛
+以常见道具（如台灯、机械仪、杯壶、桌椅）为例，真正耐看的道具靠三件事：
+1. **真实解剖与机械逻辑**：灯具有底座配重台阶、转轴关节卡箍、内部穿线/灯杆接口、壁厚均匀且内外区分材质的灯罩、以及**确切被灯罩包住并接在灯杆末端的灯座和灯泡**；家具要有榫卯/连接角铁、座面微倒角、背板厚度。
+2. **分段与高光边缘**：圆柱、灯罩等回转件用 32–64 段 + 平滑着色，金属/漆面棱边加 `1–5mm` 倒角吃高光；**绝不交差一个平顶粗糙多边形圆台配两个浮空圆柱**。
+3. **材质分明且带微细节**：区分主壳烤漆、结构五金、半透玻璃、发光灯芯等材质；若使用外部贴图，须配合合理的 UV 密度，**禁用低清大格棋盘当最终材质**。
 
-| stageId / needs | System 与产物 | 指标、单位、来源、容差与证据 |
-| --- | --- | --- |
-| reference-purpose / 无 | 参考、用途与枢轴 brief | 尺度 m、枢轴空间/轴向 degree，来自用户/规格及公差；源摘要和绑定 ID |
-| parts-connections / reference-purpose | modeling-topology：部件及连接拆分 | 部件个数、父子/连接关系；规格计数容差 0；重新枚举层级，材质和运动部件分别声明 |
-| primary-form / parts-connections | modeling-topology：主形与硬尺寸白模 | 轮廓 px/比值、尺寸 m，按 acceptance；固定镜头图、局部无缩放与世界读数 |
-| secondary-uv / primary-form | modeling-topology、modifiers-geometry-nodes、uv-material-texture：次形、倒角与 UV 方案 | 间隙 m、triangles、px/m/重叠 %，按 brief；拓扑统计、UV/棋盘格证据 |
-| materials / secondary-uv，或明确无需该步的 primary-form | uv-material-texture：已确认材质及槽位 | 参数 0–1、槽索引、外观评审，按规格公差；节点读回、使用者清单与独立标准照明图 |
-| optimize-save / materials | optimization-export-qa：优化方案、保存与交付 | triangles/bytes、m/degree、hash，按交付预算；独立重开、引用检查和持久摘要 |
+## 制作流程
 
-没有倒角/UV 需求的原语道具可明确省略 secondary-uv，更新 needs，不把未运行步骤记成 pass。先过轮廓和硬尺寸再进入外观。底面接触、手握、铰链或插槽枢轴以用途确认，不能一律放几何中心。所有 checks 记录 metric/unit/source/tolerance/observed/evidenceIds/verdict，verdict 为 pass|fail|unknown。
+1. **参考分析与定尺（有参考图时）**：用 `blender_reference_analyze` 调 `whitebox_v2`；若提供同平面物理标尺 `anchors`（归一化 `p1`/`p2` 与 `lengthMeters`），解算 `metersPerPixel` 锁定主宽度与主高度（单图无法确定背面与纵深时按合理结构假设建厚）。
+2. **主体白模与零件连通**：在 `modeling` / `SOLID` 下通过 `script.exec` 建模：回转件优先 `kit.geo.lathe_profile(points, segments)`（直接把口沿壁厚画进剖面），弯曲管线用 `kit.geo.sweep_tube(points, radius, bevel)`，曲面外形用 `kit.geo.loft_sections(sections)`。用 `kit.qa.place_on(obj, target_or_z, offset)` 落位底座与上层部件，用 `kit.qa.world_bbox(obj)` 核对真实尺度，并确保部件间物理相连。
+3. **剪影对齐门禁**：对准同视角预设机位拍截图，跑 `blender_verify` 的 `kind: "reference_diff"`（`mode: "silhouette"`）对照参考图 ROI，确认 `silhouetteIoU` 与长宽比通过门禁再投入细节；先调准大轮廓，不用装饰掩盖比例失真。
+4. **细节倒角与材质**：使用 `kit.geo.hard_surface_bevel_cut` / `boolean_clean` / `mirror_and_weld` 做结构缝与倒角；在 `uv-editing` 下用 `kit.uv.smart_uv_project`（或语义接缝）展开并经 `kit.uv.uv_stats` 查零面积岛；通过 `loadAsset` 引入图像配合 `kit.material.pbr_pbr_maps`，或依器物表面选 `kit.material.pbr_ceramic(name=ceramic_name, base_color=ceramic_color, roughness=ceramic_roughness)`、`kit.material.pbr_stone(name=stone_name, base_color=stone_color, roughness=stone_roughness)` 及金属/木纹/玻璃配方；需兼容导出时调用 `kit.texture.bake_procedural_pbr`。
+5. **布光、四视图挑刺与交付**：按 [灯光渲染](../systems/lighting-camera-render.md) 设光；成片必须按下方「三步 Lookdev」自动取景、布光、定背景，使主体占画幅 **55%–75%**。拍 `inspection_sheet` 和受控 `render` 视觉过关后，运行 `blender_verify`（`dimensions` / `grounded` / `contact` / `no_overlap` / `topology` / `material` / `assembly`），最后按 [优化导出 QA](../systems/optimization-export-qa.md) 保存并多格式回导校验。
 
-## 桌灯的独立门槛
+## 三步 Lookdev：取景 → 布光 → 背景
 
-对采用这些验收值的桌灯 brief，分别建立几何与材质检查，不将一个通过推成另一个通过：
+将所有需要纳入画面的主体与关键部件组成 `lookdev_targets`，按顺序实际调用；`fill_ratio=0.65` 让主物占屏进入 55%–75% 目标范围，可在需要时按 API 的 `0.3–0.9` 范围调整。`setup_lighting` 会按主体尺度配置柔和 Key/Fill/Rim 与环境强度；最后指定 World 色彩和亮度：
 
-| 检查 | 指标/单位/来源/容差 | 独立证据与判定 |
-| --- | --- | --- |
-| 底座尺寸 | 规格底座半径 0.080 m，绝对容差 ±0.001 m | 从局部无缩放圆柱和实际世界边界分别读回；固定段数并将离散化误差控制在公差内，记录 segments、父变换与单位 |
-| 灯罩/共享涂层修订 | 已确认修订的 roughness=0.60，无量纲，绝对误差 ≤1e-6 | 先提交规格并读回新 revision/hash，重新 plan 列出同材质受影响的部件；apply 后独立读 shader 节点，不用图片亮度代替数值 |
-| 持久结构 | 指定规格的 ID/层级/材质/外链，计数容差 0 | 保存后在独立 Blender 读取器重开同一摘要文件，检查局部/世界变换和引用 |
-| 固定镜头地标 | 已标定且冻结的验收相机，至少 8 个可见保留地标，重投影 RMSE ≤2 px | 独立保留图及内外参；样例 cam_front 外参未知时相应结论 unknown |
-| 固定镜头轮廓 | 独立 foreground mask 与保留 mask 的 IoU ≥0.90 | 固定引擎、照明、背景、分辨率、裁切和色彩管理；缺 mask、标定或足够覆盖时 unknown |
+```python
+import dsh_blender_kit as kit
 
-这些数值仅用于采纳了该规格的桌灯任务，其他道具取本任务 brief。共享涂层仍为候选时阻塞材质步骤，几何可单独计划；白模占位仅在明确许可后执行。灯罩观感若可同时由光照和涂层解释，分别保留候选并获取补充证据。
+# hero_body/base 为已有对象；attached_parts 为其余部件的扁平对象列表。
+lookdev_targets = [hero_body, base] + attached_parts
+world_color = brief.get('world_color', (0.14, 0.14, 0.16))
+world_strength = brief.get('world_strength', 0.6)
+camera = kit.lookdev.frame_camera(lookdev_targets, fill_ratio=0.65)
+light_rig = kit.lookdev.setup_lighting(lookdev_targets, mood='studio')
+world = kit.lookdev.clean_world_bg(color=world_color, strength=world_strength)
+```
 
-## 能力缺口与返修
+## 成本控制提示
 
-原语、TRS、层级与确定材质参数只用真实注册 op。倒角、UV、复杂拓扑、物理、相机编译和格式导出无可用 op 时保留方案并阻塞对应阶段，不能将其混入 ops 或用 shell/Python 直写。静态桌灯不要求动画/物理。
+先读取 `blender_capabilities` 中的 `costProfile`：结构调整阶段只查询 `ids`/`kind`/`fields` 并优先一次 `inspection_sheet` 检查四面；局部精细调整用 `live`；Cycles `render` 只留给材质高光定稿与最终验收。
 
-尺寸失败回 primary-form；枢轴/连接失败回 parts-connections；材质修订失败回 materials。每次修订在新规格/工程基线上重新 plan，复验受影响的几何、共享使用者与持久化检查。硬约束 fail 必须返修，证据缺失 unknown，任何受限交付都记录用户接受的范围。
+## 阶段门槛
+
+| 阶段 | 指标 | 单位 | 来源与容差 | 证据 |
+| --- | --- | --- | --- | --- |
+| 比例与剪影 | `dimensions`、`silhouetteIoU` | m / 比值 | Brief 尺寸与 `anchors` 公差、IoU 门槛 | `bboxWorld`、`reference_diff`、`inspection_sheet` |
+| 细节与连接 | `assembly`、非流形边、平滑度 | 布尔 / 个 / 0–1 | 零悬空、封闭件非流形边为 0、曲面平滑 | `topology` / `assembly` 断言与线框图 |
+| 材质与导出 | 纹理缺失数、回导尺寸与槽位差 | 个 / m / sha256 | 贴图缺失为 0，导出再导入保持完整 | `uv_stats`、`material` 断言与回导对照 |
+
+剪影不达标退回白模改大形，零件悬空先改坐标嵌套，反光刺眼调灯光与粗糙度；缺数据或未测项诚实标注 `unknown` 与 `blockers`。

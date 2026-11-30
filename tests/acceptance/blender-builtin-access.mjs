@@ -34,6 +34,7 @@ function fixture(keys = [panelKey], initialKey = canonicalKey) {
       if (request.op === 'scene.query') return { objects: [{ id: 'obj_fixture' }] };
       if (request.op === 'scene.apply') return { results: request.payload.ops.map(op => ({ opId: op.opId, status: 'applied' })) };
       if (request.op === 'view.get') return { rotation: [1, 0, 0, 0], distance: 5, projection: 'PERSP' };
+      if (request.op === 'control.status') return { checkpoints: [] };
       throw Error(`Unexpected command ${request.op}`);
     },
     frame() { throw Error('Frame dispatch forbidden in binding tests'); },
@@ -201,9 +202,28 @@ test('counterexample: without inventory, a cold tool key cannot address the exis
 test('rootless scene access does not authorize a project save without workspaceRoot', async () => {
   const f = fixture();
   const live = await f.live();
-  const control = await f.acquire('project');
+  const originalCommand = f.viewport.command;
+  f.viewport.command = async (...args) => {
+    const result = await originalCommand(...args);
+    return args[0].op === 'view.get' ? { ...result, humanControlState: 'interacting',
+      checkpoints: ['view-must-not-leak'], resource: 'view-must-not-leak', leaseId: 'view-must-not-leak', controlRevision: -999 } : result;
+  };
+  const status = await f.invoke('blender_control', { action: 'status', resource: 'project' });
+  assert.equal(f.calls[1].request.op, 'view.get', 'The second read supplies controlState only');
+  assert.equal(status.data.controlState, 'interacting');
+  assert.equal(status.data.humanControlState, 'interacting');
+  assert.equal(status.data.status, 'interacting');
+  assert.equal(status.data.paused, false);
+  assert.deepEqual(status.data.checkpoints, [], 'Checkpoint inventory must come from control.status');
+  assert.equal(status.data.resource, 'project');
+  assert.equal(status.data.controlRevision, 0);
+  assert.equal(JSON.stringify(status.data).includes('view-must-not-leak'), false, 'view.get must not overwrite other control fields');
+  for (const key of ['rotation', 'distance', 'projection']) assert.equal(Object.hasOwn(status.data, key), false);
+  const grantId = status.data.challenge.grantId;
+  const lease = await f.invoke('blender_control', { action: 'acquire', resource: 'project', grantId });
+  const control = { grantId, leaseId: lease.data.leaseId, expectControlRevision: lease.data.controlRevision };
   await assert.rejects(f.invoke('blender_project', { action: 'save', write: { ...live, ...control, expectSceneRevision: 0, idemKey: 'rootless-save' }, expectedFileHash: '0'.repeat(64) }), { code: 'CAPABILITY_UNAVAILABLE' });
-  assert.equal(f.calls.length, 0);
+  assert.deepEqual(f.calls.map(call => call.request.op), ['control.status', 'view.get']);
   assert.equal(f.spawns, 0);
 });
 

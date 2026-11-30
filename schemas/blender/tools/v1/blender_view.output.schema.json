@@ -7,7 +7,10 @@
     "action": {
       "enum": [
         "get",
-        "set"
+        "set",
+        "focus",
+        "preset",
+        "restore"
       ]
     },
     "ok": {
@@ -24,6 +27,42 @@
         },
         "changed": {
           "type": "boolean"
+        },
+        "workspace": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/workspace"
+        },
+        "shading": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/shading"
+        },
+        "overlays": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/overlays"
+        },
+        "projection": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/projection"
+        },
+        "rotation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/quatWxyz"
+        },
+        "location": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+        },
+        "distance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "humanControlState": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/humanControlState"
+        },
+        "viewAvailable": {
+          "type": "boolean"
+        },
+        "viewWarning": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "warning": {
+          "type": "string",
+          "maxLength": 512
         }
       },
       "required": [],

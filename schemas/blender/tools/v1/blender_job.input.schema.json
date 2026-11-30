@@ -65,8 +65,7 @@
       },
       "required": [
         "action",
-        "jobId",
-        "grantId"
+        "jobId"
       ],
       "additionalProperties": false
     }

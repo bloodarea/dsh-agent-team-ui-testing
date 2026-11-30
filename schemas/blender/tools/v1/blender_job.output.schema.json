@@ -31,6 +31,15 @@
             "cancelled"
           ]
         },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "complete",
+            "failed",
+            "cancelled"
+          ]
+        },
         "progress": {
           "type": "number",
           "minimum": 0,

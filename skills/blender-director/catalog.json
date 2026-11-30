@@ -3,72 +3,79 @@
   "entries": [
     {
       "id": "blender-director", "kind": "director", "path": "SKILL.md",
-      "requires": [], "optional": ["character", "environment", "prop"],
-      "pipelineIds": ["character", "environment", "prop"], "requiredOps": []
+      "requires": [], "optional": ["character", "environment", "prop", "model-editing"],
+      "pipelineIds": ["character", "environment", "prop", "model-editing"], "requiredOps": []
     },
     {
       "id": "modeling-topology", "kind": "system", "path": "systems/modeling-topology.md",
       "requires": [], "optional": ["modifiers-geometry-nodes"],
-      "pipelineIds": ["character", "environment", "prop"],
-      "requiredOps": [
-        {"opId": "collection.ensure", "minOpVersion": 1},
-        {"opId": "object.ensure", "minOpVersion": 1},
-        {"opId": "object.parent", "minOpVersion": 1},
-        {"opId": "object.transform", "minOpVersion": 1},
-        {"opId": "mesh.primitive", "minOpVersion": 1}
-      ]
+      "pipelineIds": ["character", "environment", "prop", "model-editing"],
+      "requiredOps": [{"opId": "script.exec", "minOpVersion": 1}]
     },
     {
       "id": "modifiers-geometry-nodes", "kind": "system", "path": "systems/modifiers-geometry-nodes.md",
       "requires": ["modeling-topology"], "optional": [],
-      "pipelineIds": ["character", "environment", "prop"], "requiredOps": []
+      "pipelineIds": ["character", "environment", "prop", "model-editing"],
+      "requiredOps": [{"opId": "script.exec", "minOpVersion": 1}]
     },
     {
       "id": "uv-material-texture", "kind": "system", "path": "systems/uv-material-texture.md",
       "requires": ["modeling-topology"], "optional": [],
-      "pipelineIds": ["character", "environment", "prop"],
-      "requiredOps": [
-        {"opId": "material.ensure", "minOpVersion": 1},
-        {"opId": "material.assign", "minOpVersion": 1}
-      ]
+      "pipelineIds": ["character", "environment", "prop", "model-editing"],
+      "requiredOps": [{"opId": "script.exec", "minOpVersion": 1}]
     },
     {
       "id": "rig-skin-animation", "kind": "system", "path": "systems/rig-skin-animation.md",
       "requires": ["modeling-topology"], "optional": ["physics"],
-      "pipelineIds": ["character", "prop"], "requiredOps": []
+      "pipelineIds": ["character", "prop", "model-editing"],
+      "requiredOps": [{"opId": "script.exec", "minOpVersion": 1}]
     },
     {
       "id": "physics", "kind": "system", "path": "systems/physics.md",
       "requires": ["modeling-topology"], "optional": ["rig-skin-animation"],
-      "pipelineIds": ["character", "environment", "prop"], "requiredOps": []
+      "pipelineIds": ["character", "environment", "prop", "model-editing"],
+      "requiredOps": [{"opId": "script.exec", "minOpVersion": 1}]
     },
     {
       "id": "lighting-camera-render", "kind": "system", "path": "systems/lighting-camera-render.md",
       "requires": ["modeling-topology"], "optional": ["uv-material-texture"],
-      "pipelineIds": ["character", "environment", "prop"], "requiredOps": []
+      "pipelineIds": ["character", "environment", "prop", "model-editing"],
+      "requiredOps": [{"opId": "script.exec", "minOpVersion": 1}]
+    },
+    {
+      "id": "lookdev-and-garment", "kind": "system", "path": "references/lookdev-and-garment.md",
+      "requires": [], "optional": [],
+      "pipelineIds": ["character", "environment", "prop"], "requiredOps": [{"opId": "script.exec", "minOpVersion": 1}]
     },
     {
       "id": "optimization-export-qa", "kind": "system", "path": "systems/optimization-export-qa.md",
       "requires": ["modeling-topology"], "optional": ["uv-material-texture", "lighting-camera-render"],
-      "pipelineIds": ["character", "environment", "prop"], "requiredOps": []
+      "pipelineIds": ["character", "environment", "prop", "model-editing"],
+      "requiredOps": [{"opId": "script.exec", "minOpVersion": 1}]
     },
     {
       "id": "character", "kind": "workflow", "path": "workflows/character.md",
       "requires": ["modeling-topology", "uv-material-texture", "optimization-export-qa"],
-      "optional": ["modifiers-geometry-nodes", "rig-skin-animation", "physics", "lighting-camera-render"],
+      "optional": ["modifiers-geometry-nodes", "rig-skin-animation", "physics", "lighting-camera-render", "lookdev-and-garment"],
       "pipelineIds": ["character"], "requiredOps": []
     },
     {
       "id": "environment", "kind": "workflow", "path": "workflows/environment.md",
       "requires": ["modeling-topology", "uv-material-texture", "optimization-export-qa"],
-      "optional": ["modifiers-geometry-nodes", "physics", "lighting-camera-render"],
+      "optional": ["modifiers-geometry-nodes", "physics", "lighting-camera-render", "lookdev-and-garment"],
       "pipelineIds": ["environment"], "requiredOps": []
     },
     {
       "id": "prop", "kind": "workflow", "path": "workflows/prop.md",
       "requires": ["modeling-topology", "uv-material-texture", "optimization-export-qa"],
-      "optional": ["modifiers-geometry-nodes", "rig-skin-animation", "physics", "lighting-camera-render"],
+      "optional": ["modifiers-geometry-nodes", "rig-skin-animation", "physics", "lighting-camera-render", "lookdev-and-garment"],
       "pipelineIds": ["prop"], "requiredOps": []
+    },
+    {
+      "id": "model-editing", "kind": "workflow", "path": "workflows/model-editing.md",
+      "requires": ["modeling-topology", "optimization-export-qa"],
+      "optional": ["modifiers-geometry-nodes", "uv-material-texture", "rig-skin-animation", "lighting-camera-render", "physics"],
+      "pipelineIds": ["model-editing"], "requiredOps": []
     }
   ]
 }

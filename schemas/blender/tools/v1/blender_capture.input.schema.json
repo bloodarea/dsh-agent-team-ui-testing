@@ -8,7 +8,7 @@
           "const": "capture"
         },
         "timeoutMs": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
         },
         "targetId": {
           "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
@@ -16,8 +16,43 @@
         "generation": {
           "$ref": "urn:dsh:blender:common:1#/$defs/generation"
         },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "async": {
+          "type": "boolean"
+        },
         "source": {
           "enum": [
+            "live",
+            "inspection_sheet",
+            "render",
             "agentView",
             "humanView",
             "checkpoint"
@@ -39,27 +74,7 @@
           "maxLength": 128
         },
         "size": {
-          "type": "object",
-          "properties": {
-            "width": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 8192
-            },
-            "height": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 8192
-            }
-          },
-          "required": [
-            "width",
-            "height"
-          ],
-          "additionalProperties": false
-        },
-        "expectViewRevision": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+          "$ref": "urn:dsh:blender:common:1#/$defs/resolution"
         },
         "sequence": {
           "type": "object",
@@ -85,10 +100,44 @@
         "budget": {
           "$ref": "urn:dsh:blender:common:1#/$defs/unitBudget"
         },
-        "grantId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 256
+        "views": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:dsh:blender:common:1#/$defs/viewPreset"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "shading": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/shading"
+        },
+        "restoreWorkspaceOnCapture": {
+          "type": "boolean",
+          "description": "When inspection_sheet has no VIEW_3D region, temporarily switch to modeling and restore the original workspace after capture."
+        },
+        "annotate": {
+          "type": "boolean"
+        },
+        "layout": {
+          "enum": [
+            "2x2",
+            "1xN"
+          ],
+          "default": "2x2"
+        },
+        "engine": {
+          "enum": [
+            "CYCLES",
+            "EEVEE"
+          ]
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "resolution": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/resolution"
         }
       },
       "required": [

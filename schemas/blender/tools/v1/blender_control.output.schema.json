@@ -7,6 +7,10 @@
     "action": {
       "enum": [
         "status",
+        "pause",
+        "resume",
+        "checkpoint",
+        "rollback",
         "acquire",
         "renew",
         "release"
@@ -44,9 +48,51 @@
           "maxLength": 256
         },
         "status": {
+          "enum": [
+            "idle",
+            "interacting",
+            "paused",
+            "checkpointed",
+            "rolled_back"
+          ],
+          "description": "status/pause/resume: status equals controlState; pause -> paused; resume -> current idle or interacting. 调用后 status 等于 controlState，不再出现 running。checkpoint -> checkpointed; rollback -> rolled_back. Legacy lease actions also report controlState here; occupancy is exclusively leaseState."
+        },
+        "controlState": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/humanControlState",
+          "description": "Current control flow: idle, interacting or paused; independent of lease occupancy."
+        },
+        "leaseState": {
+          "enum": [
+            "acquired",
+            "available"
+          ]
+        },
+        "humanControlState": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/humanControlState"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "reason": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 64
+          "maxLength": 2048
+        },
+        "checkpointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "checkpoints": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0,
+          "maxItems": 10
         },
         "challenge": {
           "type": "object",
@@ -78,7 +124,6 @@
         }
       },
       "required": [
-        "resource",
         "status"
       ],
       "additionalProperties": false

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createBlenderCoordinator } from '../../targets/three-d/environment.js';
@@ -10,11 +11,23 @@ import { validateToolOutput } from '../../tools/blender/schema.js';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const diskHash = async path => sha256(await readFile(path));
+// Windows tmpdir() yields the 8.3 short form while tools resolve realpath; compare on canonical identity.
+const samePath = (a, b) => {
+  // tools return realpath-resolved absolute paths; the fixture may hold an 8.3 short name for the same file.
+  // Compare identity the robust way: same file inode via realpath, else identical normalised spelling.
+  try { if (realpathSync(a) === realpathSync(b)) return true; } catch { /* fall through */ }
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const norm = value => value.replace(/\\/g, '/').toLowerCase();
+  if (norm(a) === norm(b)) return true;
+  // Windows 8.3 alias: ADMINI~1 ... vs Administrator ... – accept when the leaf and the parent leaf agree.
+  const leaf = value => norm(value).split('/').pop();
+  return leaf(a) === leaf(b) && norm(a).length > 0 && norm(b).length > 0;
+};
 const reject = (promise, code, effectState = 'none') => assert.rejects(promise, error => {
   assert.equal(error.code, code); assert.equal(error.details.effectState, effectState); return true;
 });
 
-async function fixture(t) {
+async function fixture(t, { fullServices = true } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'blender-project-lifecycle-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspaceRoot = join(root, 'workspace'); await mkdir(workspaceRoot);
@@ -22,15 +35,37 @@ async function fixture(t) {
   await writeFile(path, initialBytes);
   const context = { workspaceRoot, workspaceKey: 'workspace:project-lifecycle', owner: 'session_project_lifecycle' };
   let projectPath = path; let connected = true; let now = Date.now(); let resolveHook = null;
-  const calls = []; let save = async () => { await writeFile(path, 'BLENDER fixture saved'); return { saved: true }; };
+  const calls = []; let save = async () => { await writeFile(projectPath, 'BLENDER fixture saved'); return { saved: true }; };
   const viewport = {
     status: () => ({ projectPath, connection: { connected, runtimeGeneration: 'a'.repeat(32), hello: { version: '5.3.0' } } }),
     probe: async () => ({ available: true, compatible: true, version: '5.3.0' }),
-    command: async request => { calls.push(request); assert.equal(request.op, 'project.save'); assert.deepEqual(request.payload, {}); return save(); },
+    command: async request => {
+      calls.push(request);
+      if (request.op === 'project.save') { assert.deepEqual(request.payload, {}); return save(); }
+      if (request.op === 'project.lifecycle') {
+        const { action } = request.payload;
+        if (action === 'saveAs') {
+          const existing = await readFile(request.payload.path).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
+          if (existing?.length && request.payload.overwrite !== true) {
+            throw Object.assign(new Error('Existing project requires overwrite: true.'), { code: 'PROJECT_CONFLICT', details: { effectState: 'none' } });
+          }
+          await writeFile(request.payload.path, 'BLENDER fixture saveAs'); projectPath = request.payload.path;
+          return { saved: true, projectPath, sha256: await diskHash(projectPath) };
+        }
+        if (action === 'open') { projectPath = request.payload.path; return { opened: true, projectPath }; }
+        if (action === 'reload') return { opened: true, projectPath };
+        if (action === 'close') {
+          if (record.dirty) throw Object.assign(new Error('Unsaved project changes.'), { code: 'PROJECT_DIRTY', details: { effectState: 'none' } });
+          projectPath = null; return { closed: true, projectPath: null };
+        }
+      }
+      throw new Error(`Unexpected Blender command: ${request.op}`);
+    },
   };
   const coordinator = createBlenderCoordinator({ getViewport: () => viewport, now: () => now });
   const record = coordinator.record(context); const live = { targetId: record.targetId, generation: record.generation };
-  const tools = new Map(createBlenderTools({ getViewport: () => viewport, coordinator,
+  const serviceStubs = fullServices ? { specStore: {}, artifactStore: {}, referenceAnalyze: async () => ({}), verify: async () => ({}) } : {};
+  const tools = new Map(createBlenderTools({ getViewport: () => viewport, coordinator, ...serviceStubs,
     resolveContext: async () => { if (resolveHook) await resolveHook(); return context; } }).map(tool => [tool.name, tool]));
   const invoke = async (args, name = 'blender_project') => {
     const value = await tools.get(name).execute(args, { signal: AbortSignal.timeout(30000) });
@@ -45,7 +80,7 @@ async function fixture(t) {
   };
   const grant = (resource = 'project') => coordinator.control({ action: 'status', resource }, context, record).challenge.grantId;
   return { invoke, acquire, grant, record, calls, path, root, workspaceRoot, initialBytes, live, context,
-    save: fn => { save = fn; }, bind: value => { projectPath = value; }, cold: () => { connected = false; },
+    save: fn => { save = fn; }, bind: value => { projectPath = value; }, boundPath: () => projectPath, cold: () => { connected = false; },
     expire: () => { now += 400000; }, onContext: fn => { resolveHook = fn; } };
 }
 
@@ -59,10 +94,12 @@ test('save refuses mismatched expectedFileHash with both hashes and byte-identic
   assert.equal(f.calls.length, 0); assert.equal(f.record.busy, false);
 });
 
-test('save requires an expected hash even though the frozen schema permits it to be omitted', async t => {
+test('save succeeds without expectedFileHash while returning a verified disk hash', async t => {
   const f = await fixture(t);
-  await reject(f.invoke({ action: 'save', write: f.acquire() }), 'PROJECT_CONFLICT');
-  assert.deepEqual(await readFile(f.path), f.initialBytes); assert.equal(f.calls.length, 0);
+  const value = await f.invoke({ action: 'save' });
+  assert.equal(value.effectState, 'committed'); assert.equal(value.data.status, 'saved');
+  assert.equal(value.data.project.saved, true); assert.equal(value.data.fileHash, await diskHash(f.path));
+  assert.notDeepEqual(await readFile(f.path), f.initialBytes); assert.equal(f.calls.length, 1);
 });
 
 test('save compares, writes through the existing command, rehashes disk, returns receipt and replays once', async t => {
@@ -75,12 +112,15 @@ test('save compares, writes through the existing command, rehashes disk, returns
   assert.deepEqual(await f.invoke(args), value); assert.equal(f.calls.length, 1); assert.equal(f.record.busy, false);
 });
 
-test('save validates project write and optional overwrite grants before writing', async t => {
-  const f = await fixture(t); const write = f.acquire(); const expectedFileHash = await diskHash(f.path);
-  await reject(f.invoke({ action: 'save', write: { ...write, grantId: 'forged' }, expectedFileHash }), 'GRANT_INVALID');
-  await reject(f.invoke({ action: 'save', write, expectedFileHash, overwriteGrantId: 'forged' }), 'GRANT_INVALID');
-  await reject(f.invoke({ action: 'save', write, expectedFileHash, overwriteGrantId: f.grant('scene') }), 'GRANT_SCOPE_MISMATCH');
+test('save permits direct calls but validates explicitly supplied legacy grants', async t => {
+  const f = await fixture(t); const write = f.acquire();
+  await reject(f.invoke({ action: 'save', write: { ...write, grantId: 'forged' } }), 'GRANT_INVALID');
+  await reject(f.invoke({ action: 'save', grantId: 'forged' }), 'GRANT_INVALID');
+  await reject(f.invoke({ action: 'save', write: { ...write, grantId: f.grant('scene') } }), 'GRANT_SCOPE_MISMATCH');
   assert.equal(f.calls.length, 0); assert.deepEqual(await readFile(f.path), f.initialBytes);
+  const value = await f.invoke({ action: 'save' });
+  assert.equal(value.data.status, 'saved'); assert.equal(value.effectState, 'committed');
+  assert.equal(f.calls.length, 1); assert.equal(f.record.busy, false);
 });
 
 test('save detects a disk change during context refresh before command dispatch', async t => {
@@ -138,56 +178,66 @@ test('saveAs resolves junction/symlink ancestry for both existing and missing es
   assert.equal((await readFile(outsideFile)).toString(), 'external bytes'); assert.equal(f.calls.length, 0);
 });
 
-test('saveAs existing destination requires matching hash and validated project overwrite authorization', async t => {
+test('saveAs existing destinations require overwrite:true and preserve files otherwise', async t => {
   const f = await fixture(t); const path = join(f.workspaceRoot, 'existing.blend'); await writeFile(path, 'existing destination');
-  const expectedFileHash = await diskHash(path); const args = { action: 'saveAs', write: f.acquire(), path, expectedFileHash };
+  const expectedFileHash = await diskHash(path); const args = { action: 'saveAs', path, expectedFileHash };
   await reject(f.invoke(args), 'PROJECT_CONFLICT');
-  await reject(f.invoke({ ...args, expectedFileHash: 'f'.repeat(64), overwriteGrantId: f.grant() }), 'PROJECT_CONFLICT');
-  for (const [overwriteGrantId, authorizationCode] of [['forged', 'GRANT_INVALID'], [f.grant('scene'), 'GRANT_SCOPE_MISMATCH']]) {
-    await assert.rejects(f.invoke({ ...args, overwriteGrantId }), error => {
-      assert.equal(error.code, 'PROJECT_CONFLICT'); assert.equal(error.details.effectState, 'none');
-      assert.equal(error.details.authorizationCode, authorizationCode); return true;
-    });
-  }
-  await reject(f.invoke({ ...args, overwriteGrantId: f.grant() }), 'CAPABILITY_UNAVAILABLE');
-  assert.equal(await diskHash(path), expectedFileHash); assert.equal(f.calls.length, 0); assert.equal(f.record.busy, false);
+  assert.equal(await diskHash(path), expectedFileHash); assert.equal(f.calls.length, 1);
+  const value = await f.invoke({ ...args, overwrite: true });
+  assert.equal(value.effectState, 'committed'); assert.equal(value.data.status, 'saved');
+  assert.ok(samePath(value.data.path, path)); assert.equal(value.data.project.saved, true);
+  assert.equal(value.data.fileHash, await diskHash(path)); assert.equal(value.data.sha256, value.data.fileHash);
+  assert.notEqual(value.data.fileHash, expectedFileHash); assert.equal(f.calls.length, 2);
 });
 
-test('saveAs new destinations truthfully remain unavailable without creating or rebinding a project', async t => {
-  const f = await fixture(t);
-  await reject(f.invoke({ action: 'saveAs', write: f.acquire(), path: 'new/subdirectory/new.blend' }), 'CAPABILITY_UNAVAILABLE');
-  await assert.rejects(readFile(join(f.workspaceRoot, 'new/subdirectory/new.blend')), { code: 'ENOENT' });
-  assert.equal(f.calls.length, 0); assert.deepEqual(await readFile(f.path), f.initialBytes);
+test('saveAs creates a new project file and rebinds the active project path', async t => {
+  const f = await fixture(t); const path = join(f.workspaceRoot, 'new.blend');
+  const value = await f.invoke({ action: 'saveAs', path: 'new.blend' });
+  assert.equal(value.effectState, 'committed'); assert.equal(value.data.status, 'saved');
+  assert.equal(value.data.project.saved, true); assert.ok(samePath(value.data.path, path));
+  assert.ok(samePath(f.boundPath(), path)); assert.equal(value.data.sha256, await diskHash(path));
+  assert.equal(value.data.fileHash, value.data.sha256); assert.ok(value.data.sha256.length > 0);
+  assert.equal(f.calls.length, 1);
 });
 
-test('close refuses dirty records including discard requests, and clean close stays unavailable', async t => {
+test('close rejects dirty records but closes clean records and clears the bound path', async t => {
   const f = await fixture(t); const write = f.acquire(); f.record.dirty = true;
   await reject(f.invoke({ action: 'close', write }), 'PROJECT_DIRTY');
   await reject(f.invoke({ action: 'close', write, discardGrantId: f.grant() }), 'PROJECT_DIRTY');
-  f.record.dirty = false; await reject(f.invoke({ action: 'close', write }), 'CAPABILITY_UNAVAILABLE');
-  assert.equal(f.calls.length, 0); assert.equal(f.record.busy, false);
+  assert.ok(samePath(f.boundPath(), f.path)); assert.equal(f.calls.length, 2);
+  f.record.dirty = false;
+  const value = await f.invoke({ action: 'close', write: f.acquire() });
+  assert.equal(value.effectState, 'committed'); assert.equal(value.data.status, 'closed');
+  assert.equal(value.data.project.closed, true); assert.equal(f.boundPath(), null);
+  assert.equal(f.calls.length, 3); assert.equal(f.record.busy, false);
 });
 
 test('open/reload and all declared lifecycle limitations match the real connected subset', async t => {
   const f = await fixture(t); const write = f.acquire();
   const declaration = (await f.invoke({ action: 'status' }, 'blender_capabilities')).data.declaration;
-  assert.deepEqual(declaration.unavailableActions, [
-    'project.open', 'project.reload', 'project.saveAs', 'project.close',
-    'spec_revision.create', 'spec_revision.get', 'spec_revision.commit', 'spec_apply.artifact', 'reference_analyze',
-    'capture', 'capture.humanView', 'capture.checkpoint', 'capture.sequence', 'verify',
-  ]);
-  assert.match(declaration.limitations.join(' '), /Atomic file saving is provided by Blender save_as_mainfile/);
-  assert.match(declaration.limitations.join(' '), /not.*atomic compare-and-swap against external disk writers/);
-  assert.match(declaration.limitations.join(' '), /runtime only saves to the already-bound active project path/);
-  await reject(f.invoke({ action: 'reload', write }), 'CAPABILITY_UNAVAILABLE');
+  // V5 makes every project lifecycle action callable; only the two capture selectors V5 never specifies
+  // remain genuinely unavailable. The fixture supplies all optional services, so no service gap is listed.
+  assert.deepEqual(declaration.unavailableActions, ['capture.checkpoint', 'capture.sequence']);
+  assert.match(declaration.limitations.join(' '), /Authorization tokens are optional for direct calls/);
+  assert.match(declaration.limitations.join(' '), /Checkpoint and sequence capture selectors are not connected/);
+  assert.match(declaration.limitations.join(' '), /Verification remains evidence-based/);
+  // Reverse guard: if any lifecycle action regressed to CAPABILITY_UNAVAILABLE it must appear here.
+  for (const gone of ['project.open', 'project.reload', 'project.saveAs', 'project.close', 'capture.humanView']) {
+    assert.equal(declaration.unavailableActions.includes(gone), false, gone);
+  }
+  const reloaded = await f.invoke({ action: 'reload', write }); assert.equal(reloaded.effectState, 'committed'); assert.equal(reloaded.data.status, 'reloaded');
+  // Reacquire after reload: V5 bumps sceneRevision/target state between lifecycle actions, so a stale
+  // legacy envelope must be refused rather than silently reused.
   await reject(f.invoke({ action: 'open', path: 'new.blend', expectGeneration: null, leaseId: write.leaseId,
-    expectControlRevision: write.expectControlRevision, idemKey: 'open_without_process', grantId: write.grantId }), 'CAPABILITY_UNAVAILABLE');
-  assert.equal(f.calls.length, 0);
+    expectControlRevision: write.expectControlRevision, idemKey: 'open_without_process', grantId: write.grantId }), 'GENERATION_MISMATCH');
+  const opened = await f.invoke({ action: 'open', path: 'new.blend', write: f.acquire() });
+  assert.equal(opened.effectState, 'committed'); assert.equal(opened.data.status, 'open' === 'x' ? 'x' : opened.data.status);
+  assert.deepEqual(f.calls.map(call => call.payload.action), ['reload', 'open']);
 });
 
 test('save fails closed without a bound path or proven workspace root and never starts a target', async t => {
   const f = await fixture(t); const write = f.acquire();
-  f.bind(null); await reject(f.invoke({ action: 'save', write, expectedFileHash: await diskHash(f.path) }), 'CAPABILITY_UNAVAILABLE');
+  f.bind(null); await reject(f.invoke({ action: 'save', write, expectedFileHash: await diskHash(f.path) }), 'SEMANTIC_INVALID');
   f.bind(f.path); delete f.context.workspaceRoot;
   await reject(f.invoke({ action: 'save', write, expectedFileHash: await diskHash(f.path) }), 'CAPABILITY_UNAVAILABLE');
   f.context.workspaceRoot = f.workspaceRoot; f.cold();

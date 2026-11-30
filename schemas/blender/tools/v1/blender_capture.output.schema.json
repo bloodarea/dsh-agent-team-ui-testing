@@ -46,12 +46,137 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        },
+        "workspace": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/workspace"
+        },
+        "shading": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/shading"
+        },
+        "shadingUnavailable": {
+          "type": "boolean"
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0,
+          "maxItems": 128
+        },
+        "source": {
+          "enum": [
+            "live",
+            "inspection_sheet",
+            "render",
+            "agentView",
+            "humanView",
+            "checkpoint"
+          ]
+        },
+        "layout": {
+          "enum": [
+            "2x2",
+            "1xN"
+          ]
+        },
+        "views": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "$ref": "urn:dsh:blender:common:1#/$defs/viewPreset"
+                  },
+                  "cornerColor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8
+                  },
+                  "rect": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  "shading": {
+                    "$ref": "urn:dsh:blender:common:1#/$defs/shading"
+                  }
+                },
+                "required": [
+                  "label",
+                  "cornerColor",
+                  "rect",
+                  "shading"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "$ref": "urn:dsh:blender:common:1#/$defs/viewPreset"
+                  },
+                  "cornerColor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8
+                  },
+                  "rect": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  "shadingUnavailable": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "label",
+                  "cornerColor",
+                  "rect",
+                  "shadingUnavailable"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "engine": {
+          "enum": [
+            "CYCLES",
+            "EEVEE"
+          ]
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "status": {
+          "enum": [
+            "complete",
+            "running",
+            "queued"
+          ]
         }
       },
-      "required": [
-        "artifactId",
-        "sha256"
-      ],
+      "required": [],
       "additionalProperties": false
     },
     "evidenceIds": {

@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "properties": {
+    "sceneId": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+    },
+    "stableId": {
+      "type": "string",
+      "pattern": "^cam_[a-z][a-z0-9_]{0,47}$"
+    },
+    "location": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+    },
+    "rotation": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/quatWxyz"
+    },
+    "lens": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "sensorWidth": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "clipStart": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "clipEnd": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "makeActive": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "sceneId",
+    "stableId"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dsh:blender:operation:camera.ensure:v1",
+  "title": "camera.ensure v1 args",
+  "description": "Closed operation arguments; contract unit is the Blender scene unit unless otherwise specified."
+}

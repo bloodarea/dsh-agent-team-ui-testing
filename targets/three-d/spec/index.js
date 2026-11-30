@@ -6,3 +6,5 @@ export { applyPatch } from './patch.js';
 export { SpecBuilder, SceneBuilder, emptyScene, claimIdForTarget, buildPatch } from './builder.js';
 export { FIRST_BATCH_OPS, compileScene, compileSceneSpec } from './compiler.js';
 export { REFERENCE_LIMITS, normalizeReferenceImage, normalizeReferencePng, encodeRgbaPng, createRoiMapping, mapPointToSource, mapPointFromSource, mapRectToSource } from './reference.js';
+export { analyzeReferenceWhiteboxV2 } from './reference-v2.js';
+export { referenceDiff } from './reference-diff.js';

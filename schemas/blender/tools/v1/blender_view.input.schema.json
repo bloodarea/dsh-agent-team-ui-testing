@@ -12,11 +12,16 @@
         },
         "live": {
           "$ref": "urn:dsh:blender:common:1#/$defs/live"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
         }
       },
       "required": [
-        "action",
-        "live"
+        "action"
       ],
       "additionalProperties": false
     },
@@ -35,18 +40,16 @@
         "generation": {
           "$ref": "urn:dsh:blender:common:1#/$defs/generation"
         },
-        "expectViewRevision": {
+        "expectSceneRevision": {
           "$ref": "urn:dsh:blender:common:1#/$defs/revision"
         },
-        "leaseId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
         },
         "expectControlRevision": {
           "$ref": "urn:dsh:blender:common:1#/$defs/revision"
         },
-        "idemKey": {
+        "leaseId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128
@@ -56,14 +59,30 @@
           "minLength": 1,
           "maxLength": 256
         },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
         "changes": {
           "type": "object",
           "properties": {
+            "workspace": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/workspace"
+            },
+            "shading": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/shading"
+            },
+            "overlays": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/overlays"
+            },
             "projection": {
-              "enum": [
-                "perspective",
-                "orthographic"
-              ]
+              "$ref": "urn:dsh:blender:common:1#/$defs/projection"
             },
             "location": {
               "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
@@ -93,10 +112,245 @@
         "action",
         "targetId",
         "generation",
-        "expectViewRevision",
         "changes"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "focus"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+          },
+          "minItems": 1,
+          "maxItems": 1024
+        },
+        "padding": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "action",
+        "targetId",
+        "generation",
+        "targets"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "preset"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "preset": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/viewPreset"
+        },
+        "target": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector",
+          "description": "Object name or stableId; when omitted, frame the global scene."
+        }
+      },
+      "required": [
+        "action",
+        "targetId",
+        "generation",
+        "preset"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "restore"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "view": {
+          "type": "object",
+          "properties": {
+            "workspace": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/workspace"
+            },
+            "shading": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/shading"
+            },
+            "overlays": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/overlays"
+            },
+            "projection": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/projection"
+            },
+            "location": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+            },
+            "rotation": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/quatWxyz"
+            },
+            "distance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "lens": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "cameraId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "checkpointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "action",
+        "targetId",
+        "generation"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "view"
+              ]
+            },
+            {
+              "required": [
+                "checkpointId"
+              ]
+            }
+          ]
+        }
+      ]
     }
   ],
   "$id": "urn:dsh:blender:tool:blender_view:input:v1",

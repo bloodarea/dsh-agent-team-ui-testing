@@ -49,6 +49,37 @@
               "type": "null"
             }
           ]
+        },
+        "costProfile": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^blender_[a-z_]+$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/costProfile"
+            }
+          },
+          "description": "Optional toolName -> action -> complete six-field default profile, copied from manifest actions."
+        },
+        "costProfileVariants": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^blender_[a-z_]+$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "urn:dsh:blender:common:1#/$defs/costProfileVariant"
+              },
+              "minItems": 1,
+              "maxItems": 64
+            }
+          },
+          "description": "Optional toolName -> action -> ordered profiles copied from manifest actions. Use the first variant whose when predicates all match input, otherwise action.costProfile. filters=none means ids and fields are absent or empty; filters=ids-or-fields means either array is non-empty. Other predicates match input exactly; omitted predicates impose no constraint. A render without engine uses the conservative Cycles baseline."
         }
       },
       "required": [

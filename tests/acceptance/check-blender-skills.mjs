@@ -2,7 +2,7 @@
 /** Bundled Blender Skill visibility and resource closure; never launches Blender. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,7 +72,7 @@ test('three-d + Blender enabled: list summary and get body without an attached r
   assert.equal(entry.resourceBase.path, resourceBase);
   const loaded = await f.provider.get(entry);
   assert.ok(loaded.content.includes('briefId'));
-  assert.ok(loaded.content.includes('plan → apply'));
+  for (const marker of ['新建资产路径', '已有模型修改路径', 'script.exec', 'inspection_sheet']) assert.ok(loaded.content.includes(marker), marker);
   assert.equal(loaded.invocation.modelInvocable, true);
   assert.equal(loaded.invocation.userInvocable, true);
   assert.equal(f.root.environments.peek('three-d'), null, 'reading a Skill must not instantiate Blender');
@@ -129,10 +129,27 @@ test('legacy host registers only historical Web fallback, never global Blender',
   assert.deepEqual(f.registrations.map((entry) => entry.name), ['ui-testing-web']);
 });
 
-test('bundled catalog closes all 11 resources and uses the actual registered op whitelist', () => {
-  assert.deepEqual(validate(catalog), { valid: true, version: '1.0.0', entryCount: 11 });
-  assert.equal(catalog.entries.filter((entry) => entry.kind === 'system').length, 7);
-  assert.deepEqual(catalog.entries.filter((entry) => entry.kind === 'workflow').map((entry) => entry.id).sort(), ['character', 'environment', 'prop']);
+test('bundled catalog closes every resource, routes four workflows and uses registered operations', () => {
+  assert.deepEqual(validate(catalog), { valid: true, version: catalog.version, entryCount: catalog.entries.length });
+  const systems = catalog.entries.filter((entry) => entry.kind === 'system');
+  for (const id of ['modeling-topology', 'modifiers-geometry-nodes', 'uv-material-texture', 'rig-skin-animation', 'physics', 'lighting-camera-render', 'optimization-export-qa']) {
+    assert.ok(systems.some((entry) => entry.id === id), `missing system: ${id}`);
+  }
+  const workflows = catalog.entries.filter((entry) => entry.kind === 'workflow');
+  assert.deepEqual(workflows.map((entry) => entry.id).sort(), ['character', 'environment', 'model-editing', 'prop']);
+  assert.equal(catalog.entries.filter((entry) => entry.kind === 'director').length + systems.length + workflows.length, catalog.entries.length);
+  const director = catalog.entries.find((entry) => entry.id === 'blender-director');
+  assert.equal(director?.kind, 'director');
+  for (const id of ['character', 'environment', 'prop', 'model-editing']) {
+    const workflow = workflows.find((entry) => entry.id === id);
+    assert.ok(workflow, `missing workflow: ${id}`);
+    assert.ok(workflow.pipelineIds.includes(id), `missing self route: ${id}`);
+    assert.ok(director.optional.includes(id), `missing optional workflow: ${id}`);
+    assert.ok(director.pipelineIds.includes(id), `missing director route: ${id}`);
+  }
+  for (const workflow of workflows) assert.ok(readFileSync(join(resourceBase, workflow.path), 'utf8').length > 0, workflow.path);
+  assert.ok(OP_IDS.includes('script.exec'));
+  for (const system of systems) assert.ok(system.requiredOps.some((op) => op.opId === 'script.exec'), system.id);
   for (const entry of catalog.entries) for (const op of entry.requiredOps) assert.ok(OP_IDS.includes(op.opId));
 });
 
@@ -145,7 +162,7 @@ test('dangling resource path is rejected with entry ID and pointer', () => {
 test('duplicate ID is rejected with exact entry pointer', () => {
   const bad = structuredClone(catalog);
   bad.entries.push(structuredClone(bad.entries[1]));
-  assert.throws(() => validate(bad), errorAt('DUPLICATE_ID', '/entries/11/id', 'modeling-topology'));
+  assert.throws(() => validate(bad), errorAt('DUPLICATE_ID', `/entries/${catalog.entries.length}/id`, 'modeling-topology'));
 });
 
 test('requires cycle is rejected and exposes the dependency chain', () => {
@@ -218,7 +235,291 @@ test('manual resources have closed links, stage contracts and no internal/proces
   const director = readFileSync(join(resourceBase, 'SKILL.md'), 'utf8');
   for (const match of director.matchAll(/\bblender_[a-z_]+\b/g)) assert.ok(TOOL_NAMES.includes(match[0]), match[0]);
   for (const field of ['briefId', 'assetType', 'goal', 'specRef', 'projectRef', 'budgets', 'deliverables', 'acceptance', 'assumptions', 'stages', 'needs', 'checks']) assert.ok(director.includes(field), field);
-  assert.match(director, /不拥有 Grant\/Lease/);
-  assert.match(director, /payload\.ops/);
-  assert.match(director, /32/);
+  for (const marker of ['新建资产路径', '已有模型修改路径', 'script.exec', 'inspection_sheet', '免手动 grantId/leaseId 直调', 'AST 沙箱', '三角面预算', 'maxTriangles', 'allowUnmanaged=true', 'kit.geo.', '`kit` 比例', 'paused']) {
+    assert.ok(director.includes(marker), marker);
+  }
+  assert.match(director, /显式传入旧参数[\s\S]*仍严格校验/);
+  assert.doesNotMatch(director, /所有实时写入必须|不得执行模型生成的 Python|script\.run 不属于可用执行路径/);
+});
+
+// Public kit recipes are derived from the shipped Python implementation, so any recipe a Skill
+// teaches must exist as a real top-level function. V6 contract recipes that are still landing in
+// the kit are declared here and merged into the allowlist.
+const KIT_ROOT = join(REPO_ROOT, 'targets/three-d/dsh_blender_kit');
+const KIT_CONTRACT_V6 = {
+  material: ['pbr_pbr_maps'],
+  uv: ['uv_stats'],
+  qa: ['check_external_images', 'check_connectivity'],
+  gn: ['scatter_on_surface', 'grid_array', 'curve_array'],
+  anim: ['set_pose_bone_rotation', 'keyframe_object_transform', 'create_turntable_camera', 'sample_pose_frames'],
+  physics: ['setup_rigid_body', 'setup_cloth_with_pin', 'step_simulation_bounded'],
+  texture: ['bake_procedural_pbr'],
+};
+function implementedKitFunctions() {
+  const modules = {};
+  for (const file of readdirSync(KIT_ROOT)) {
+    if (!file.endsWith('.py') || file.startsWith('_')) continue;
+    const module = file.slice(0, -3);
+    const names = [...readFileSync(join(KIT_ROOT, file), 'utf8').matchAll(/^def ([a-z][a-z0-9_]*)\(/gm)].map((match) => match[1]);
+    modules[module] = [...names];
+  }
+  return modules;
+}
+function implementedKitSignatures() {
+  const modules = {};
+  for (const file of readdirSync(KIT_ROOT)) {
+    if (!file.endsWith('.py') || file.startsWith('_')) continue;
+    const module = file.slice(0, -3);
+    const source = readFileSync(join(KIT_ROOT, file), 'utf8');
+    modules[module] = Object.fromEntries([...source.matchAll(/^def ([a-z][a-z0-9_]*)\(([\s\S]*?)\):/gm)]
+      .map((match) => [match[1], match[2]]));
+  }
+  return modules;
+}
+const KIT_IMPLEMENTED = implementedKitFunctions();
+const KIT_IMPLEMENTED_SIGNATURES = implementedKitSignatures();
+const KIT_FUNCTIONS = { ...KIT_IMPLEMENTED };
+for (const [module, names] of Object.entries(KIT_CONTRACT_V6)) {
+  KIT_FUNCTIONS[module] = [...new Set([...(KIT_FUNCTIONS[module] ?? []), ...names])];
+}
+// Recipes the manuals must keep teaching: the V5 modelling core plus V6/V7 additions.
+const KIT_MUST_DOCUMENT = [
+  'kit.geo.make_box', 'kit.geo.make_cylinder', 'kit.geo.make_sphere', 'kit.geo.make_torus',
+  'kit.geo.lathe_profile', 'kit.geo.loft_sections', 'kit.geo.sweep_tube',
+  'kit.geo.hard_surface_bevel_cut', 'kit.geo.boolean_clean', 'kit.geo.mirror_and_weld',
+  'kit.character.humanoid_blockout', 'kit.character.symmetrize_mesh',
+  'kit.character.create_rig_from_anchors', 'kit.character.bind_automatic_weights_clean',
+  'kit.material.pbr_metal', 'kit.material.pbr_wood', 'kit.material.pbr_fabric',
+  'kit.material.pbr_glass', 'kit.material.pbr_skin', 'kit.material.pbr_painted',
+  'kit.material.pbr_emissive', 'kit.material.from_image_texture',
+  'kit.uv.smart_uv_project', 'kit.uv.pack_islands', 'kit.uv.ensure_uv_layer',
+  'kit.qa.world_bbox', 'kit.qa.place_on', 'kit.qa.recalc_normals_outside',
+  'kit.qa.check_manifold', 'kit.qa.scene_stats',
+  'kit.material.pbr_pbr_maps', 'kit.uv.uv_stats', 'kit.texture.bake_procedural_pbr',
+  'kit.lookdev.frame_camera', 'kit.lookdev.setup_lighting', 'kit.lookdev.clean_world_bg',
+  'kit.character.build_organic_base', 'kit.character.create_garment_shell',
+  'kit.material.pbr_ceramic', 'kit.material.pbr_stone', 'kit.physics.create_cape',
+];
+// Exact Python parameter declarations, mirrored from the shipped top-level functions.
+const KIT_SIGNATURES = {
+  'kit.geo.lathe_profile': 'points, segments=48, *, name="Lathe", cap_ends=True,\n                  location=(0, 0, 0), collection=None',
+  'kit.geo.loft_sections': 'sections, *, name="Loft", cap_ends=True,\n                  location=(0, 0, 0), collection=None',
+  'kit.geo.sweep_tube': 'points, radius=0.05, bevel=4, *, name="Tube", closed=False, collection=None',
+  'kit.character.humanoid_blockout': 'height=1.75, proportions=None, *, name="Humanoid", collection=None',
+  'kit.uv.smart_uv_project': 'objs, angle_limit=66.0, island_margin=0.02',
+  'kit.qa.world_bbox': 'obj',
+  'kit.qa.place_on': 'obj, target_or_z=None, offset=0',
+  'kit.lookdev.frame_camera': "targets, *, azimuth_deg=35.0, elevation_deg=22.0, fill_ratio=0.65, lens=50.0, name='LookdevCamera'",
+  'kit.lookdev.setup_lighting': "targets, *, mood='studio', key_energy=None, environment_strength=0.6",
+  'kit.lookdev.clean_world_bg': 'color=(0.14, 0.14, 0.16), strength=0.6',
+  'kit.character.build_organic_base': "height=1.75, proportions=None, *, name='CharacterBody', collection=None,\n                       eye_offset_ratio=-.15",
+  'kit.character.create_garment_shell': "body_obj, *, z_min=None, z_max=None, clearance=0.008, thickness=0.01, name='Garment'",
+  'kit.physics.create_cape': 'body_obj, *, shoulder_width=None, length=None, thickness=0.006,\n                softness=0.65, mass=0.35, columns=17, rows=25,\n                settle_frames=24, max_ms=10_000, clearance=0.004,\n                name="Cape"',
+  'kit.material.pbr_ceramic': 'name="Ceramic", base_color=(0.46, 0.67, 0.64), roughness=0.2,\n                *, glaze=0.85, glaze_scale=7.0, micro_detail=0.12',
+  'kit.material.pbr_stone': 'name="Stone", base_color=(0.32, 0.30, 0.26), roughness=0.78,\n              *, weathering=0.55, pore_scale=95.0, bump_strength=0.35',
+};
+
+function kitReferenceErrors(text) {
+  return [...text.matchAll(/\bkit\.(\w+)\.(\w+)/g)]
+    .filter(([, module, fn]) => !KIT_FUNCTIONS[module]?.includes(fn))
+    .map(([reference]) => reference);
+}
+
+function splitTopLevelArguments(text) {
+  const parts = [];
+  let start = 0;
+  let depth = 0;
+  let quote = '';
+  let escaped = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === quote) quote = '';
+      continue;
+    }
+    if (char === "'" || char === '"') quote = char;
+    else if ('([{'.includes(char)) depth += 1;
+    else if (')]}'.includes(char)) depth -= 1;
+    else if (char === ',' && depth === 0) {
+      parts.push(text.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  const last = text.slice(start).trim();
+  if (last) parts.push(last);
+  return parts;
+}
+
+function signatureParameters(signature) {
+  let keywordOnly = false;
+  return splitTopLevelArguments(signature).flatMap((part) => {
+    if (part === '*') { keywordOnly = true; return []; }
+    if (part === '/') return [];
+    if (part.startsWith('**')) return [];
+    if (part.startsWith('*')) { keywordOnly = true; return []; }
+    const equals = part.indexOf('=');
+    return [{ name: (equals < 0 ? part : part.slice(0, equals)).trim(), required: equals < 0, keywordOnly }];
+  });
+}
+
+function kitCallMatches(signature, args) {
+  const parameters = signatureParameters(signature);
+  const byName = new Map(parameters.map((parameter) => [parameter.name, parameter]));
+  const positional = parameters.filter((parameter) => !parameter.keywordOnly);
+  const provided = new Set();
+  let position = 0;
+  let sawKeyword = false;
+  for (const argument of splitTopLevelArguments(args)) {
+    // Recipes must show concrete expressions; dynamic argument expansion cannot be checked here.
+    if (!argument || argument === '...' || argument.startsWith('*')) return false;
+    const keyword = /^([A-Za-z_]\w*)\s*=(?!=)/.exec(argument);
+    if (keyword) {
+      if (!argument.slice(keyword[0].length).trim()) return false;
+      sawKeyword = true;
+      const parameter = byName.get(keyword[1]);
+      if (!parameter || provided.has(parameter.name)) return false;
+      provided.add(parameter.name);
+    } else {
+      if (sawKeyword || !positional[position]) return false;
+      provided.add(positional[position].name);
+      position += 1;
+    }
+  }
+  return parameters.every((parameter) => !parameter.required || provided.has(parameter.name));
+}
+
+function kitCalls(text) {
+  const calls = [];
+  for (const match of text.matchAll(/\b(kit\.\w+\.\w+)\(/g)) {
+    const open = match.index + match[0].length - 1;
+    let depth = 0;
+    let quote = '';
+    let escaped = false;
+    for (let index = open; index < text.length; index += 1) {
+      const char = text[index];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (char === '\\') escaped = true;
+        else if (char === quote) quote = '';
+        continue;
+      }
+      if (char === "'" || char === '"') quote = char;
+      else if (char === '(') depth += 1;
+      else if (char === ')' && --depth === 0) {
+        calls.push([match[1], text.slice(open + 1, index)]);
+        break;
+      }
+    }
+  }
+  return calls;
+}
+
+test('manual kit function references close over the public API and preserve documented signatures', () => {
+  const seen = new Set();
+  const signatureSeen = new Set();
+  for (const entry of catalog.entries) {
+    const text = readFileSync(join(resourceBase, entry.path), 'utf8');
+    assert.deepEqual(kitReferenceErrors(text), [], entry.path);
+    for (const [reference] of text.matchAll(/\bkit\.\w+\.\w+/g)) seen.add(reference);
+    for (const [reference, args] of kitCalls(text)) {
+      if (!Object.hasOwn(KIT_SIGNATURES, reference)) continue;
+      assert.ok(kitCallMatches(KIT_SIGNATURES[reference], args), `${entry.path}: invalid arguments for ${reference}(${args})`);
+      signatureSeen.add(reference);
+    }
+  }
+  for (const reference of KIT_MUST_DOCUMENT) assert.ok(seen.has(reference), `manual kit recipes must document ${reference}`);
+  assert.ok([...seen].every((reference) => { const [, module, fn] = reference.split('.'); return KIT_FUNCTIONS[module]?.includes(fn); }), 'documented kit recipes must exist in the shipped kit');
+  for (const [reference, signature] of Object.entries(KIT_SIGNATURES)) {
+    const [, module, fn] = reference.split('.');
+    assert.ok(KIT_IMPLEMENTED[module]?.includes(fn), `${reference} must exist in the shipped kit`);
+    assert.equal(KIT_IMPLEMENTED_SIGNATURES[module]?.[fn], signature, `${reference} signature must match the shipped kit exactly`);
+  }
+  assert.deepEqual([...signatureSeen].sort(), Object.keys(KIT_SIGNATURES).sort());
+  assert.deepEqual(kitReferenceErrors('kit.geo.lathe_profiles kit.io.load'), ['kit.geo.lathe_profiles', 'kit.io.load']);
+  assert.equal(kitCallMatches(KIT_SIGNATURES['kit.lookdev.frame_camera'], 'targets, fill_ratio=chosen_fill'), true);
+  assert.equal(kitCallMatches(KIT_SIGNATURES['kit.lookdev.frame_camera'], 'targets, mood="studio"'), false);
+});
+
+test('character workflow preserves eye anchors and recommended globe radius', () => {
+  const character = readFileSync(join(resourceBase, 'workflows/character.md'), 'utf8');
+  for (const marker of ['eye.L', 'eye.R', 'kit.eye_radius']) {
+    assert.ok(character.includes(marker), `character workflow must document ${marker}`);
+  }
+});
+
+test('cape recipe preserves the free-hanging API and upper-edge collision warning', () => {
+  const garment = readFileSync(join(resourceBase, 'references/lookdev-and-garment.md'), 'utf8');
+  for (const marker of [
+    '自由垂坠件（披风）', 'kit.physics.create_cape', 'create_garment_shell', '贴身衣壳',
+    '半宽', 'PIN_Collar', 'kit.simulation_truncated', 'use_even_offset=False',
+    '12 对 BVH 相交', '78–92mm', '当前无参数可消除', '自行建模', '布料模拟', 'signed distance',
+  ]) assert.ok(garment.includes(marker), `cape recipe must document ${marker}`);
+  const calls = kitCalls(garment).filter(([reference]) => reference === 'kit.physics.create_cape');
+  assert.ok(calls.length > 0, 'cape recipe must include a concrete create_cape call');
+  for (const [reference, args] of calls) assert.ok(kitCallMatches(KIT_SIGNATURES[reference], args), 'cape recipe must match the shipped signature');
+});
+
+test('kit examples accept variables, nested expressions and multiline calls without weakening argument contracts', () => {
+  const valid = [
+    ['kit.geo.lathe_profile', 'profile_points, segments=radial_segments, name="Cup"'],
+    ['kit.qa.place_on', 'hero, support_surface, offset=surface_gap'],
+    ['kit.lookdev.frame_camera', 'targets, fill_ratio=brief.get("fill_ratio", 0.65)'],
+    ['kit.lookdev.clean_world_bg', 'color=(0.14, 0.14, 0.16), strength=world_strength'],
+    ['kit.character.build_organic_base', 'height=brief["height_m"], proportions={"heads": 7.5}'],
+    ['kit.character.create_garment_shell', 'body, z_min=lower, z_max=upper, clearance=gap, thickness=wall'],
+    ['kit.material.pbr_ceramic', 'base_color=ceramic_color, glaze=glaze_amount'],
+    ['kit.material.pbr_stone', 'base_color=stone_color, weathering=weathering_amount'],
+  ];
+  for (const [reference, args] of valid) assert.equal(kitCallMatches(KIT_SIGNATURES[reference], args), true, reference);
+  const snippet = 'camera = kit.lookdev.frame_camera(\n  targets, fill_ratio=brief.get("fill_ratio", 0.65))';
+  assert.deepEqual(kitCalls(snippet), [['kit.lookdev.frame_camera', '\n  targets, fill_ratio=brief.get("fill_ratio", 0.65)']]);
+  for (const args of ['', 'targets, 35.0', 'targets, mood="studio"', 'targets, targets=again', 'targets, fill_ratio=0.65, fill_ratio=0.7', 'fill_ratio=0.65, targets', 'targets, fill_ratio=', '...', '*targets']) {
+    assert.equal(kitCallMatches(KIT_SIGNATURES['kit.lookdev.frame_camera'], args), false, args);
+  }
+});
+
+test('V7 recipes are implemented APIs and typo references remain rejected with plausible arguments', () => {
+  const additions = [
+    'kit.lookdev.frame_camera', 'kit.lookdev.setup_lighting', 'kit.lookdev.clean_world_bg',
+    'kit.character.build_organic_base', 'kit.character.create_garment_shell',
+    'kit.material.pbr_ceramic', 'kit.material.pbr_stone',
+  ];
+  for (const reference of additions) {
+    const [, module, fn] = reference.split('.');
+    assert.ok(KIT_MUST_DOCUMENT.includes(reference), reference);
+    assert.ok(KIT_IMPLEMENTED[module]?.includes(fn), reference);
+  }
+  const bad = additions.map((reference) => `${reference}_missing`);
+  assert.deepEqual(kitReferenceErrors(bad.map((reference) => `${reference}(targets, fill_ratio=0.65)`).join('\n')), bad);
+});
+
+const TOOL_FIELD_VALUES = {
+  'blender_control.action': ['status', 'pause', 'resume', 'checkpoint', 'rollback', 'acquire', 'renew', 'release'],
+  'blender_project.action': ['list', 'status', 'new', 'open', 'save', 'saveAs', 'reload', 'close', 'import', 'export', 'loadAsset'],
+  'blender_project.assetKind': ['image', 'hdri'],
+  'blender_view.action': ['get', 'set', 'focus', 'preset', 'restore'],
+  'blender_capture.source': ['live', 'inspection_sheet', 'render', 'agentView', 'humanView'],
+  'blender_scene_query.kind': ['scene', 'hierarchy', 'object', 'mesh', 'material', 'modifier', 'uv', 'rig', 'full', 'nodes', 'animation', 'physics'],
+  'blender_verify.kind': ['exists', 'transform', 'dimension', 'material', 'relation', 'pixel', 'dimensions', 'grounded', 'contact', 'clearance', 'no_overlap', 'topology', 'rig', 'animation', 'assembly', 'reference_diff'],
+  'blender_reference_analyze.profile': ['basic', 'whitebox_v2', 'spatial', 'multiview'],
+};
+
+test('manual explicit tool action, capture source and query kind references are valid', () => {
+  let references = 0;
+  for (const entry of catalog.entries) {
+    const text = readFileSync(join(resourceBase, entry.path), 'utf8');
+    for (const [, field, value] of text.matchAll(/\b(blender_\w+\.(?:action|source|kind))\s*=\s*([A-Za-z_]+)/g)) {
+      assert.ok(TOOL_FIELD_VALUES[field]?.includes(value), `${entry.path}: ${field}=${value}`);
+      references += 1;
+    }
+    for (const [, field, values] of text.matchAll(/^\| (blender_\w+\.(?:action|source|kind)) \| ([^|]+) \|$/gm)) {
+      for (const [value] of values.matchAll(/[A-Za-z_]\w*/g)) {
+        assert.ok(TOOL_FIELD_VALUES[field]?.includes(value), `${entry.path}: ${field}=${value}`);
+        references += 1;
+      }
+    }
+  }
+  assert.ok(references > 0, 'the manuals must actually demonstrate tool use');
 });

@@ -21,10 +21,223 @@
         "items": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "animationSamples": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "minItems": 0,
+                "maxItems": 64
+              },
+              "geometryNodes": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "physics": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "materialSlotCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "emptyMaterialSlotCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "emptySlotCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "principledPresent": {
+                "type": "boolean"
+              },
+              "smoothRatio": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "smoothRatioMethod": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "nodeCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "materialFingerprint": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "imageTextures": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "materialSlots": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "geometryNodesTruncated": {
+                "type": "boolean"
+              },
+              "physicsTruncated": {
+                "type": "boolean"
+              },
+              "nodesTruncated": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": true
           },
           "minItems": 0,
           "maxItems": 1000
+        },
+        "frameCurrent": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frameStart": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frameEnd": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fps": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sampleFramesApplied": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "sampleFramesClamped": {
+          "type": "boolean"
+        },
+        "relations": {
+          "type": "object",
+          "properties": {
+            "noOverlap": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
+              }
+            },
+            "contact": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
+              }
+            },
+            "clearance": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "support": {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "contains": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
+              }
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "toleranceM": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "limitations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 0,
+              "maxItems": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
         },
         "nextCursor": {
           "anyOf": [

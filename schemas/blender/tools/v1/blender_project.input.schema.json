@@ -8,7 +8,7 @@
           "const": "list"
         },
         "timeoutMs": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
         }
       },
       "required": [
@@ -23,15 +23,138 @@
           "const": "status"
         },
         "timeoutMs": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
         },
         "live": {
           "$ref": "urn:dsh:blender:common:1#/$defs/live"
+        },
+        "write": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/write"
         }
       },
       "required": [
-        "action",
-        "live"
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "start"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false,
+      "description": "Start the Blender instance for this workspace (explicit; no other action starts a process)."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "new"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/live"
+        },
+        "write": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/write"
+        },
+        "keepDefaultObjects": {
+          "type": "boolean",
+          "default": false
+        },
+        "discardGrantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "action"
       ],
       "additionalProperties": false
     },
@@ -42,7 +165,48 @@
           "const": "open"
         },
         "timeoutMs": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/live"
+        },
+        "write": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/write"
         },
         "path": {
           "type": "string",
@@ -58,67 +222,11 @@
               "type": "null"
             }
           ]
-        },
-        "leaseId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "expectControlRevision": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
-        },
-        "idemKey": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "grantId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 256
-        },
-        "targetId": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
-        },
-        "generation": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
-        },
-        "expectSceneRevision": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
         }
       },
       "required": [
         "action",
-        "path",
-        "expectGeneration",
-        "leaseId",
-        "expectControlRevision",
-        "idemKey",
-        "grantId"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "action": {
-          "const": "reload"
-        },
-        "timeoutMs": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
-        },
-        "write": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/write"
-        },
-        "discardGrantId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 256
-        }
-      },
-      "required": [
-        "action",
-        "write"
+        "path"
       ],
       "additionalProperties": false
     },
@@ -129,7 +237,45 @@
           "const": "save"
         },
         "timeoutMs": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/live"
         },
         "write": {
           "$ref": "urn:dsh:blender:common:1#/$defs/write"
@@ -141,11 +287,13 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256
+        },
+        "overwrite": {
+          "type": "boolean"
         }
       },
       "required": [
-        "action",
-        "write"
+        "action"
       ],
       "additionalProperties": false
     },
@@ -156,7 +304,45 @@
           "const": "saveAs"
         },
         "timeoutMs": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/live"
         },
         "write": {
           "$ref": "urn:dsh:blender:common:1#/$defs/write"
@@ -173,11 +359,13 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256
+        },
+        "overwrite": {
+          "type": "boolean"
         }
       },
       "required": [
         "action",
-        "write",
         "path"
       ],
       "additionalProperties": false
@@ -186,10 +374,48 @@
       "type": "object",
       "properties": {
         "action": {
-          "const": "close"
+          "const": "reload"
         },
         "timeoutMs": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/live"
         },
         "write": {
           "$ref": "urn:dsh:blender:common:1#/$defs/write"
@@ -201,10 +427,316 @@
         }
       },
       "required": [
-        "action",
-        "write"
+        "action"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "close"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/live"
+        },
+        "write": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/write"
+        },
+        "discardGrantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "import"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/live"
+        },
+        "write": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/write"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "format": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/assetFormat"
+        },
+        "selectedOnly": {
+          "type": "boolean"
+        },
+        "applyModifiers": {
+          "type": "boolean"
+        },
+        "embedTextures": {
+          "type": "boolean"
+        },
+        "axis": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/axis"
+        },
+        "overwrite": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action",
+        "path",
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "export"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/live"
+        },
+        "write": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/write"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "format": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/assetFormat"
+        },
+        "selectedOnly": {
+          "type": "boolean"
+        },
+        "applyModifiers": {
+          "type": "boolean"
+        },
+        "embedTextures": {
+          "type": "boolean"
+        },
+        "axis": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/axis"
+        },
+        "overwrite": {
+          "type": "boolean"
+        },
+        "async": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action",
+        "path",
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "loadAsset"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/executionTimeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/live"
+        },
+        "write": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/write"
+        },
+        "assetKind": {
+          "enum": [
+            "image",
+            "hdri"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "colorspace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Blender colorspace name, for example sRGB, Non-Color or Linear Rec.709; runtime checks installed colorspaces."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "action",
+        "assetKind",
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "Register an authorized workspace image or HDRI for later datablock-name references; runtime validates paths, file types and size."
     }
   ],
   "$id": "urn:dsh:blender:tool:blender_project:input:v1",

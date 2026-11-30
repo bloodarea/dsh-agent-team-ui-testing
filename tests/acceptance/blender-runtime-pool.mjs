@@ -65,7 +65,8 @@ const seam = {
         }
         instance.commands.push(request);
         if (request.op === 'scene.query') return { objects: [{ id: 'obj_offline_pool' }] };
-        if (request.op === 'view.get') return { rotation: [1, 0, 0, 0], distance: 5, projection: 'PERSP' };
+        if (request.op === 'view.get') return { rotation: [1, 0, 0, 0], distance: 5, projection: 'PERSP', humanControlState: 'idle' };
+        if (request.op === 'control.status') return { checkpoints: [] };
         throw new Error(`Unexpected offline command: ${request.op}`);
       },
       async dispose() { instance.connected = false; instance.disposed = true; push('instance.dispose', identity(instance)); },

@@ -16,7 +16,9 @@ export const TOOL_NAMES = Object.freeze([
 ]);
 export const OP_IDS = Object.freeze([
   'collection.ensure', 'object.ensure', 'object.parent', 'object.transform',
-  'mesh.primitive', 'object.remove', 'material.ensure', 'material.assign'
+  'mesh.primitive', 'object.remove', 'material.ensure', 'material.assign',
+  'script.exec', 'modifier.ensure', 'modifier.apply', 'uv.unwrap',
+  'material.preset', 'light.ensure', 'camera.ensure'
 ]);
 
 const files = new Map([
@@ -141,9 +143,9 @@ export const ERROR_CODES = Object.freeze(Object.fromEntries(blenderErrorDefiniti
 export const operationDefinitions = Object.freeze(blenderManifest.operations.map(item => Object.freeze({ ...item, schema: getSchema(item.schemaRef) })));
 const descriptions = Object.freeze({
   blender_tools: 'Discover and activate Blender tool groups.', blender_capabilities: 'Read Blender capability declarations and readiness.',
-  blender_control: 'Inspect and manage Blender resource leases.', blender_project: 'List, open, inspect, save, reload, or close Blender projects.',
-  blender_scene_query: 'Read Blender scene structure and bounded data.', blender_scene_apply: 'Plan or apply registered Blender scene operations.',
-  blender_view: 'Read or update the Blender view.', blender_capture: 'Capture a Blender view or immutable checkpoint.',
+  blender_control: 'Inspect, pause, resume, checkpoint, or roll back shared Blender control; legacy leases remain accepted.', blender_project: 'Create, open, inspect, save, reload, close, import, or export Blender projects and assets.',
+  blender_scene_query: 'Read all Blender objects, evaluated geometry, modifiers, UVs, materials, and rigs.', blender_scene_apply: 'Execute sandboxed Python or registered Blender scene operations, directly or with an explicit plan.',
+  blender_view: 'Read, set, focus, preset, or restore the shared Blender workspace and view.', blender_capture: 'Capture the live shared window, a multi-view inspection sheet, a render, or a legacy checkpoint.',
   blender_verify: 'Evaluate bounded assertions and publish a verification report.', blender_reference_analyze: 'Analyze authorized immutable reference assets.',
   blender_spec_revision: 'Create, read, and commit Scene Specification revisions.', blender_spec_apply: 'Plan or apply a validated Scene Specification.',
   blender_job: 'Inspect, retrieve, or cancel Blender jobs.'

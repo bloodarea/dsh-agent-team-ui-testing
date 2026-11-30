@@ -10,6 +10,51 @@
         "timeoutMs": {
           "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
         },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "urn:dsh:blender:common:1#/$defs/live"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "resource": {
           "enum": [
             "project",
@@ -19,8 +64,307 @@
         }
       },
       "required": [
-        "action",
-        "resource"
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "pause"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "urn:dsh:blender:common:1#/$defs/live"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource": {
+          "enum": [
+            "project",
+            "view",
+            "scene"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false,
+      "description": "Pause shared control. 调用后 status 等于 controlState，不再出现 running；controlState 为 paused。"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "resume"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "urn:dsh:blender:common:1#/$defs/live"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource": {
+          "enum": [
+            "project",
+            "view",
+            "scene"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false,
+      "description": "Resume shared control. 调用后 status 等于 controlState，不再出现 running；controlState 为实时 idle 或 interacting。"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "checkpoint"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "urn:dsh:blender:common:1#/$defs/live"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource": {
+          "enum": [
+            "project",
+            "view",
+            "scene"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "rollback"
+        },
+        "timeoutMs": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
+        },
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "urn:dsh:blender:common:1#/$defs/live"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource": {
+          "enum": [
+            "project",
+            "view",
+            "scene"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "checkpointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "action"
       ],
       "additionalProperties": false
     },
@@ -33,17 +377,40 @@
         "timeoutMs": {
           "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
         },
-        "resource": {
-          "enum": [
-            "project",
-            "view",
-            "scene"
-          ]
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "leaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
         },
         "grantId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
         },
         "live": {
           "anyOf": [
@@ -55,6 +422,13 @@
             }
           ]
         },
+        "resource": {
+          "enum": [
+            "project",
+            "view",
+            "scene"
+          ]
+        },
         "ttlMs": {
           "type": "integer",
           "minimum": 1000,
@@ -63,8 +437,7 @@
       },
       "required": [
         "action",
-        "resource",
-        "grantId"
+        "resource"
       ],
       "additionalProperties": false
     },
@@ -77,20 +450,57 @@
         "timeoutMs": {
           "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
         },
-        "resource": {
-          "enum": [
-            "project",
-            "view",
-            "scene"
-          ]
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
         },
         "leaseId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128
         },
-        "expectControlRevision": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "urn:dsh:blender:common:1#/$defs/live"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource": {
+          "enum": [
+            "project",
+            "view",
+            "scene"
+          ]
         },
         "ttlMs": {
           "type": "integer",
@@ -100,9 +510,7 @@
       },
       "required": [
         "action",
-        "resource",
-        "leaseId",
-        "expectControlRevision"
+        "resource"
       ],
       "additionalProperties": false
     },
@@ -115,27 +523,62 @@
         "timeoutMs": {
           "$ref": "urn:dsh:blender:common:1#/$defs/timeoutMs"
         },
-        "resource": {
-          "enum": [
-            "project",
-            "view",
-            "scene"
-          ]
+        "targetId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/targetId"
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "expectSceneRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectViewRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        },
+        "expectControlRevision": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
         },
         "leaseId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128
         },
-        "expectControlRevision": {
-          "$ref": "urn:dsh:blender:common:1#/$defs/revision"
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "idemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "urn:dsh:blender:common:1#/$defs/live"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource": {
+          "enum": [
+            "project",
+            "view",
+            "scene"
+          ]
         }
       },
       "required": [
         "action",
-        "resource",
-        "leaseId",
-        "expectControlRevision"
+        "resource"
       ],
       "additionalProperties": false
     }

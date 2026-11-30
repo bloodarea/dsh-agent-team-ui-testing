@@ -1,0 +1,5 @@
+[
+  {"name":"hidden vertex array","field":"stages","value":[{"stageId":"bad","needs":["text"],"systemIds":["text"],"checks":["text"],"vertices":[[1,2,3]]}]},
+  {"name":"coordinate tuple in text","field":"goal","value":"Place the item at (1, 2, 3)."},
+  {"name":"material assignment in text","field":"goal","value":"Use roughness=0.5."}
+]

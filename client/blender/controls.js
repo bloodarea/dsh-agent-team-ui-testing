@@ -1,3 +1,17 @@
+    function BlenderControlStatus({ scope, status, annotating }) {
+      const observed = status.controlScope === scope;
+      const controlState = observed ? status.controlState : null;
+      const checkpointCount = observed ? status.checkpointCount : null;
+      const labels = { idle: '空闲', interacting: '人类操作中', paused: '已暂停接管' };
+      const modes = { idle: 'idle', interacting: 'human', paused: 'human' };
+      return h('span', { className: 'utb-mode', role: 'status', 'aria-live': 'polite',
+        'data-mode': modes[controlState] || 'unknown', 'data-utb-blender-control-badge': '',
+        'data-control-state': controlState || 'unknown', 'data-checkpoint-count': checkpointCount ?? '',
+        title: `当前控制状态；可用检查点：${checkpointCount ?? '未知'}` },
+      h('span', { className: 'utb-dot', 'aria-hidden': true }),
+      annotating ? '标注中' : labels[controlState] || '控制状态待确认');
+    }
+
     const BLENDER_WORKSPACES = [
       { id: 'layout', label: '布局' },
       { id: 'modeling', label: '建模' },

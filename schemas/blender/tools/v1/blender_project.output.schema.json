@@ -8,11 +8,16 @@
       "enum": [
         "list",
         "status",
+        "start",
+        "new",
         "open",
-        "reload",
         "save",
         "saveAs",
-        "close"
+        "reload",
+        "close",
+        "import",
+        "export",
+        "loadAsset"
       ]
     },
     "ok": {
@@ -41,6 +46,9 @@
         "fileHash": {
           "$ref": "urn:dsh:blender:common:1#/$defs/digest"
         },
+        "sha256": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/digest"
+        },
         "dirty": {
           "type": "boolean"
         },
@@ -54,13 +62,99 @@
           "minLength": 1,
           "maxLength": 128
         },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
         "status": {
           "enum": [
             "open",
             "closed",
             "saved",
-            "reloaded"
+            "reloaded",
+            "new",
+            "imported",
+            "exported",
+            "queued"
           ]
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "importedObjects": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "bboxWorld": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/bboxWorld"
+        },
+        "format": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/assetFormat"
+        },
+        "loaded": {
+          "type": "boolean"
+        },
+        "datablockName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "colorspace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sourceExt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "assetKind": {
+          "enum": [
+            "image",
+            "hdri"
+          ]
+        },
+        "started": {
+          "type": "boolean",
+          "description": "start only: the instance is up."
+        },
+        "generation": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/generation"
+        },
+        "connection": {
+          "type": "object",
+          "description": "start only: the live connection record for the started instance."
+        },
+        "handshake": {
+          "type": "object",
+          "description": "start only: present when the post-launch hello handshake did not complete; the instance is up but not yet usable for scene/view reads."
         }
       },
       "required": [],

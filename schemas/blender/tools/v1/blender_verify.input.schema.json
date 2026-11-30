@@ -50,11 +50,38 @@
                   "dimension",
                   "material",
                   "relation",
-                  "pixel"
+                  "pixel",
+                  "dimensions",
+                  "grounded",
+                  "contact",
+                  "clearance",
+                  "no_overlap",
+                  "topology",
+                  "rig",
+                  "animation",
+                  "assembly",
+                  "reference_diff"
                 ]
               },
               "subject": {
-                "$ref": "urn:dsh:blender:common:1#/$defs/id"
+                "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+              },
+              "reference": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "referenceArtifactId": {
+                "$ref": "urn:dsh:blender:common:1#/$defs/artifactId"
+              },
+              "captureArtifactId": {
+                "$ref": "urn:dsh:blender:common:1#/$defs/artifactId"
+              },
+              "mode": {
+                "enum": [
+                  "silhouette",
+                  "color_layout"
+                ]
               },
               "expected": {},
               "tolerance": {
@@ -89,7 +116,157 @@
               "subject",
               "expected"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "topology"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "expected": {
+                      "type": "object",
+                      "properties": {
+                        "vertices": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "edges": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "faces": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "triangles": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "maxTriangles": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "nonManifoldEdges": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "looseParts": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "hasNormalsFlipped": {
+                          "type": "boolean"
+                        },
+                        "uvLayers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          "minItems": 0,
+                          "maxItems": 1024
+                        },
+                        "activeUvLayer": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1024
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "reference_diff"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "referenceArtifactId",
+                    "captureArtifactId",
+                    "mode"
+                  ],
+                  "properties": {
+                    "expected": {
+                      "type": "object",
+                      "properties": {
+                        "minIoU": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "tolerance": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "background": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 255
+                            },
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 255
+                            },
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 255
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "thresholds": {
+                          "type": "array",
+                          "items": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "minItems": 1,
+                          "maxItems": 8
+                        }
+                      },
+                      "required": [
+                        "minIoU",
+                        "tolerance"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            ]
           },
           "minItems": 1,
           "maxItems": 64

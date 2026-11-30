@@ -7,7 +7,11 @@ import { createBlenderViewport } from './runtime.js';
 import { createBlenderTools, createBlenderJobStore, blenderExecutionClassFor, assertBlenderInput } from './tools.js';
 import { hashJson } from './spec/json.js';
 
-const fail = (code, message, details = {}) => { throw new AdapterError(code, message, { details: { effectState: 'none', ...details } }); };
+const fail = (code, message, details = {}) => {
+  const error = new AdapterError(code, message, { details: { effectState: 'none', ...details } });
+  if (code === 'CONTROL_PAUSED') { error.code = code; error.retryable = false; error.category = 'state'; }
+  throw error;
+};
 const capabilities = ENVIRONMENT_CAPABILITIES[ENVIRONMENTS.THREE_D];
 const allowedCapabilities = new Set(Object.values(CAPABILITY_IDS.THREE_D));
 export const BLENDER_TOOL_OPERATIONS = Object.freeze(Object.fromEntries(blenderManifest.tools.map(tool => {
@@ -37,10 +41,10 @@ export function createBlenderCoordinator({ getViewport, now = Date.now } = {}) {
     const runtimeGeneration = status?.connection?.runtimeGeneration ?? null;
     let item = records.get(context.workspaceKey);
     if (!item) {
-      item = { targetId: `target_w${createHash('sha256').update(context.workspaceKey).digest('hex').slice(0, 24)}`, generation: 1, sceneRevision: 0, viewRevision: 0, controls: { project: 0, scene: 0, view: 0 }, runtimeGeneration, connected: false, busy: false, dirty: false };
+      item = { targetId: `target_w${createHash('sha256').update(context.workspaceKey).digest('hex').slice(0, 24)}`, generation: 1, sceneRevision: 0, viewRevision: 0, controls: { project: 0, scene: 0, view: 0 }, runtimeGeneration, connected: false, busy: false, paused: false, dirty: false };
       records.set(context.workspaceKey, item);
     } else if (item.runtimeGeneration !== runtimeGeneration) {
-      item.generation++; item.runtimeGeneration = runtimeGeneration; item.sceneRevision = 0; item.viewRevision = 0; item.dirty = false;
+      item.generation++; item.runtimeGeneration = runtimeGeneration; item.sceneRevision = 0; item.viewRevision = 0; item.dirty = false; item.paused = false;
       for (const resource of Object.keys(item.controls)) item.controls[resource]++;
     }
     item.connected = status?.connection?.connected === true;
@@ -73,12 +77,42 @@ export function createBlenderCoordinator({ getViewport, now = Date.now } = {}) {
     if (args.expectControlRevision !== item.controls[resource]) fail('LEASE_LOST', 'Control revision changed.', { controlRevision: item.controls[resource] });
     return lease;
   }
+  function leaseStateFor(context, item, resource) {
+    const prefix = keyFor(context, item, '');
+    for (const [key, lease] of leases) {
+      if ((resource ? key === keyFor(context, item, resource) : key.startsWith(prefix))
+        && lease.expiresAt > now() && lease.generation === item.generation) return 'acquired';
+    }
+    return 'available';
+  }
   function control(args, context, item) {
     const resource = args.resource;
     if (args.live) assertLive(args.live, item);
+    if (args.action === 'pause' || args.action === 'resume') {
+      // Pause/resume are coordinator controls and may be called directly. If a legacy
+      // grant/lease is supplied, validate it rather than silently weakening V4 checks.
+      const hasLegacy = ['grantId', 'leaseId', 'expectControlRevision', 'expectSceneRevision', 'expectViewRevision', 'idemKey', 'planId']
+        .some(key => Object.hasOwn(args, key));
+      if (hasLegacy) {
+        const scoped = resource ?? 'scene';
+        if (args.grantId) assertGrant(args.grantId, context, item, scoped);
+        if (args.leaseId) leaseFor({ ...args, resource: scoped }, context, item, scoped);
+      }
+      item.paused = args.action === 'pause';
+      const controlState = item.paused ? 'paused' : 'idle';
+      return { ...(resource ? { resource } : {}), status: controlState, controlState, humanControlState: controlState,
+        leaseState: leaseStateFor(context, item, resource), paused: item.paused,
+        controlRevision: item.controls[resource] ?? item.controls.scene };
+    }
+    if (!resource || !Object.hasOwn(item.controls, resource)) fail('SCHEMA_INVALID', 'A valid control resource is required.');
     const key = keyFor(context, item, resource); let lease = leases.get(key);
-    const data = () => ({ resource, status: lease && lease.expiresAt > now() ? 'acquired' : 'available', controlRevision: item.controls[resource],
-      ...(lease && lease.expiresAt > now() ? { leaseId: lease.leaseId, expiresAt: new Date(lease.expiresAt).toISOString(), owner: lease.owner } : {}) });
+    const data = () => {
+      const leaseState = leaseStateFor(context, item, resource);
+      const humanControlState = item.paused ? 'paused' : 'idle';
+      return { resource, status: humanControlState, controlState: humanControlState, humanControlState, leaseState, paused: item.paused,
+        controlRevision: item.controls[resource],
+        ...(leaseState === 'acquired' ? { leaseId: lease.leaseId, expiresAt: new Date(lease.expiresAt).toISOString(), owner: lease.owner } : {}) };
+    };
     if (args.action === 'status') return { ...data(), challenge: challenge(context, item, resource) };
     if (args.action === 'acquire') {
       assertGrant(args.grantId, context, item, resource);
@@ -95,14 +129,30 @@ export function createBlenderCoordinator({ getViewport, now = Date.now } = {}) {
     return data();
   }
   function begin(write, context, item, resource, request = write) {
-    if (!write || typeof write !== 'object') fail('SCHEMA_INVALID', 'Write preconditions are required.', { instancePath: '/write' });
-    assertGrant(write.grantId, context, item, resource);
-    leaseFor(write, context, item, resource);
-    assertLive(write, item);
-    if (typeof write.idemKey !== 'string' || !write.idemKey || Buffer.byteLength(write.idemKey) > 128) fail('SCHEMA_INVALID', 'A 1–128 byte idemKey is required.', { instancePath: '/idemKey' });
-    const key = `${context.workspaceKey}\0${item.targetId}\0${write.idemKey}`;
+    const provided = write && typeof write === 'object' ? write : {};
+    const legacyKeys = ['grantId', 'leaseId', 'expectSceneRevision', 'expectViewRevision', 'expectControlRevision', 'idemKey', 'planId', 'approvalGrantId'];
+    // A V4 caller may nest the legacy envelope in `write` while keeping newer top-level fields
+    // (expectedFileHash, overwriteGrantId, path, ...) beside it. Prefer the nested envelope when it
+    // actually carries legacy preconditions; otherwise fall back to the top-level object.
+    const nested = provided.write && typeof provided.write === 'object' ? provided.write : null;
+    const hasNestedLegacy = Boolean(nested) && legacyKeys.some(key => Object.hasOwn(nested, key));
+    const hasLegacy = hasNestedLegacy || legacyKeys.some(key => Object.hasOwn(provided, key));
+    const effective = hasNestedLegacy ? nested : provided;
+    if (item.paused) fail('CONTROL_PAUSED', 'Blender writes are paused.', { retryable: false, effectState: 'none' });
+    if (!hasLegacy) {
+      if (item.busy) fail('BUSY', 'Workspace already has an active write.');
+      const key = `${context.workspaceKey}\0${item.targetId}\0auto_${randomUUID()}`;
+      const digest = hashJson({ owner: context.owner, resource, request });
+      item.busy = true;
+      return { key, digest, record: item, automatic: true };
+    }
+    if (!effective || typeof effective !== 'object') fail('SCHEMA_INVALID', 'Write preconditions are required.', { instancePath: '/write' });
+    assertGrant(effective.grantId, context, item, resource);
+    leaseFor(effective, context, item, resource);
+    assertLive(effective, item);
+    if (typeof effective.idemKey !== 'string' || !effective.idemKey || Buffer.byteLength(effective.idemKey) > 128) fail('SCHEMA_INVALID', 'A valid idemKey is required.', { instancePath: '/idemKey' });
+    const key = `${context.workspaceKey}\0${item.targetId}\0${effective.idemKey}`;
     const digest = hashJson({ owner: context.owner, resource, request }); const previous = ledger.get(key);
-    // Replay precedes baseline revision comparison, after current authorization and binding checks.
     if (previous) {
       if (previous.digest !== digest) fail('IDEMPOTENCY_CONFLICT', 'Idempotency key was already used with different input.');
       if (previous.error) throw previous.error;
@@ -111,8 +161,8 @@ export function createBlenderCoordinator({ getViewport, now = Date.now } = {}) {
     }
     const revisionName = resource === 'view' ? 'expectViewRevision' : 'expectSceneRevision';
     const revision = resource === 'view' ? item.viewRevision : item.sceneRevision;
-    if (!Number.isSafeInteger(write[revisionName])) fail('SCHEMA_INVALID', `${revisionName} is required.`, { instancePath: `/${revisionName}` });
-    if (write[revisionName] !== revision) fail('REVISION_CONFLICT', 'Live revision changed.', { currentRevision: revision });
+    if (!Number.isSafeInteger(effective[revisionName])) fail('SCHEMA_INVALID', `${revisionName} is required.`, { instancePath: `/${revisionName}` });
+    if (effective[revisionName] !== revision) fail('REVISION_CONFLICT', 'Live revision changed.', { currentRevision: revision });
     if (item.busy) fail('BUSY', 'Workspace already has an active write.');
     const token = { key, digest, record: item }; item.busy = true; ledger.set(key, { digest }); return token;
   }

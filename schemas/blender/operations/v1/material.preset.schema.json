@@ -1,0 +1,542 @@
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+        },
+        "stableId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/materialId"
+        },
+        "preset": {
+          "const": "pbr_metal"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "baseColor": {
+              "anyOf": [
+                {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metallic": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "roughness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "ior": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "transmission": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "emissionColor": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+            },
+            "emissionStrength": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "assignTo": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/target"
+        }
+      },
+      "required": [
+        "sceneId",
+        "stableId",
+        "preset"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+        },
+        "stableId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/materialId"
+        },
+        "preset": {
+          "const": "pbr_wood"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "baseColor": {
+              "anyOf": [
+                {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metallic": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "roughness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "ior": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "transmission": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "emissionColor": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+            },
+            "emissionStrength": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "assignTo": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/target"
+        }
+      },
+      "required": [
+        "sceneId",
+        "stableId",
+        "preset"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+        },
+        "stableId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/materialId"
+        },
+        "preset": {
+          "const": "pbr_fabric"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "baseColor": {
+              "anyOf": [
+                {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metallic": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "roughness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "ior": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "transmission": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "emissionColor": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+            },
+            "emissionStrength": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "assignTo": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/target"
+        }
+      },
+      "required": [
+        "sceneId",
+        "stableId",
+        "preset"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+        },
+        "stableId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/materialId"
+        },
+        "preset": {
+          "const": "pbr_glass"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "baseColor": {
+              "anyOf": [
+                {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metallic": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "roughness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "ior": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "transmission": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "emissionColor": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+            },
+            "emissionStrength": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "assignTo": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/target"
+        }
+      },
+      "required": [
+        "sceneId",
+        "stableId",
+        "preset"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+        },
+        "stableId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/materialId"
+        },
+        "preset": {
+          "const": "pbr_skin"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "baseColor": {
+              "anyOf": [
+                {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metallic": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "roughness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "ior": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "transmission": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "emissionColor": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+            },
+            "emissionStrength": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "assignTo": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/target"
+        }
+      },
+      "required": [
+        "sceneId",
+        "stableId",
+        "preset"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+        },
+        "stableId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/materialId"
+        },
+        "preset": {
+          "const": "pbr_painted"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "baseColor": {
+              "anyOf": [
+                {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metallic": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "roughness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "ior": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "transmission": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "emissionColor": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+            },
+            "emissionStrength": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "assignTo": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/target"
+        }
+      },
+      "required": [
+        "sceneId",
+        "stableId",
+        "preset"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+        },
+        "stableId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/materialId"
+        },
+        "preset": {
+          "const": "pbr_emissive"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "baseColor": {
+              "anyOf": [
+                {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metallic": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "roughness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "ior": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "transmission": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "emissionColor": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+            },
+            "emissionStrength": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "assignTo": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/target"
+        }
+      },
+      "required": [
+        "sceneId",
+        "stableId",
+        "preset"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+        },
+        "stableId": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/materialId"
+        },
+        "preset": {
+          "const": "from_image_texture"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "baseColor": {
+              "anyOf": [
+                {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metallic": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "roughness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "ior": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "transmission": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "emissionColor": {
+              "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+            },
+            "emissionStrength": {
+              "type": "number",
+              "minimum": 0
+            },
+            "imageName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "description": "Registered bpy image name, not a filesystem path."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "assignTo": {
+          "$ref": "urn:dsh:blender:common:1#/$defs/target"
+        }
+      },
+      "required": [
+        "sceneId",
+        "stableId",
+        "preset"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dsh:blender:operation:material.preset:v1",
+  "title": "material.preset v1 args",
+  "description": "Closed operation arguments; contract unit is the Blender scene unit unless otherwise specified."
+}

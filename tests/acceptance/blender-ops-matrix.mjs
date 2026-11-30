@@ -66,6 +66,83 @@ const matrices = {
     ids: { sceneId: 'obj_wrong', targetStableId: 'obj_wrong', materialId: 'part_wrong' },
     numericPaths: ['/slot'],
   },
+  'script.exec': {
+    minimal: { code: 'pass' },
+    full: { code: 'import bpy\nbpy.context.scene["probe"] = 1', params: { x: 1 }, allowUnmanaged: true,
+      targetObjects: ['obj_matrix'], rollbackOnError: false, limits: { maxTriangles: 1000, timeoutMs: 5000 } },
+    ids: {},
+    numericPaths: [],
+  },
+  'modifier.ensure': {
+    minimal: { sceneId, target: { name: 'Cube' }, modifier: { type: 'SUBSURF', params: {} } },
+    full: { sceneId, target: { stableId: 'part_matrix' }, modifier: { name: 'Subdivision', type: 'SUBSURF',
+      showViewport: true, showRender: false, params: { levels: 12, renderLevels: 12 } }, index: 1023 },
+    ids: { sceneId: 'obj_wrong', 'target/stableId': 'scn_wrong' },
+    numericPaths: ['/modifier/params/levels', '/modifier/params/renderLevels', '/index'],
+    legal: [
+      ['subdivision lower bounds', { modifier: { type: 'SUBSURF', params: { levels: 0, renderLevels: 0 } }, index: 0 }],
+      ['bevel', { modifier: { type: 'BEVEL', params: { width: 0.1, segments: 3, limitMethod: 'ANGLE' } } }],
+      ['mirror', { modifier: { type: 'MIRROR', params: { useAxisX: true, useAxisY: false, useAxisZ: false, useClipping: true } } }],
+      ['solidify', { modifier: { type: 'SOLIDIFY', params: { thickness: 0.1, offset: -1 } } }],
+      ['array', { modifier: { type: 'ARRAY', params: { count: 2, useRelativeOffset: true, relativeOffset: [1, 0, 0] } } }],
+      ['boolean', { modifier: { type: 'BOOLEAN', params: { operation: 'UNION', solver: 'EXACT', objectName: 'Cube' } } }],
+      ['shrinkwrap', { modifier: { type: 'SHRINKWRAP', params: { targetName: 'Cube', wrapMethod: 'PROJECT', offset: 0 } } }],
+      ['weighted normal', { modifier: { type: 'WEIGHTED_NORMAL', params: { keepSharp: true, weight: 100 } } }],
+    ],
+  },
+  'modifier.apply': {
+    minimal: { sceneId, target: { name: 'Cube' }, modifierName: 'Subdivision' },
+    full: { sceneId, target: { stableId: 'part_matrix' }, modifierName: 'Subdivision' },
+    ids: { sceneId: 'obj_wrong', 'target/stableId': 'scn_wrong' },
+    legal: [['multiple targets', { target: { stableIds: ['part_matrix', 'obj_matrix'] } }]],
+  },
+  'uv.unwrap': {
+    minimal: { sceneId, target: { name: 'Cube' }, method: 'SMART_PROJECT' },
+    full: { sceneId, target: { stableId: 'part_matrix' }, method: 'SMART_PROJECT', angleLimit: 89, islandMargin: 1, packIslands: true },
+    ids: { sceneId: 'obj_wrong', 'target/stableId': 'scn_wrong' },
+    numericPaths: ['/angleLimit', '/islandMargin'],
+    legal: [
+      ['cube project lower bounds', { method: 'CUBE_PROJECT', angleLimit: 0, islandMargin: 0, packIslands: false }],
+      ['angle based', { method: 'ANGLE_BASED' }],
+    ],
+  },
+  'material.preset': {
+    minimal: { sceneId, stableId: 'mat_matrix', preset: 'pbr_metal' },
+    full: { sceneId, stableId: 'mat_matrix', preset: 'pbr_metal', params: { baseColor: [0, 0.5, 1],
+      metallic: 1, roughness: 0, ior: 1.45, transmission: 0, emissionColor: [0, 0, 0], emissionStrength: 0 },
+      assignTo: { stableId: 'part_matrix' } },
+    ids: { sceneId: 'obj_wrong', stableId: 'obj_wrong', 'assignTo/stableId': 'scn_wrong' },
+    numericPaths: ['/params/baseColor/0', '/params/metallic', '/params/roughness', '/params/ior',
+      '/params/transmission', '/params/emissionColor/0', '/params/emissionStrength'],
+    legal: ['pbr_metal', 'pbr_wood', 'pbr_fabric', 'pbr_glass', 'pbr_skin', 'pbr_painted',
+      'pbr_emissive', 'from_image_texture'].flatMap(preset => [
+      [`${preset} minimal`, { preset }],
+      [`${preset} full`, { preset, params: { baseColor: null, metallic: 0, roughness: 1, ior: 1.5,
+        transmission: 1, emissionColor: [1, 1, 1], emissionStrength: 2,
+        ...(preset === 'from_image_texture' ? { imageName: 'RegisteredImage' } : {}) },
+        assignTo: { stableIds: ['part_matrix', 'obj_matrix'] } }],
+    ]),
+  },
+  'light.ensure': {
+    minimal: { sceneId, stableId: 'lig_matrix', lightType: 'AREA' },
+    full: { sceneId, stableId: 'lig_matrix', lightType: 'SPOT', location: [-1, 2, 3], rotation: [1, 0, 0, 0],
+      energy: 100, color: [0, 0.5, 1], size: 2, sizeY: 3, spotSize: 180, spotBlend: 1, hdriName: 'Studio', strength: 1 },
+    ids: { sceneId: 'obj_wrong', stableId: 'obj_wrong' },
+    numericPaths: ['/location/0', '/rotation/0', '/energy', '/color/0', '/size', '/sizeY', '/spotSize', '/spotBlend', '/strength'],
+    legal: [
+      ['point lower bounds', { lightType: 'POINT', energy: 0, color: [0, 0, 0], spotBlend: 0, strength: 0 }],
+      ['sun', { lightType: 'SUN' }],
+      ['hdri', { lightType: 'HDRI', hdriName: 'Studio', strength: 2 }],
+    ],
+  },
+  'camera.ensure': {
+    minimal: { sceneId, stableId: 'cam_matrix' },
+    full: { sceneId, stableId: 'cam_matrix', location: [-2, 3, 4], rotation: [0, 0, 0, 1],
+      lens: 50, sensorWidth: 36, clipStart: 0.1, clipEnd: 1000, makeActive: true },
+    ids: { sceneId: 'obj_wrong', stableId: 'obj_wrong' },
+    numericPaths: ['/location/0', '/rotation/0', '/lens', '/sensorWidth', '/clipStart', '/clipEnd'],
+    legal: [['inactive camera', { makeActive: false }]],
+  },
 };
 
 const executionClasses = new Set([
@@ -107,11 +184,19 @@ function rejected(opId, { name, value, instancePath, keyword, params }) {
     && Object.entries(params || {}).every(([key, expected]) => error.params?.[key] === expected)), detail);
 }
 
+function argumentSchema(opId, value) {
+  const schema = getOperationDefinition(opId).schema;
+  if (opId !== 'material.preset') return schema;
+  const branch = schema.oneOf.find(item => item.properties.preset.const === value.preset);
+  assert.ok(branch, `No material.preset schema branch for ${value.preset}`);
+  return branch;
+}
+
 function illegalCases(opId, matrix) {
   const cases = [];
   const add = (name, value, instancePath, keyword, params) => cases.push({ name, value, instancePath, keyword, params });
   const set = (name, pointer, value, keyword) => add(name, changed(matrix.full, pointer, value), pointer, keyword);
-  const schema = getOperationDefinition(opId).schema;
+  const schema = argumentSchema(opId, matrix.minimal);
   for (const field of schema.required) {
     const value = structuredClone(matrix.minimal);
     delete value[field];
@@ -147,7 +232,7 @@ function illegalCases(opId, matrix) {
       { kind: 'frustum', bottomRadius: 1, topRadius: 0.5, height: 1, segments: 32 },
       { kind: 'box', size: [1, 1, 1] },
     ];
-    shapeCase('unknown shape kind', { kind: 'sphere', radius: 1 }, '/shape/kind', 'const');
+    shapeCase('unknown shape kind', { kind: 'blob', radius: 1 }, '/shape/kind', 'const');
     shapeCase('cylinder with frustum bottomRadius', { ...shapes[0], bottomRadius: 1 }, '/shape', 'additionalProperties', { additionalProperty: 'bottomRadius' });
     for (const shape of shapes) {
       const branch = schema.properties.shape.oneOf.find(item => item.properties.kind.const === shape.kind);
@@ -193,11 +278,47 @@ function illegalCases(opId, matrix) {
   if (opId === 'material.assign') {
     for (const slot of [-1, 64, 255, 256, 0.5]) set(`slot=${slot}`, '/slot', slot, slot < 0 ? 'minimum' : Number.isInteger(slot) ? 'maximum' : 'type');
   }
+  if (opId === 'script.exec') {
+    set('empty code', '/code', '', 'minLength');
+    set('overlong code', '/code', 'x'.repeat(65537), 'maxLength');
+    set('non-string code', '/code', 1, 'type');
+    set('triangle budget minimum', '/limits/maxTriangles', 0, 'minimum');
+  }
+  if (opId === 'modifier.ensure') {
+    set('unknown modifier type', '/modifier/type', 'BLOB', 'const');
+    set('subdivision levels maximum', '/modifier/params/levels', 13, 'maximum');
+    set('negative modifier index', '/index', -1, 'minimum');
+  }
+  if (opId === 'modifier.apply') {
+    set('empty modifier name', '/modifierName', '', 'minLength');
+    set('overlong modifier name', '/modifierName', 'x'.repeat(257), 'maxLength');
+  }
+  if (opId === 'uv.unwrap') {
+    set('unknown unwrap method', '/method', 'BLOB', 'enum');
+    set('angle limit maximum', '/angleLimit', 90, 'maximum');
+    set('negative island margin', '/islandMargin', -0.01, 'minimum');
+  }
+  if (opId === 'material.preset') {
+    set('unknown material preset', '/preset', 'blob', 'const');
+    set('roughness above one', '/params/roughness', 1.01, 'maximum');
+    set('non-positive ior', '/params/ior', 0, 'exclusiveMinimum');
+  }
+  if (opId === 'light.ensure') {
+    set('unknown light type', '/lightType', 'BLOB', 'enum');
+    set('negative energy', '/energy', -1, 'minimum');
+    set('non-positive size', '/size', 0, 'exclusiveMinimum');
+    set('spot size maximum', '/spotSize', 181, 'maximum');
+  }
+  if (opId === 'camera.ensure') {
+    for (const field of ['lens', 'sensorWidth', 'clipStart', 'clipEnd']) {
+      set(`non-positive ${field}`, `/${field}`, 0, 'exclusiveMinimum');
+    }
+  }
   return cases;
 }
 
-test('operation matrix covers exactly all eight registered and manifest operations', () => {
-  assert.equal(Object.keys(matrices).length, 8);
+test('operation matrix covers exactly all fifteen registered and manifest operations', () => {
+  assert.equal(Object.keys(matrices).length, 15);
   assert.deepEqual([...OP_IDS].sort(), Object.keys(matrices).sort());
   assert.deepEqual(blenderManifest.operations.map(item => item.opId).sort(), Object.keys(matrices).sort());
 });
@@ -220,14 +341,23 @@ for (const [opId, matrix] of Object.entries(matrices)) {
     const schema = getSchema(entry.schemaRef);
     assert.equal(schema.$id, `urn:dsh:blender:operation:${opId}:v1`);
     assert.equal(schema, getOperationDefinition(opId).schema);
-    assert.deepEqual(Object.keys(matrix.full).sort(), Object.keys(schema.properties).sort());
-    assert.deepEqual(Object.keys(matrix.minimal).sort(), [...schema.required].sort());
+    const branch = argumentSchema(opId, matrix.full);
+    assert.deepEqual(Object.keys(matrix.full).sort(), Object.keys(branch.properties).sort());
+    assert.deepEqual(Object.keys(matrix.minimal).sort(), [...branch.required].sort());
   });
   for (const [name, value] of legal) {
     test(`${opId}: legal ${name}`, () => {
       const result = validateOperation(opId, structuredClone(value));
       assert.deepEqual(result, { valid: true, errors: [] }, inspect(result, { depth: 6 }));
       assert.doesNotThrow(() => assertBlenderInput('blender_scene_apply', operationRequest(opId, value)));
+      if (opId === 'material.preset') {
+        const branch = argumentSchema(opId, value);
+        if (name.endsWith('minimal')) assert.deepEqual(Object.keys(value).sort(), [...branch.required].sort());
+        if (name.endsWith('full')) {
+          assert.deepEqual(Object.keys(value).sort(), Object.keys(branch.properties).sort());
+          assert.deepEqual(Object.keys(value.params).sort(), Object.keys(branch.properties.params.properties).sort());
+        }
+      }
     });
   }
   // Independent tests keep every operation and failure visible after an earlier defect.

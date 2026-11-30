@@ -20,6 +20,11 @@
           "minLength": 1,
           "maxLength": 128
         },
+        "profile": {
+          "enum": [
+            "whitebox_v2"
+          ]
+        },
         "resultArtifactId": {
           "$ref": "urn:dsh:blender:common:1#/$defs/artifactId"
         },
@@ -29,7 +34,9 @@
         "status": {
           "enum": [
             "complete",
-            "partial"
+            "partial",
+            "calibrated-planar",
+            "undecidable"
           ]
         },
         "completedStages": {
@@ -54,6 +61,136 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128
+        },
+        "mask": {
+          "type": "object"
+        },
+        "edges": {
+          "type": "object"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "aspectRatio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "centroidPx": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "symmetryScore": {
+          "type": "object"
+        },
+        "palette": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0,
+          "maxItems": 5
+        },
+        "specularRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "surfaceSuggestion": {
+          "type": "object"
+        },
+        "calibration": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "calibrated-planar",
+                "undecidable"
+              ]
+            },
+            "metersPerPixel": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "widthMeters": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "heightMeters": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "uncertaintyMeters": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": true
+        },
+        "undecidable": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "minItems": 0,
+          "maxItems": 32
+        },
+        "elapsedMs": {
+          "type": "number",
+          "minimum": 0
         }
       },
       "required": [],

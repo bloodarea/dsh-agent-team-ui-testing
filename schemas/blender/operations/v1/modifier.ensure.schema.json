@@ -1,0 +1,375 @@
+{
+  "type": "object",
+  "properties": {
+    "sceneId": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+    },
+    "target": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/target"
+    },
+    "modifier": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "type": {
+              "const": "SUBSURF"
+            },
+            "showViewport": {
+              "type": "boolean"
+            },
+            "showRender": {
+              "type": "boolean"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "levels": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 12
+                },
+                "renderLevels": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 12
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "type": {
+              "const": "BEVEL"
+            },
+            "showViewport": {
+              "type": "boolean"
+            },
+            "showRender": {
+              "type": "boolean"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "width": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "segments": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 256
+                },
+                "limitMethod": {
+                  "enum": [
+                    "NONE",
+                    "ANGLE",
+                    "WEIGHT",
+                    "VGROUP"
+                  ]
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "type": {
+              "const": "MIRROR"
+            },
+            "showViewport": {
+              "type": "boolean"
+            },
+            "showRender": {
+              "type": "boolean"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "useAxisX": {
+                  "type": "boolean"
+                },
+                "useAxisY": {
+                  "type": "boolean"
+                },
+                "useAxisZ": {
+                  "type": "boolean"
+                },
+                "useClipping": {
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "type": {
+              "const": "SOLIDIFY"
+            },
+            "showViewport": {
+              "type": "boolean"
+            },
+            "showRender": {
+              "type": "boolean"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "thickness": {
+                  "type": "number"
+                },
+                "offset": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "type": {
+              "const": "ARRAY"
+            },
+            "showViewport": {
+              "type": "boolean"
+            },
+            "showRender": {
+              "type": "boolean"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000
+                },
+                "useRelativeOffset": {
+                  "type": "boolean"
+                },
+                "relativeOffset": {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/vec3"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "type": {
+              "const": "BOOLEAN"
+            },
+            "showViewport": {
+              "type": "boolean"
+            },
+            "showRender": {
+              "type": "boolean"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "INTERSECT",
+                    "UNION",
+                    "DIFFERENCE"
+                  ]
+                },
+                "solver": {
+                  "enum": [
+                    "FAST",
+                    "EXACT",
+                    "MANIFOLD"
+                  ]
+                },
+                "objectName": {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "type": {
+              "const": "SHRINKWRAP"
+            },
+            "showViewport": {
+              "type": "boolean"
+            },
+            "showRender": {
+              "type": "boolean"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "targetName": {
+                  "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+                },
+                "wrapMethod": {
+                  "enum": [
+                    "NEAREST_SURFACEPOINT",
+                    "PROJECT",
+                    "NEAREST_VERTEX",
+                    "TARGET_PROJECT"
+                  ]
+                },
+                "offset": {
+                  "type": "number"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "type": {
+              "const": "WEIGHTED_NORMAL"
+            },
+            "showViewport": {
+              "type": "boolean"
+            },
+            "showRender": {
+              "type": "boolean"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "keepSharp": {
+                  "type": "boolean"
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1023
+    }
+  },
+  "required": [
+    "sceneId",
+    "target",
+    "modifier"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dsh:blender:operation:modifier.ensure:v1",
+  "title": "modifier.ensure v1 args",
+  "description": "Closed operation arguments; contract unit is the Blender scene unit unless otherwise specified."
+}
