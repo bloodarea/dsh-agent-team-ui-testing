@@ -1,5 +1,7 @@
 /** Agent-local schema selection. This cache grants no environment or tool permissions. */
 export const DISCOVERY_TOOL = 'browser_tools';
+/** Switch the target environment an Agent works against (the Agent-side `/config/select`). */
+export const ENVIRONMENT_SWITCH_TOOL = 'environment_switch';
 export const DIAGNOSTIC_TOOLS = Object.freeze(['browser_state', 'browser_capabilities']);
 
 // Recipes follow operation dependencies: advanced work retains navigation, target selection,
@@ -97,13 +99,16 @@ export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, sc
 
   function selectedTools(state, snapshot) {
     const catalog = catalogFor(snapshot);
-    const tools = new Set(snapshot?.environment === 'three-d'
-      ? BLENDER_DISCOVERY_TOOLS : [DISCOVERY_TOOL, ...DIAGNOSTIC_TOOLS]);
+    const tools = new Set([...(snapshot?.environment === 'three-d'
+      ? BLENDER_DISCOVERY_TOOLS : [DISCOVERY_TOOL, ...DIAGNOSTIC_TOOLS]), ENVIRONMENT_SWITCH_TOOL]);
     for (const id of state?.selected ?? []) for (const name of catalog[id]?.tools ?? []) tools.add(name);
     return tools;
   }
 
   function disclosed(agent, name) {
+    // The environment switcher must be usable from every view — including the empty `default`
+    // view, which is exactly where an Agent needs it to get anywhere at all.
+    if (name === ENVIRONMENT_SWITCH_TOOL) return true;
     if (name === DISCOVERY_TOOL || DIAGNOSTIC_TOOLS.includes(name)) return true;
     if (name === 'browser_fake_probe') return true;
     const snapshot = snapshotForAgent(agent);

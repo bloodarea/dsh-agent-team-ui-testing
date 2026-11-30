@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createToolDisclosure, TOOL_GROUPS, DIAGNOSTIC_TOOLS, DISCOVERY_TOOL } from '../../integration/tool-disclosure.js';
+import { createToolDisclosure, TOOL_GROUPS, DIAGNOSTIC_TOOLS, DISCOVERY_TOOL, ENVIRONMENT_SWITCH_TOOL } from '../../integration/tool-disclosure.js';
 import { WEB_TOOL_OPERATION_NAMES } from '../../targets/web/adapter.js';
 
 class Failure extends Error {
@@ -32,7 +32,9 @@ test('groups partition the real operation inventory, dependencies terminate and 
     { basic: 15, network: 9, security: 6, vision: 6, dynamic: 5 });
   const { a, disclosure } = fixture();
   const initial = disclosure.status(a);
-  assert.deepEqual(initial.nextRequestTools, [DISCOVERY_TOOL, ...DIAGNOSTIC_TOOLS]);
+  // The switcher is host-owned rather than part of the Web operation inventory, so it is listed
+  // alongside the neutral entries instead of being a group member.
+  assert.deepEqual(initial.nextRequestTools, [DISCOVERY_TOOL, ...DIAGNOSTIC_TOOLS, ENVIRONMENT_SWITCH_TOOL]);
   assert.ok(Buffer.byteLength(JSON.stringify(initial)) < 2500);
   assert.ok(!JSON.stringify(initial).includes('properties'));
 });
@@ -48,7 +50,10 @@ test('selection is additive and Agent object local; reused ids and children star
   assert.deepEqual(disclosure.status(agent('a')).selected, []);
   const child = agent('child'); child.session.header.parentSession = 'a';
   assert.deepEqual(disclosure.status(child).selected, []);
-  assert.equal(disclosure.execute({ action: 'reset' }, a).nextRequestTools.length, 3);
+  // Neutral entries survive a reset: the discovery entry, the two diagnostics, and the
+  // environment switcher (which has to stay reachable from an empty or disabled view).
+  const afterReset = disclosure.execute({ action: 'reset' }, a).nextRequestTools;
+  assert.deepEqual(afterReset.sort(), ['browser_capabilities', 'browser_state', 'browser_tools', 'environment_switch']);
 });
 
 test('unknown/unavailable activation is atomic and permissions are never expanded', () => {
@@ -91,7 +96,8 @@ test('effective environment/provider/admission changes reset only affected Agent
 test('reset and plugin disposal retire only presentation state, dynamic has no needless network dependency', () => {
   const { a, disclosure } = fixture();
   const result = disclosure.execute({ action: 'activate', groups: ['dynamic'] }, a);
-  assert.equal(result.nextRequestTools.length, 23);
+  // 23 group tools + the neutral entries (discovery, two diagnostics, environment switcher).
+  assert.equal(result.nextRequestTools.length, 24);
   assert.equal(disclosure.disclosed(a, 'browser_network_session'), false);
   assert.equal(disclosure.disclosed(a, 'browser_dynamic_session'), true);
   disclosure.dispose();

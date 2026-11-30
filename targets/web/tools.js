@@ -18,7 +18,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { join } from 'node:path';
 
-import { abortable, BrowserError, redactText, redactUrl } from '../../browser-safety.js';
+import { abortable, asBrowserError, BrowserError, redactText, redactUrl } from '../../browser-safety.js';
 import {
   AGENT_HOLD_MS, ANNOTATION_AGENT_ACTIONS, ANNOTATION_AGENT_DEFAULT_STROKE, ANNOTATION_AGENT_MAX_SHAPES_PER_CALL, ANNOTATION_ERASE_DEFAULT_RADIUS, ANNOTATION_FOREGROUND_TTL_MS,
   ANNOTATION_LIMITS, ANNOTATION_SPACE, ANNOTATION_TYPES, ANNOTATION_VERSION, CAPTURE_LIMITS, CAPTURE_PERSIST_RULES,
@@ -31,7 +31,7 @@ import {
   detectImageAnomaly, dynamicCapabilityConstraints, dynamicJsonProjection, expandViewPatch, expectedPixelSize, inlineImageDelivery,
   inspectPng, network, normalizeAgentAnnotationCall, normalizeCaptureRequest, normalizeModifiers, normalizeViewportRequest,
   projectAttachment, projectCaptureMapping, publishCapture, resolveCapturePath, t2BooleanField, t2IntegerField,
-  t2ModifierList, t2NumberField, t2Object, t2RejectUnknown, t2StringField, vision,
+  t2ModifierList, t2NumberField, t2Object, t2RejectUnknown, t2StringField, vision, webHostModuleFacts,
 } from './host.js';
 
 export function createWebToolSurface({
@@ -3288,8 +3288,21 @@ export function createWebToolSurface({
       // listing web.* entries that this environment does not offer (A13/A08).
       const activeEnvironment = crossEnvironment.snapshotForAgent(exec.agent).environment;
       const webSurface = activeEnvironment === 'web';
+      // The lazy Web module chain is a hard dependency of every page operation: report its real
+      // state instead of letting a load failure surface later as "the Web environment is disabled".
+      const moduleChain = webHostModuleFacts();
       return { ok: true,
         environment: activeEnvironment,
+        // `ready` is the single answer a caller needs; `state` names the cause when it is not:
+        // loaded / failed (missing or broken module files) / not-initialized (never demanded).
+        modules: {
+          ready: moduleChain.loaded === true,
+          state: moduleChain.loaded === true ? 'loaded' : (moduleChain.failed ? 'failed' : 'not-initialized'),
+          loaded: moduleChain.loaded === true,
+          namespaces: moduleChain.namespaces,
+          failed: moduleChain.failed,
+          failures: moduleChain.failures,
+        },
         runtime: {
           running, browser: 'chromium', transport: running ? 'ws' : 'unavailable',
           isolation: 'single-owner-lease', attachments: typeof attachments?.saveImage === 'function',

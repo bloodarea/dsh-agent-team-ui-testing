@@ -56,7 +56,7 @@ export const WEB_HOST_MODULE_SPECS = Object.freeze({
   'business-logic': '../../business-logic.js',
 });
 
-export const webHostModules = { loaded: false, loading: null, namespaces: {}, failed: null };
+export const webHostModules = { loaded: false, loading: null, namespaces: {}, failed: null, failures: [] };
 
 /** Resolved namespace, or a typed "not loaded" view when the Web chain was never demanded. */
 
@@ -84,17 +84,54 @@ export function webHostModuleFacts() {
   return {
     loaded: webHostModules.loaded === true,
     failed: webHostModules.failed ?? null,
+    failures: webHostModules.failures ?? [],
     namespaces: Object.keys(webHostModules.namespaces),
   };
+}
+
+/**
+ * Load every Web-only module, attributing each failure to the module that caused it.
+ *
+ * A packaged release once shipped none of the security/dynamic modules while the loader reported a
+ * single aggregate message, so "one file is missing" surfaced as "the Web environment is not
+ * enabled". Each specifier is therefore loaded on its own and a failure records the module id, the
+ * specifier and the original error message, so a missing file, a parse error and an environment
+ * that was never enabled stay distinguishable.
+ */
+async function loadWebHostModuleEntries() {
+  const entries = Object.entries(WEB_HOST_MODULE_SPECS);
+  const results = await Promise.allSettled(entries.map(([, specifier]) => import(specifier)));
+  const failures = [];
+  results.forEach((result, index) => {
+    const [id, specifier] = entries[index];
+    if (result.status === 'fulfilled') { webHostModules.namespaces[id] = result.value; return; }
+    const reason = result.reason;
+    failures.push({
+      module: id,
+      specifier,
+      code: String(reason?.code || ''),
+      message: String((reason && reason.message) || reason),
+    });
+  });
+  return { entries, failures };
 }
 
 export async function ensureWebHostModules() {
   if (webHostModules.loaded) return webHostModules.namespaces;
   if (webHostModules.loading) return webHostModules.loading;
   webHostModules.loading = (async () => {
-    const entries = Object.entries(WEB_HOST_MODULE_SPECS);
-    const loaded = await Promise.all(entries.map(([, specifier]) => import(specifier)));
-    entries.forEach(([id], index) => { webHostModules.namespaces[id] = loaded[index]; });
+    const { entries, failures } = await loadWebHostModuleEntries();
+    if (failures.length > 0) {
+      // A partially populated map would let some namespaces answer while the chain is known to be
+      // broken, so drop this attempt's results: "loaded" stays false and every consumer sees the
+      // same typed dependency failure.
+      for (const [id] of entries) delete webHostModules.namespaces[id];
+      // Keep the whole per-module report: the caller needs to know *which* file is missing, not
+      // just that the chain as a whole did not become ready.
+      const error = new Error(failures.map((item) => `${item.module} (${item.specifier}): ${item.message}`).join('; '));
+      error.failures = failures;
+      throw error;
+    }
     webHostModules.loaded = true;
     return webHostModules.namespaces;
   })();
@@ -102,9 +139,20 @@ export async function ensureWebHostModules() {
     return await webHostModules.loading;
   } catch (error) {
     webHostModules.loading = null;
-    webHostModules.failed = String((error && error.message) || error);
-    throw new BrowserError('ADAPTER_DISABLED', 'Web 专用模块加载失败：' + webHostModules.failed, {
+    const failures = Array.isArray(error?.failures) ? error.failures : [];
+    const detail = failures.length > 0
+      ? failures.map((item) => `${item.module}: ${item.message}`).join('; ')
+      : String((error && error.message) || error);
+    webHostModules.failed = detail;
+    webHostModules.failures = failures;
+    // The chain is broken (missing/incompatible files), which is a dependency problem, not a
+    // configuration one: reporting ADAPTER_DISABLED here is exactly what made a broken release look
+    // like "the Web environment is not enabled". Keep the original message in `reason`.
+    throw new BrowserError('DEPENDENCY_MISSING', 'Web 专用模块加载失败：' + detail, {
+      reason: 'module-load-failed',
       module: Object.keys(WEB_HOST_MODULE_SPECS),
+      failedModules: failures.map((item) => item.module),
+      failures,
     });
   }
 }
@@ -274,15 +322,35 @@ export const createBaselineStore = (...args) => webHostNamespace('vision-baselin
 
 /** Page audio tap constants (binding name, sample rate, encoding) for the injected script. */
 export const audioTap = lazyWebNamespace('audio-tap');
+/**
+ * The typed refusal for "this Web module is not available", with the three causes kept apart.
+ *
+ *  - load failed  -> `DEPENDENCY_MISSING` carrying the real per-module error (a broken/missing file);
+ *  - never demanded -> `ADAPTER_DISABLED` with `reason: module-chain-not-initialized`;
+ *  - environment disabled -> not answered here at all: the config layer owns that verdict.
+ *
+ * Collapsing all three into "当前进程未启用 Web 环境" is what hid a broken package release.
+ */
+function webModuleUnavailable(moduleId, label) {
+  const failed = webHostModules.failed;
+  if (failed) {
+    throw new BrowserError('DEPENDENCY_MISSING', `Web ${label}不可用：模块链加载失败（${failed}）`, {
+      module: moduleId,
+      reason: 'module-load-failed',
+      failures: webHostModules.failures ?? [],
+    });
+  }
+  throw new BrowserError('ADAPTER_DISABLED', `Web ${label}尚未初始化：本次调用之前未加载 Web 模块链`, {
+    module: moduleId,
+    reason: 'module-chain-not-initialized',
+  });
+}
+
 /** `new AudioSource()` must refuse instead of returning an inert store, like FrameSource. */
 export const AudioSource = new Proxy(function AudioSourceLazy() {}, {
   construct(_target, args, newTarget) {
     const namespace = webHostNamespace('audio-source');
-    if (!namespace) {
-      throw new BrowserError('ADAPTER_DISABLED', 'Web 音频源尚未加载：当前进程未启用 Web 环境', {
-        module: 'audio-source',
-      });
-    }
+    if (!namespace) webModuleUnavailable('audio-source', '音频源');
     return Reflect.construct(namespace.AudioSource, args, newTarget === AudioSource ? namespace.AudioSource : newTarget);
   },
 });
@@ -291,11 +359,7 @@ export const AudioSource = new Proxy(function AudioSourceLazy() {}, {
 export const FrameSource = new Proxy(function FrameSourceLazy() {}, {
   construct(_target, args, newTarget) {
     const namespace = webHostNamespace('frame-source');
-    if (!namespace) {
-      throw new BrowserError('ADAPTER_DISABLED', 'Web 帧源尚未加载：当前进程未启用 Web 环境', {
-        module: 'frame-source',
-      });
-    }
+    if (!namespace) webModuleUnavailable('frame-source', '帧源');
     return Reflect.construct(namespace.FrameSource, args, newTarget === FrameSource ? namespace.FrameSource : newTarget);
   },
   get(_target, property) {
@@ -10610,7 +10674,7 @@ export class Runtime {
     const state = this.dynamic;
     if (state.core) return state.core;
     if (!state.corePromise) {
-      state.corePromise = import('./dynamic-t4.js').then((module) => {
+      state.corePromise = import('../../dynamic-t4.js').then((module) => {
         const required = ['DynamicFrameStore', 'DynamicEventLog', 'runMotionAssertions', 'normalizeDynamicEvent'];
         const missing = required.filter((name) => typeof module[name] !== 'function');
         if (missing.length) {
@@ -10623,7 +10687,12 @@ export class Runtime {
       }).catch((error) => {
         state.corePromise = null;
         if (error instanceof BrowserError) throw error;
-        throw new BrowserError('DYNAMIC_SOURCE_UNAVAILABLE', '动态核心 dynamic-t4.js 不可用', { reason: 'core-unavailable' });
+        // Keep the original failure text: "core unavailable" alone cannot tell a missing file
+        // from a broken module, which is how a wrong specifier stayed invisible.
+        throw new BrowserError('DYNAMIC_SOURCE_UNAVAILABLE', '动态核心 dynamic-t4.js 不可用：' + String((error && error.message) || error), {
+          reason: 'core-unavailable',
+          originalCode: String((error && error.code) || ''),
+        });
       });
     }
     return state.corePromise;

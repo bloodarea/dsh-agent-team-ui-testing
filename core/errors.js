@@ -30,6 +30,7 @@ export const ERROR_CATEGORIES = Object.freeze({
  * timeout, gone target), not "the input was wrong".
  */
 export const ERROR_TAXONOMY = Object.freeze({
+  CONTROL_PAUSED: [ERROR_CATEGORIES.STATE, false],
   ADAPTER_NOT_FOUND: [ERROR_CATEGORIES.ENVIRONMENT, false],
   ADAPTER_UNSUPPORTED: [ERROR_CATEGORIES.CAPABILITY, false],
   ADAPTER_DISABLED: [ERROR_CATEGORIES.CONFIG, false],
