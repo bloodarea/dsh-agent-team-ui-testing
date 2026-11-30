@@ -1,3 +1,57 @@
+      function webNoticeBar() {
+        const configError = hostConfig.state.error;
+        const syncMessage = syncNotice && {
+          text: syncNotice.text, className: 'utb-sync-note', attrs: {
+            'data-utb-sync-state': syncNotice.kind, 'data-utb-sync-reason': String(syncNotice.reason || ''),
+          },
+        };
+        let notice;
+        let action;
+        if (syncNotice?.retry) {
+          notice = syncMessage;
+          action = h('button', { type: 'button', className: 'utb-sync-retry', onClick: retrySync }, '重试同步');
+        } else if (devtoolsNotice?.url) {
+          notice = { text: devtoolsNotice.message, className: 'utb-devtools-note' };
+          action = h('a', {
+            href: devtoolsNotice.url, target: '_blank', rel: 'noopener noreferrer',
+            onClick: () => setDevtoolsNotice(null),
+          }, '在新标签页打开调试工具');
+        } else if (configError || envNotice) {
+          notice = { text: configError || envNotice, attrs: { 'data-uts-config-error': configError ? 'read' : 'select' } };
+        } else if (error) {
+          notice = { text: error, className: 'utb-address-error' };
+        } else if (selectPop?.reason) {
+          notice = { text: '该下拉不支持浮层，请用键盘 ↑↓ + Enter', attrs: { 'data-utb-select-unsupported': selectPop.reason } };
+        } else if (tabNotice) {
+          notice = { text: tabNotice };
+        } else if (syncMessage) {
+          notice = syncMessage;
+        } else if (annotOn && annotShotNotice) {
+          notice = { text: annotShotNotice, attrs: { 'data-utb-annot-shot-notice': 'true' } };
+        } else if (pickStatus || pickOn) {
+          notice = {
+            text: pickStatus?.text || '选元素模式：点击画面中的元素加入聊天框 · 滚轮可滚动页面 · Esc 退出',
+            className: 'utb-pick-note', attrs: { 'data-utb-pick-status': pickStatus?.kind ?? 'mode' },
+          };
+        } else if (devtoolsNotice) {
+          notice = { text: devtoolsNotice.message, className: 'utb-devtools-note' };
+        } else if (latestPopupNotice) {
+          notice = {
+            text: '已阻止新页面：' + (POPUP_REASON_TEXT[latestPopupNotice.reason] || '来源或目标不允许'),
+            attrs: {
+              'data-utb-popup-notice': String(latestPopupNotice.reason || ''),
+              'data-utb-popup-notice-id': String(latestPopupNotice.id || ''),
+            },
+          };
+        }
+        return h('div', {
+          className: notice?.className ? 'utb-tab-note ' + notice.className : 'utb-tab-note',
+          role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true',
+          'data-utb-tab-notice': 'true', 'data-utb-tab-notice-state': notice ? 'text' : 'empty',
+          ...notice?.attrs,
+        }, h('span', { className: 'utb-tab-note-text', title: notice?.text }, notice?.text ?? ''), action);
+      }
+
       function webViewBody() {
         return [
 h('div', { className: 'utb-bar' },
@@ -92,7 +146,6 @@ h('div', { className: 'utb-bar' },
             title: pickOn ? '选择元素模式下不可调整尺寸（先退出选元素）' : '尺寸调整',
             'data-utb-size-entry': sizing ? 'on' : pickOn ? 'pick' : 'ready',
           }),
-          h('span', { className: 'utb-sr', role: 'alert' }, error || ''),
           button('选择元素发送到聊天框', h(IconInspect, null), togglePickMode, pickEntryDisabled, {
             ref: pickButtonRef,
             title: pickEntryTitle,
@@ -114,62 +167,8 @@ h('div', { className: 'utb-bar' },
               openUrl
                 ? h('a', { className: 'utb-menu-item', role: 'menuitem', href: openUrl, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' }, onClick: () => setMenu(false) }, '在默认浏览器中打开')
                 : h('button', { type: 'button', className: 'utb-menu-item', role: 'menuitem', disabled: true }, '在默认浏览器中打开')))),
-        // 提示横条常驻（用户 2026-11-19 要求）：容器与背景始终存在，占位高度固定，
-        // 只有**文字**会按计时自行消失。以前的 `tabNotice && ...` 让整条横条一起消失，
-        // 视图的高度随之跳动；现在横条是稳定的一行，内容为空时保留空行与分隔线。
-        h('div', {
-          className: 'utb-sync-note utb-tab-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-tab-notice': 'true',
-          'data-utb-tab-notice-state': tabNotice ? 'text' : 'empty',
-        }, h('span', { className: 'utb-tab-note-text' }, tabNotice || '')),
-        selectPop && selectPop.reason && h('div', {
-          className: 'utb-sync-note utb-select-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-select-unsupported': selectPop.reason,
-        }, '该下拉不支持浮层，请用键盘 ↑↓ + Enter'),
-        activeBusy && h('div', { className: 'utb-sync-note utb-agent-note', role: 'status', 'aria-live': 'polite', 'data-utb-agent-busy': 'true' }, 'Agent 正在操作此标签；预览继续，输入暂不可用'),
-        latestPopupNotice && h('div', {
-          className: 'utb-sync-note utb-popup-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-popup-notice': String(latestPopupNotice.reason || ''),
-          'data-utb-popup-notice-id': String(latestPopupNotice.id || ''),
-        }, h('span', null, '已阻止新页面：' + (POPUP_REASON_TEXT[latestPopupNotice.reason] || '来源或目标不允许'))),
-        // Local popup-blocked fallback: aria-live text + a real link that loads the same front end.
-        // No automatic retry, no Runtime lastError, no claim that DevTools connected.
-        devtoolsNotice && h('div', { className: 'utb-devtools-note', role: 'status', 'aria-live': 'polite' },
-          h('span', null, devtoolsNotice.message),
-          devtoolsNotice.url && h('a', {
-            href: devtoolsNotice.url,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            onClick: () => setDevtoolsNotice(null),
-          }, '在新标签页打开调试工具')),
-        syncNotice && h('div', {
-          className: 'utb-sync-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-sync-state': syncNotice.kind,
-          'data-utb-sync-reason': String(syncNotice.reason || ''),
-        },
-          h('span', null, syncNotice.text),
-          syncNotice.retry && h('button', {
-            type: 'button',
-            className: 'utb-sync-retry',
-            title: '重新请求画面同步',
-            onClick: retrySync,
-          }, '重试同步')),
         shellAnnotBar(),
         shellSizeBar(),
-        (pickOn || pickStatus) && h('div', {
-          className: 'utb-sync-note utb-pick-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-pick-status': pickStatus ? pickStatus.kind : 'mode',
-        }, pickStatus ? pickStatus.text : '选元素模式：点击画面中的元素加入聊天框 · 滚轮可滚动页面 · Esc 退出'),
         // The whole preview area swallows the host context menu (page clicks only); see
         // onFrameContextMenu. Outside this element the host menu keeps its normal behaviour.
         h('div', { className: 'utb-stage', ref: setWebStage, onContextMenu: onFrameContextMenu },
@@ -442,17 +441,13 @@ h('div', { className: 'utb-bar' },
                     title: pickOverlay.selector || pickOverlay.label,
                     style: { left: pickTagNow.left, top: pickTagNow.top },
                   }, pickOverlay.label) : null) : null)
-              : h('div', { className: 'utb-empty' },
-                h('strong', null, '正在启动内嵌浏览器'),
-                '首次打开需要启动无头 Chromium，通常一两秒；完成后这里会显示实时画面。'))
+              : null)
             : h('div', { className: 'utb-empty' },
               h('strong', null, '预览网页'),
-              error
-                ? h('span', { role: 'alert', className: 'utb-empty-error' }, error)
-                : '在上方输入 HTTP 或 HTTPS 网址。页面由内嵌的无头浏览器渲染，不会抢占桌面焦点；尺寸模式可模拟 393 × 852 等移动视口。')),
+              '在上方输入 HTTP 或 HTTPS 网址。页面由内嵌的无头浏览器渲染，不会抢占桌面焦点；尺寸模式可模拟 393 × 852 等移动视口。')),
         ];
       }
-      const envOption = ENVIRONMENTS.find((item) => item.id === env) || { id: env, label: env, short: env };
+      const envOption = envOptions.find((item) => item.id === env) ?? { id: env, label: env, short: env };
       const envViewTitle = (envOption.short || envOption.label || env) + ' · 调试视图';
       const envViewSupported = hasEnvironmentView(env);
 
@@ -473,9 +468,8 @@ h('div', { className: 'utb-bar' },
                 h('circle', { cx: 6.6, cy: 7.5, r: .8, fill: 'currentColor', stroke: 'none' }))),
             h('div', { className: 'utb-noview-text' },
               h('strong', null, '默认视图'),
-              h('p', null, '当前没有选择目标环境，这里是公共视图组件的空态画布。'),
-              h('p', { className: 'utb-noview-hint' }, '在右上角的组合框里选一个已启用的目标环境即可开始调试。'),
-              h('p', { className: 'utb-noview-hint' }, '新会话、以及还没有存过选择的会话会落在这里；选择会按会话保存。')));
+              h('p', null, '当前会话没有选中的目标环境。'),
+              h('p', { className: 'utb-noview-hint' }, '可在右上角选择已启用的目标环境。')));
         }
         return h('div', { className: 'utb-noview', 'data-utb-noview': env },
           h('span', { className: 'utb-noview-icon', 'aria-hidden': true },

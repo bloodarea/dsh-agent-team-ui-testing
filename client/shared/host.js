@@ -1,12 +1,12 @@
     const ID = 'ui-testing-browser';
     /** 面板构建标识：刷新后用它确认浏览器里跑的是哪一份 client.js（排查「改了没生效」）。 */
-    const CLIENT_BUILD = '2026-11-20·view-selection';
+    const CLIENT_BUILD = '2026-11-30-web-notice-bar';
     const KIND = 'debug-view';
     const TITLE = '调试视图';
     // 目标环境清单**不在这里**：id 与显示名都来自 Host 的 `GET /config` 响应里的 `catalog`
     // （`core/config.js` 的 `environmentCatalog()`）。面板维护自己的静态表曾经导致两套对不上的词表
     // （面板宣告 `linux`，Host 注册的是 `linux-desktop`；面板还宣告了六个 Host 根本没登记的环境）。
-    // 组件内按 catalog 派生 `ENVIRONMENTS`，见 `DebugViewBody` 开头。
+    // 调试面板的环境组选项来自 Host catalog。
     /** 与 Host 半边的运行时通信（同源，走应用自身的鉴权）。 */
     const HOST_BASE = '/plugins/ui-testing';
     const SCOPE_VERSION = '1';
@@ -239,7 +239,7 @@
       }
     }
 
-    /** GET /config — `view` is `global` (settings page) or `session` (panel). */
+    /** GET /config — `global` includes readiness and `panel` returns the session selection. */
     function getHostConfig(scope, view, signal, timeoutMs) {
       return requestHostConfig(
         'GET',

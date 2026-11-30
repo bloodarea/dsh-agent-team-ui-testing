@@ -54,9 +54,21 @@
       const [pending, setPending] = React.useState(false);
       const [navBusy, setNavBusy] = React.useState(false);
       const [mode, setMode] = React.useState('idle');
-      // 初始值就是空态：新会话/没有选择时落在默认视图（真正的选择由 Host 解析后回填，见下方
-      // adopt 效果）。写死 'web' 会让"没选过"看起来像"选了 Web"。
-      const [env, setEnv] = React.useState('default');
+      const seatSessionId = props && typeof props.seatSessionId === 'string' ? props.seatSessionId : '';
+      const visible = !props || props.visible !== false;
+      const capture = props && props.capture ? props.capture : { sessionId: '', resolution: 'none' };
+      const baseIdentity = resolvePanelIdentity(seatSessionId, capture, props && props.liveCapture);
+      const sessionScope = React.useMemo(
+        () => baseIdentity.sessionId ? scopeSnapshot('session', baseIdentity.sessionId, '', false) : null,
+        [baseIdentity.sessionId]);
+      const sessionScopeRef = React.useRef(sessionScope);
+      sessionScopeRef.current = sessionScope;
+      // Environment selection belongs to the session even while a Web popup is the active target.
+      const hostConfig = useHostConfig(sessionScope, 'panel', { pollMs: visible ? 1000 : 0, silent: true });
+      useHostConfigChange(() => { if (visible) hostConfig.reload(); });
+      const resolved = hostConfig.state.resolved;
+      const hostResolved = resolved?.source?.sessionId === (sessionScope?.sessionId ?? null) ? resolved : null;
+      const env = hostResolved?.environment ?? 'default';
       /**
        * 环境视图注册表（提前声明）：外壳按它决定「这个环境有没有自己的视图」。
        *
@@ -93,7 +105,7 @@
        * 组件顶部提前声明（函数声明会提升，`webTabsProvider` 可以在这里被引用）。
        */
       const ENV_TABS = { web: webTabsProvider };
-      const ENV_FEATURES = { web: { devtools: true, displayMode: true } };
+      const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true } };
       const envHasTabs = (id) => typeof ENV_TABS[id] === 'function';
       const envHasFeature = (id, name) => Boolean(ENV_FEATURES[id] && ENV_FEATURES[id][name] === true);
       /**
@@ -351,8 +363,6 @@
 
       // Immutable scope/binding for this generation. A `recent` identity is pinned to the Host
       // runtime id returned by the first /state (or /ensure); `binding` is empty until then.
-      const seatSessionId = props && typeof props.seatSessionId === 'string' ? props.seatSessionId : '';
-      const visible = !props || props.visible !== false;
       // Human-foreground claim (P0-D `browser_annotation`): recycled by this mount lifetime, added
       // while the seat is visible and withdrawn on unmount, so the Host's window can expire.
       const foregroundClaimRef = React.useRef('');
@@ -363,7 +373,6 @@
         else guiForegroundClaims.delete(claim);
         return () => guiForegroundClaims.delete(claim);
       }, [visible]);
-      const capture = props && props.capture ? props.capture : { sessionId: '', resolution: 'none' };
       // Internal browser tabs (one Runtime per tab): the Host group list is the only source.
       const panelViews = remote && remote.ui && remote.ui.version === 1 && Array.isArray(remote.ui.views)
         ? remote.ui : null;
@@ -390,7 +399,6 @@
       const activeView = readyViewList.find((view) => view.id === activeViewId)
         || readyViewList.find((view) => view.kind === 'primary') || null;
       const childBinding = activeView && activeView.kind === 'popup' ? String(activeView.runtimeId || '') : '';
-      const baseIdentity = resolvePanelIdentity(seatSessionId, capture, props && props.liveCapture);
       // A child tab explicitly binds to its Runtime; primary keeps the original session/recent
       // identity (never convert the session into the child, never re-resolve recent to it).
       const identity = childBinding
@@ -408,9 +416,7 @@
         [identity.kind, identity.sessionId, activeBinding, legacyHost, childBinding],
       );
       const blenderRecentScope = React.useMemo(() => scopeSnapshot('recent', '', '', false), []);
-      const blenderSessionScope = React.useMemo(
-        () => baseIdentity.sessionId ? scopeSnapshot('session', baseIdentity.sessionId, '', false) : null,
-        [baseIdentity.sessionId]);
+      const blenderSessionScope = sessionScope;
       const scopeKey = scope.kind + ':' + scope.sessionId + '|' + scope.binding + (scope.legacy ? '|legacy' : '');
       // Every scope/binding transition (including a discarded binding that re-resolves to the
       // same runtime id) must rebuild the transport/pollers even when the scope values repeat.
@@ -436,14 +442,3 @@
       React.useLayoutEffect(() => { captureGenerationRef.current += 1; }, [env]);
       const scopeRef = React.useRef(scope);
       scopeRef.current = scope;
-      // Host config for this panel scope: the selector's allowed environments and current
-      // resolution come from the Host, not from the static ENVIRONMENTS list.
-      const hostConfig = useHostConfig(scope, 'session');
-      // 设置页改完开关/选择后立刻同步过来：重读一次配置，组合框与视图跟着变，不用等刷新。
-      useHostConfigChange(() => {
-        if (hostConfig && typeof hostConfig.reload === 'function') hostConfig.reload();
-      });
-      const hostResolved = hostConfig.state.resolved || null;
-      const resolvedEnvironment = hostResolved && hostResolved.environment ? String(hostResolved.environment) : '';
-      const allowedEnvironments = hostResolved && Array.isArray(hostResolved.enabledEnvironments)
-        ? hostResolved.enabledEnvironments.map(String) : null;

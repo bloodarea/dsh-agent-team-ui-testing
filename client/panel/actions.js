@@ -69,73 +69,49 @@
         });
       }
 
-      /** 套用某环境的默认尺寸（只发布 width/height；scale 回落到共享比例）。 */
-      function applyEnvDefaultSize(next) {
-        const target = envDefaultSize(next);
-        const dirty = viewDirtyRef.current;
-        dirty.width = target.width;
-        dirty.height = target.height;
-        dirty.scale = null;
-        setWidth(String(target.width));
-        setHeight(String(target.height));
-        // 无视图环境只改本地布局：选择空白画布不得改写仍在运行的目标的视口。
-        if (hasExecutionView(next)) queueViewPatch({ width: target.width, height: target.height });
-        changePanMode(false);
-        changeFit(target.fit);
-      }
-      /**
-       * 用户 2026-11-03 第 3 条 + M4：切换运行环境先提交 Host 会话选择（POST /config/select，
-       * 带本面板 scope），成功后才改本地状态；失败保留旧值并显示错误，不静默切换。
-       * 未实现环境（!ready）仍不可选，也不会因为选择而启动任何探测。
-       */
+      const priorEnv = React.useRef(env);
+      React.useLayoutEffect(() => {
+        if (priorEnv.current === env) return;
+        priorEnv.current = env;
+        bumpPanelGeneration();
+        setMenu(false);
+        setAnnotShotNotice('');
+        setEnvNotice('');
+        setActiveViewId('primary');
+        if (VIEW_ONLY.has(env)) {
+          annotRetainDirty(true);
+          annotUnsubscribePublisher();
+          annotCandidateRef.current = null;
+          setBlenderStatus({ phase: 'idle' });
+        } else {
+          const target = envDefaultSize(env);
+          setWidth(String(target.width));
+          setHeight(String(target.height));
+          panModeRef.current = false;
+          setPanMode(false);
+          cancelPanDrag();
+          changeFit(target.fit);
+        }
+      }, [env]);
 
       function changeEnv(next) {
-        if (annotRef.current.on || envBusy) return;
-        const option = ENVIRONMENTS.find((item) => item.id === next);
-        if (!option) return;
-        if (next === env) return;
-        // 默认视图没有开关，永远可选；其他环境必须已在设置页启用。
-        if (option.kind !== 'view' && enabledFromConfig(hostConfig.state.config, next) === false) {
-          setEnvNotice('该目标环境还没有启用：请先在设置页打开它的开关');
-          return;
-        }
-        const config = hostConfig.state;
-        if (config.revision === null) {
-          setEnvNotice(config.loading
-            ? '正在读取宿主配置，请稍后重试'
-            : (config.error || '宿主未提供配置接口，无法保存视图选择'));
-          return;
-        }
+        if (annotRef.current.on || envBusy || !hostResolved || !sessionScope || next === env) return;
+        if (!envOptions.some((option) => option.id === next && option.selectable)) return;
         setEnvBusy(true);
         setEnvNotice('');
-        // 选择先落到 Host（会话 + 所属工作区），成功后才改本地视图：换工作区/换会话时读到的
-        // 就是各自存下的那一个，不会被"当前执行环境"重新拉走。
-        selectHostEnvironment(next, config.revision, scopeRef.current).then((payload) => {
+        selectHostEnvironment(next, hostConfig.state.revision, sessionScope).then((payload) => {
+          if (sessionScopeRef.current !== sessionScope) return;
           hostConfig.adopt(payload);
-          setEnvBusy(false);
-          // A new view instance: anything still in flight for the previous view must not be adopted.
-          bumpPanelGeneration();
-          setEnv(next);
-          setMenu(false);
-          setAnnotShotNotice('');
-          if (VIEW_ONLY.has(next)) {
-            annotRetainDirty(true);
-            annotUnsubscribePublisher();
-            annotCandidateRef.current = null;
-            setBlenderStatus({ phase: 'idle' });
-          } else {
-            // 有视图的环境与空态都按各自默认分辨率铺视图窗，公共视图组件才有真实尺寸可用。
-            applyEnvDefaultSize(next);
-          }
+          publishHostConfigChange();
         }).catch((error) => {
-          setEnvBusy(false);
+          if (sessionScopeRef.current !== sessionScope) return;
           if (error && error.code === 'CONFIG_CONFLICT') {
-            adoptHostConflict(hostConfig, error);
-            setEnvNotice('配置已被其他窗口修改（CONFIG_CONFLICT）；已按最新 revision 重新读取，本次切换未保存');
+            hostConfig.reload();
+            setEnvNotice('配置已被其他窗口修改，正在重新读取。请重试本次切换。');
             return;
           }
           setEnvNotice('保存视图选择失败：' + (configErrorText(error && error.message) || '未知错误'));
-        });
+        }).finally(() => { setEnvBusy(false); });
       }
       /**
        * 用户 2026-11-03 第 5/7 条：左侧四个分辨率预设不再只是宽高——点任一预设同时把 X/Y 归零，

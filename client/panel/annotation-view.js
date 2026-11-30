@@ -69,7 +69,7 @@
             disabled: !annotReady || annotShotBusy,
             onClick: captureAnnotationShot,
           }, annotShotBusy ? '截图中…' : '截图'),
-          annotShotNotice && h('span', {
+          !envHasFeature(env, 'noticeBar') && annotShotNotice && h('span', {
             className: 'utb-annot-sync',
             role: 'status',
             'aria-live': 'polite',

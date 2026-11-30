@@ -62,21 +62,18 @@
               className: 'utb-select',
               value: env,
               'aria-label': '选择运行环境',
-              disabled: annotOn || envBusy,
+              disabled: annotOn || envBusy || !sessionScope || !hostResolved,
               title: envBusy ? '正在提交到宿主…' : (hostConfig.state.error || undefined),
               'data-utb-env-busy': envBusy ? 'true' : 'false',
               onChange: (e) => changeEnv(e.target.value),
-              // 打开下拉时重读一次：另一个窗口改了开关，这里也能立刻看到最新的可选项
-              onFocus: () => { if (hostConfig && typeof hostConfig.reload === 'function') hostConfig.reload(); },
-            // 没有视图的环境也允许选：选中后渲染空态（只切视图，不写宿主配置）。
-            // 只有“有视图但宿主不允许执行”的环境才禁用。
             }, envOptions.map((option) => h('option', {
               key: option.id,
               value: option.id,
-              'data-utb-env-enabled': 'true',
+              disabled: !option.selectable,
+              'data-utb-env-enabled': String(option.selectable),
             }, option.label))),
             h('span', { className: 'utb-env-caret', 'aria-hidden': true }, h(IconChevron, null))),
-          (hostConfig.state.error || envNotice) ? h('span', {
+          !envHasFeature(env, 'noticeBar') && (hostConfig.state.error || envNotice) ? h('span', {
             className: 'utb-env-error',
             role: 'alert',
             'data-uts-config-error': hostConfig.state.error ? 'read' : 'select',
@@ -84,6 +81,7 @@
           }, hostConfig.state.error || envNotice) : null),
                   envViewRows[0],
                   shellTabsBar(envTabs, tabsVisible),
+                  envHasFeature(env, 'noticeBar') && webNoticeBar(),
                   ...envViewRows.slice(1),
                   shellStatusBar());
     }

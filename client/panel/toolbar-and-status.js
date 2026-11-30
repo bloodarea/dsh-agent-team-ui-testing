@@ -1,10 +1,18 @@
       function shellStatusBar() {
         const blenderActivity = blenderSizeError || (blenderStatus.phase === 'error' ? 'Blender · 视口不可用'
           : blenderStatus.width ? 'Blender · 可操作' : 'Blender · 连接中');
+        const showWebStatus = envHasFeature(env, 'noticeBar');
+        const agentBusy = showWebStatus && activeBusy;
+        const controlMode = agentBusy || remote.mode === 'agent' ? 'agent' : mode;
+        const webActivity = agentBusy ? '预览继续，输入暂不可用'
+          : showWebStatus && activeUrl && !shot ? '等待浏览器画面…' : remote.activity || activity;
+        const statusActivity = blenderView ? blenderActivity : webActivity;
         return h('div', { className: 'utb-status' },
-          h('span', { className: 'utb-mode', 'data-mode': mode, title: '当前控制权归属' },
-            h('span', { className: 'utb-dot', 'aria-hidden': true }),
-            blenderView ? (annotOn ? '标注中' : '预览') : MODE_LABEL[remote.mode === 'agent' ? 'agent' : mode]),
+          blenderView
+            ? h(BlenderControlStatus, { scope: blenderSessionScope ?? blenderRecentScope, status: blenderStatus, annotating: annotOn })
+            : h('span', { className: 'utb-mode', 'data-mode': controlMode, title: '当前控制权归属' },
+              h('span', { className: 'utb-dot', 'aria-hidden': true }),
+              MODE_LABEL[controlMode]),
           h('span', { className: 'utb-sep', 'aria-hidden': true }),
           blenderView
             ? h('span', { className: 'utb-perf', title: '实际图像分辨率、最近一帧加载耗时及近一秒显示帧数' },
@@ -29,10 +37,10 @@
             style: { display: annotSyncText ? 'inline' : 'none' },
           }, annotSyncText),
           h('span', { className: 'utb-gap' }),
-          h('span', { className: 'utb-activity', role: blenderView ? 'status' : undefined,
+          h('span', { className: 'utb-activity', role: 'status',
             'data-utb-blender-state': blenderView ? blenderStatus.phase : undefined,
-            title: !blenderView && remote.activity ? `运行时：${remote.activity}` : '视图状态' },
-            blenderView ? blenderActivity : remote.activity || activity));
+            'data-utb-agent-busy': agentBusy ? 'true' : undefined,
+            title: statusActivity }, statusActivity));
       }
 
       /**

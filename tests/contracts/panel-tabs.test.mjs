@@ -115,24 +115,61 @@ test('保活锁按钮：只在行提供 onLock 时渲染，位于标签最左，
   assert.equal(unlocked.props['data-utb-tab-locked'], 'false');
 });
 
-test('标签提示横条常驻：文字可自行消失，横条本身不随条件消失（视图高度不跳）', () => {
-  // 用户 2026-11-19：横条必须固定在视图上方常驻，只有文字会淡出。回归点是「条件渲染」——
-  // `tabNotice && h(...)` 会让整条横条一起消失，预览区高度随之跳动。
-  assert.ok(!source.includes("tabNotice && h('div'"), 'notice bar must not be conditionally rendered');
-  assert.ok(source.includes("'data-utb-tab-notice': 'true'"), 'the bar must always carry its marker');
-  // 文字与容器分离：定时器只清 state，容器留在 DOM 里。
-  assert.ok(source.includes("'data-utb-tab-notice-state': tabNotice ? 'text' : 'empty'"),
-    'the bar must expose whether it currently holds text');
-  assert.ok(source.includes("h('span', { className: 'utb-tab-note-text' }, tabNotice || '')"),
-    'only the text node is driven by the notice state');
-  // 稳定高度：空文本也保留一行与分隔线，长文本单行省略而不是把视图顶下去。
-  const css = source.slice(source.indexOf('.utb-tab-note {'), source.indexOf('.utb-agent-note {'));
-  // 固定高度：min-height 只管下限，有字时内容会把它撑高 1px（真实实例实测 27 vs 26），
-  // 所以这里要求的是一个写死的 height。
-  assert.ok(/\bheight:\s*\d+px/.test(css), 'notice bar needs a fixed height, not just a min-height');
-  assert.ok(css.includes('border-bottom'), 'notice bar keeps its separator when empty');
-  const textCss = source.slice(source.indexOf('.utb-tab-note-text {'), source.indexOf('.utb-agent-note {'));
-  assert.ok(textCss.includes('nowrap') && textCss.includes('ellipsis'), 'long text must not wrap the bar');
+test('Web 消息共用一条固定提示行，保留重试和 DevTools 链接', () => {
+  let retries = 0;
+  const renderNotice = (state) => load('webNoticeBar', {
+    h, hostConfig: { state: {} }, envNotice: '', error: '', selectPop: null, tabNotice: '',
+    syncNotice: null, annotOn: false, annotShotNotice: '', pickStatus: null, pickOn: false,
+    latestPopupNotice: null, devtoolsNotice: null, POPUP_REASON_TEXT: { busy: 'Agent 正在操作' },
+    retrySync: () => { retries += 1; }, setDevtoolsNotice() {}, ...state,
+  })();
+  const empty = renderNotice({});
+  assert.equal(empty.props['data-utb-tab-notice-state'], 'empty');
+  assert.equal(empty.props['aria-live'], 'polite');
+  for (const [state, attribute, value] of [
+    [{ selectPop: { reason: 'multiple' } }, 'data-utb-select-unsupported', 'multiple'],
+    [{ pickStatus: { kind: 'ok', text: '已加入聊天框' } }, 'data-utb-pick-status', 'ok'],
+    [{ latestPopupNotice: { reason: 'busy' } }, 'data-utb-popup-notice', 'busy'],
+    [{ annotOn: true, annotShotNotice: '截图已添加' }, 'data-utb-annot-shot-notice', 'true'],
+    [{ hostConfig: { state: { error: '连接失败' } } }, 'data-uts-config-error', 'read'],
+    [{ tabNotice: '标签操作未完成' }, 'data-utb-tab-notice-state', 'text'],
+  ]) {
+    const notice = renderNotice(state);
+    assert.equal(notice.props['data-utb-tab-notice'], 'true');
+    assert.equal(notice.props[attribute], value);
+    assert.equal(notice.children[0].props.title, notice.children[0].children[0]);
+    assert.equal(notice.children.length, 1);
+  }
+  const devtoolsNotice = { message: '弹窗被拦截', url: 'http://localhost/devtools' };
+  const retry = renderNotice({ syncNotice: { text: '等待同步', kind: 'syncing', retry: true }, devtoolsNotice });
+  assert.equal(retry.props['data-utb-sync-state'], 'syncing');
+  retry.children[1].props.onClick();
+  assert.equal(retries, 1);
+  const link = renderNotice({ devtoolsNotice }).children[1];
+  assert.equal(link.type, 'a');
+  assert.equal(link.props.href, devtoolsNotice.url);
+  assert.match(source, /shellTabsBar\(envTabs, tabsVisible\),\s+envHasFeature\(env, 'noticeBar'\) && webNoticeBar\(\),/u);
+  assert.match(source, /\.utb-tab-note \{[^}]*\bheight: 28px;/u);
+  assert.match(source, /\.utb-tab-note-text \{[^}]*text-overflow: ellipsis; white-space: nowrap;/u);
+});
+
+test('Agent 占用提示只在底部状态栏，帧率和运行状态可回读', () => {
+  const renderStatus = (activeBusy) => load('shellStatusBar', {
+    h, env: 'web', envHasFeature: (_env, name) => name === 'noticeBar',
+    activeBusy, activeUrl: 'about:blank', shot: 'frame', mode: 'idle',
+    remote: { mode: 'idle', activity: '浏览器就绪' }, blenderView: false, blenderStatus: {}, blenderSizeError: '',
+    transportKind: 'ws', fps: 12, frameMs: 40, annotSelectionCount: () => 0,
+    annotSyncState: '', annotSyncRevision: 0, annotSyncTitle: '', annotSyncText: '',
+    MODE_LABEL: { idle: '空闲', agent: 'Agent 操作中' },
+  })();
+  const idle = renderStatus(false);
+  const busy = renderStatus(true);
+  assert.equal(idle.props.className, busy.props.className);
+  assert.deepEqual(by(idle, 'data-mode')[0].children.slice(1), ['空闲']);
+  assert.deepEqual(by(busy, 'data-mode')[0].children.slice(1), ['Agent 操作中']);
+  assert.deepEqual(by(busy, 'data-utb-agent-busy')[0].children, ['预览继续，输入暂不可用']);
+  assert.deepEqual(busy.children[2].children, idle.children[2].children);
+  assert.ok(!functionSource('webViewBody').includes('data-utb-agent-busy'));
 });
 
 function webProvider(dependencies = {}) {

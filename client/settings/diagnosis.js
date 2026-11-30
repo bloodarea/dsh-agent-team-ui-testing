@@ -235,6 +235,7 @@
       'blocked-by-stage-1': '第 1 段未通过，这一段没执行',
       'blocked-by-stage-2': '第 2 段未通过，这一段没执行',
       'environment-has-no-execution-adapter': '该环境只有视图（`status: view`），没有 Agent 执行适配器',
+      'environment-unsupported': '当前版本还没有接入该目标环境',
       'blocked-by-stage-3': '第 3 段未通过，这一段没执行',
       'stage-timeout': '这一段超时，没拿到结果',
       'target-list-failed': '读取标签页列表失败',
@@ -867,6 +868,7 @@
           error: '宿主未提供配置接口（响应缺少 revision）',
         });
       }
+      if (previous.revision !== null && revision < previous.revision) return previous;
       const readiness = payload.readiness !== undefined ? normalizeReadiness(payload.readiness) : previous.readiness;
       const checkedAt = payload.readiness && payload.readiness.checkedAt
         ? String(payload.readiness.checkedAt)

@@ -1,71 +1,12 @@
-      /**
-       * 可选目标环境：**id、显示名、实现状态全部来自 Host catalog**，面板不再有本地静态表。
-       *
-       * - `ready` 由 Host 的 `status` 决定（`supported` 才允许提交 `config/select`）；planned 环境
-       *   仍可选择本地视图，走空白画布分支。
-       * - `testOnly` 行不进普通用户的下拉框（夹具环境由测试面自己渲染）。
-       * - catalog 还没读到时只保留 web，不凭本地表猜有哪些环境（读到后再展开）。
-       */
-      const ENVIRONMENTS = React.useMemo(() => {
-        const catalog = Array.isArray(hostConfig.state.catalog) ? hostConfig.state.catalog : [];
-        const rows = catalog
-          .filter((item) => item && typeof item.id === 'string' && item.id && item.testOnly !== true)
-          .map((item) => ({
-            id: item.id,
-            label: typeof item.label === 'string' && item.label ? item.label : item.id,
-            short: typeof item.short === 'string' && item.short ? item.short : item.id,
-            // `ready` 只表示"有 Agent 执行适配器"。视图能不能显示由 kind/视图表决定，两者不混。
-            ready: item.status === 'supported',
-            // `view` 行（默认视图）不是目标环境：它没有开关，永远可选。
-            kind: item.kind === 'view' ? 'view' : 'environment',
-            status: typeof item.status === 'string' ? item.status : 'planned',
-          }));
-        return rows.length ? rows : [{ id: 'default', label: '默认视图', short: '默认', ready: false, kind: 'view', status: 'empty' }];
-      }, [hostConfig.state.catalog]);
-      /**
-       * 组合框列出**空态视图 + 开关已打开的目标环境**（`environments.<id>.enabled`）。
-       *
-       * - 默认视图永远在：它是"没有目标"的合法落点，也是所有环境都关闭时唯一的选项。
-       * - 其他环境只看自己的开关，不再看"是否实现"：3D 这类只有视图的环境同样可以被选中并持久化。
-       * - 宿主配置还没读到时按可执行集合 + 默认视图兜底，免得一上来列表是空的。
-       */
-      const envEnabledList = React.useMemo(() => ENVIRONMENTS
-        .map((option) => {
-          if (option.kind === 'view') return Object.assign({}, option, { enabled: true });
-          const fromConfig = enabledFromConfig(hostConfig.state.config, option.id);
-          const enabled = fromConfig === null
-            ? (option.id === 'web' || (allowedEnvironments ? allowedEnvironments.indexOf(option.id) !== -1 : false))
-            : fromConfig;
-          return Object.assign({}, option, { enabled });
-        })
-        .filter((option) => option.enabled), [ENVIRONMENTS, hostConfig.state.config, allowedEnvironments]);
-      const envOptions = React.useMemo(() => (envEnabledList.length
-        ? envEnabledList
-        : ENVIRONMENTS.filter((option) => option.kind === 'view')
-          .map((option) => Object.assign({}, option, { enabled: true }))),
-      [envEnabledList, ENVIRONMENTS]);
-
-      /**
-       * 宿主解析出来的选择是唯一真值：会话/工作区存过什么就显示什么。
-       *
-       * 这里**不再**把面板往"宿主当前执行环境"拽——切到另一个工作区的会话时，那一边自己存着
-       * 自己的选择，面板跟着它走即可，而不是被强制切到某个目标环境（docs/debug-panel.md）。
-       */
-      const resolvedView = (hostResolved && typeof hostResolved.view === 'string' && hostResolved.view)
-        || resolvedEnvironment;
-      React.useEffect(() => {
-        if (!resolvedView) return;
-        setEnv((current) => (current === resolvedView ? current : resolvedView));
-      }, [resolvedView]);
-      // 已存的选择被设置页关掉开关后，Host 会解析成默认视图：本地跟着落回空态，避免组合框里
-      // 显示一个已经不存在的选项。env 仍在选项表里时不动它（不打断用户正在看的东西）。
-      React.useEffect(() => {
-        if (envOptions.some((option) => option.id === env)) return;
-        const fallback = envOptions.some((option) => option.id === resolvedView)
-          ? resolvedView
-          : ((envOptions.find((option) => option.kind === 'view') || envOptions[0] || {}).id || 'default');
-        setEnv(fallback);
-      }, [envOptions, env, resolvedView]);
+      const envOptions = (hostConfig.state.catalog?.length
+        ? hostConfig.state.catalog
+        : [{ id: 'default', label: '默认视图', kind: 'view' }])
+        .filter((option) => !option.testOnly || option.id === env)
+        .map((option) => ({
+          ...option,
+          selectable: option.kind === 'view' || hostResolved?.selectableEnvironments?.includes(option.id) === true,
+        }))
+        .filter((option) => option.selectable || option.id === env);
       const visibleRef = React.useRef(true);
       visibleRef.current = visible;
       const readyRef = React.useRef(false);
@@ -176,9 +117,7 @@
           const text = code === 'TAB_LIMIT'
             ? '最多 4 个标签；请先关闭一个标签'
             : '新建标签失败，请稍后重试';
-          setTabNotice(text);
-          window.clearTimeout(tabNoticeTimerRef.current);
-          tabNoticeTimerRef.current = window.setTimeout(() => setTabNotice(''), 4000);
+          showTabNotice(text);
         });
       }
 

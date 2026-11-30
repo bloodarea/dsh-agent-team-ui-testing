@@ -332,13 +332,13 @@ window.__ModuleLoader__.load({
     }
     const ID = 'ui-testing-browser';
     /** 面板构建标识：刷新后用它确认浏览器里跑的是哪一份 client.js（排查「改了没生效」）。 */
-    const CLIENT_BUILD = '2026-11-20·view-selection';
+    const CLIENT_BUILD = '2026-11-30-web-notice-bar';
     const KIND = 'debug-view';
     const TITLE = '调试视图';
     // 目标环境清单**不在这里**：id 与显示名都来自 Host 的 `GET /config` 响应里的 `catalog`
     // （`core/config.js` 的 `environmentCatalog()`）。面板维护自己的静态表曾经导致两套对不上的词表
     // （面板宣告 `linux`，Host 注册的是 `linux-desktop`；面板还宣告了六个 Host 根本没登记的环境）。
-    // 组件内按 catalog 派生 `ENVIRONMENTS`，见 `DebugViewBody` 开头。
+    // 调试面板的环境组选项来自 Host catalog。
     /** 与 Host 半边的运行时通信（同源，走应用自身的鉴权）。 */
     const HOST_BASE = '/plugins/ui-testing';
     const SCOPE_VERSION = '1';
@@ -571,7 +571,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** GET /config — `view` is `global` (settings page) or `session` (panel). */
+    /** GET /config — `global` includes readiness and `panel` returns the session selection. */
     function getHostConfig(scope, view, signal, timeoutMs) {
       return requestHostConfig(
         'GET',
@@ -1783,11 +1783,9 @@ window.__ModuleLoader__.load({
 .utb-select-pop-item[data-utb-select-item="active"] { background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-brand-primary); }
 .utb-select-pop-item[data-utb-select-item="disabled"] { color: var(--dsw-alias-label-secondary); opacity: .55; cursor: not-allowed; }
 /* 调试工具弹窗被拦截时的本地提示 + 可点击降级链接（不写 Runtime lastError）。 */
-.utb-devtools-note { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; row-gap: 4px; padding: 6px 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-1); border-bottom: 1px solid var(--dsw-alias-border-l1); }
-.utb-devtools-note a { color: var(--dsw-alias-brand-primary); text-decoration: underline; }
+.utb-tab-note a { color: var(--dsw-alias-brand-primary); text-decoration: underline; }
 /* Canvas 同步/输入本地提示：纯客户端状态，不写 Runtime lastError，不伪造 view revision。 */
-.utb-sync-note { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; row-gap: 4px; padding: 6px 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-1); border-bottom: 1px solid var(--dsw-alias-border-l1); }
-.utb-sync-note button { font: inherit; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); cursor: pointer; }
+.utb-sync-retry { font: inherit; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); cursor: pointer; }
 /* 内部浏览器标签栏（同一个调试视图内，地址栏下方；仅由开关控制显隐，单标签也占行）。 */
 .utb-tabs { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; padding: 4px 6px; overflow-x: auto; overflow-y: hidden; border-bottom: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); scrollbar-width: thin; }
 .utb-tab { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; max-width: 220px; padding: 3px 6px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 12px/1.5 inherit; white-space: nowrap; cursor: pointer; }
@@ -1803,11 +1801,10 @@ window.__ModuleLoader__.load({
 .utb-tab-new { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 24px; height: 22px; padding: 0; border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 16px/20px inherit; cursor: pointer; }
 .utb-tab-new:hover { color: var(--dsw-alias-label-primary); }
 .utb-tab-new:disabled { opacity: .45; cursor: default; }
-.utb-tab-note { border-bottom: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); padding: 4px 8px; color: var(--dsw-alias-label-secondary); font: 12px/1.5 inherit; }
-/* 常驻提示横条（用户 2026-11-19）：固定单行高度，空文本也保留占位与分隔线，视图不随文字出现/消失跳动。 */
-.utb-tab-note { height: 28px; padding-top: 0; padding-bottom: 0; align-items: center; }
-.utb-tab-note-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: 18px; }
-.utb-agent-note { color: var(--dsw-alias-label-secondary); }
+/* Preview geometry stays fixed while notices and their actions change. */
+.utb-tab-note { display: flex; flex: 0 0 28px; box-sizing: border-box; height: 28px; min-width: 0; align-items: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
+.utb-tab-note > a, .utb-tab-note > button { flex: 0 0 auto; white-space: nowrap; }
+.utb-tab-note-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .utb-tabs-glyph { font-size: 13px; line-height: 1; }
 .utb-size { display: flex; align-items: center; gap: 8px; padding: 6px 8px; flex: 0 0 auto; flex-wrap: wrap; row-gap: 4px; font-size: 12px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-1); border-bottom: 1px solid var(--dsw-alias-border-l1); }
 /* P0-D 标注栏（用户 2026-11-02 要求）：独立横栏，正常单行 41px，窄面板换行不覆盖预览区。 */
@@ -1880,7 +1877,7 @@ window.__ModuleLoader__.load({
 .utb-frame { display: block; border: 0; background: #fff; }
 .utb-empty { max-width: 320px; padding: 24px; text-align: center; color: var(--dsw-alias-label-secondary); }
 .utb-empty strong { display: block; margin-bottom: 6px; color: var(--dsw-alias-label-primary); font-weight: 600; }
-.utb-empty-error { color: var(--dsw-alias-state-error-primary); }
+.utb-tab-note[data-uts-config-error], .utb-tab-note.utb-address-error { color: var(--dsw-alias-state-error-primary); }
 .utb-status { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; height: 26px; padding: 0 10px; font-size: 11.5px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-1); border-top: 1px solid var(--dsw-alias-border-l1); }
 .utb-mode { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; font-weight: 500; }
 .utb-mode[data-mode="idle"] { color: var(--dsw-alias-state-success-primary); }
@@ -1920,12 +1917,86 @@ window.__ModuleLoader__.load({
 .utb-blender-stage > .utb-blank-hint { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: max-content; z-index: 3; background: var(--dsw-alias-bg-shell); }
 .utb-blender-stage > .utb-blank-hint .utb-btn { padding-inline: 6px; width: auto; white-space: nowrap; }
 .utb-blender-project { display: flex; flex: 1 1 180px; min-width: 0; align-items: center; gap: 4px; }
-.utb-blender-project .utb-addr { padding-right: 28px; }
-.utb-blender-project-toggle { position: absolute; right: 2px; top: 2px; bottom: 2px; display: grid; place-items: center; width: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
-.utb-blender-project-toggle:hover, .utb-blender-project-toggle[aria-expanded="true"] { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.utb-blender-project-toggle:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); }
-.utb-blender-project-toggle:disabled { opacity: .45; cursor: not-allowed; }
-.utb-blender-project .utb-addr-pop { left: 0; right: auto; width: max-content; max-width: min(360px, calc(100vw - 24px)); }
+.utb-blender-project .utb-addr { padding-right: 28px; text-overflow: ellipsis; }
+.utb-blender-project-picker[aria-expanded="true"] { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.utb-file-dialog, .utb-file-dialog * { box-sizing: border-box; }
+.utb-file-dialog { width: min(980px, calc(100vw - 32px)); height: min(680px, calc(100dvh - 48px)); max-width: none; max-height: none; margin: auto; padding: 0; border: 1px solid var(--dsw-alias-border-l2, #515151); border-radius: 9px; color: var(--dsw-alias-label-primary, #eee); background: var(--dsw-alias-bg-base, #242424); font: 13px/1.5 system-ui, sans-serif; box-shadow: 0 20px 70px #0008; overflow: hidden; }
+.utb-file-dialog[open] { display: flex; flex-direction: column; }
+.utb-file-dialog::backdrop { background: #0008; }
+.utb-file-dialog button, .utb-file-dialog input, .utb-file-dialog select { color: inherit; font: inherit; }
+.utb-file-dialog button { cursor: pointer; }
+.utb-file-dialog button:disabled { opacity: .4; cursor: default; }
+.utb-file-dialog :focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #6399ed); outline-offset: -2px; }
+.utb-file-dialog input, .utb-file-dialog select { min-width: 0; border: 1px solid var(--dsw-alias-border-l1, #444); border-radius: 4px; background: var(--dsw-alias-bg-base, #202020); }
+.utb-file-title { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 10px 8px 14px; flex: none; font-size: 13px; font-weight: 600; background: var(--dsw-alias-bg-layer-1, #303030); }
+.utb-file-title > span { min-width: 0; flex: 1; font-size: 12px; font-weight: 400; color: var(--dsw-alias-label-secondary, #aaa); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.utb-file-title > button { border: 0; background: transparent; width: 26px; height: 26px; font-size: 22px; line-height: 1; border-radius: 4px; }
+.utb-file-title > button:hover { background: var(--dsw-alias-bg-layer-2, #444); }
+.utb-file-toolbar { display: flex; gap: 6px; align-items: center; flex: none; padding: 7px 10px; background: var(--dsw-alias-bg-layer-1, #303030); border-bottom: 1px solid var(--dsw-alias-border-l1, #444); }
+.utb-file-icon-button { display: grid; place-items: center; width: 28px; height: 28px; flex: none; padding: 0; border: 1px solid transparent; border-radius: 4px; background: var(--dsw-alias-bg-layer-2, #414141); }
+.utb-file-icon-button:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-3, #555); }
+.utb-file-icon-button[aria-pressed="true"] { color: var(--dsw-alias-label-primary, #eee); background: var(--dsw-alias-bg-layer-3, #454545); border-color: var(--dsw-alias-label-tertiary, #888); }
+.utb-file-nav, .utb-file-views { display: flex; gap: 1px; flex: none; }
+.utb-file-location { display: flex; align-items: center; flex: 1; min-width: 100px; gap: 5px; }
+.utb-file-root { flex: none; font-size: 11px; color: var(--dsw-alias-label-secondary, #aaa); }
+.utb-file-location > input { width: 100%; height: 28px; padding: 0 8px; }
+.utb-file-search { display: flex; align-items: center; width: clamp(90px, 14vw, 180px); height: 28px; padding: 0 6px; gap: 4px; background: var(--dsw-alias-bg-base, #202020); border: 1px solid var(--dsw-alias-border-l1, #444); border-radius: 4px; }
+.utb-file-search > svg { flex: none; }
+.utb-file-search > input { width: 100%; height: 24px; padding: 0; border: 0; background: transparent; }
+.utb-file-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; flex: none; padding: 7px 12px; background: var(--dsw-alias-bg-layer-2, #363636); border-bottom: 1px solid var(--dsw-alias-border-l1, #444); }
+.utb-file-options > form, .utb-file-options label { display: flex; align-items: center; gap: 8px; }
+.utb-file-options input:not([type="checkbox"]), .utb-file-options select { height: 27px; padding: 0 7px; }
+.utb-file-options button { padding: 3px 12px; border: 1px solid var(--dsw-alias-border-l2, #555); border-radius: 4px; background: var(--dsw-alias-bg-layer-1, #303030); }
+.utb-file-body { display: flex; flex: 1; min-height: 0; }
+.utb-file-preview { display: flex; flex-direction: column; flex: 0 0 260px; min-width: 0; padding: 12px; border-right: 1px solid var(--dsw-alias-border-l1, #444); background: var(--dsw-alias-bg-layer-1, #292929); }
+.utb-file-preview-heading { color: var(--dsw-alias-label-secondary, #aaa); font-size: 12px; }
+.utb-file-preview-surface { display: grid; place-items: center; flex: 1; min-height: 0; overflow: hidden; }
+.utb-file-preview-surface > img { display: block; width: 100%; height: 100%; max-height: 100%; object-fit: contain; }
+.utb-file-empty { display: flex; align-items: center; flex-direction: column; gap: 12px; padding: 12px; text-align: center; color: var(--dsw-alias-label-secondary, #aaa); }
+.utb-file-empty > svg { opacity: .55; }
+.utb-file-empty > strong { font-size: 13px; font-weight: 500; }
+.utb-file-empty > span { font-size: 12px; line-height: 1.7; }
+.utb-file-preview-caption { display: flex; flex-direction: column; gap: 3px; padding-top: 10px; font-size: 12px; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary, #aaa); }
+.utb-file-preview-caption > strong { font-weight: 500; color: var(--dsw-alias-label-primary, #eee); }
+.utb-file-browser { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.utb-file-columns { display: grid; grid-template-columns: minmax(0, 1fr) 145px 78px; flex: none; height: 29px; border-bottom: 1px solid var(--dsw-alias-border-l1, #444); background: var(--dsw-alias-bg-layer-1, #303030); }
+.utb-file-columns[hidden] { display: none; }
+.utb-file-columns > button { padding: 0 9px; text-align: left; border: 0; border-right: 1px solid var(--dsw-alias-border-l1, #444); font-size: 12px; background: transparent; }
+.utb-file-columns > button:last-child { border: 0; text-align: right; }
+.utb-file-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 3px 0; background: var(--dsw-alias-bg-base, #242424); }
+.utb-file-entry { display: grid; grid-template-columns: minmax(0, 1fr) 145px 78px; width: 100%; min-height: 27px; padding: 3px 9px; text-align: left; border: 0; background: transparent; }
+.utb-file-entry:nth-child(2n) { background: color-mix(in srgb, var(--dsw-alias-label-primary, white) 3%, transparent); }
+.utb-file-entry:hover { background: var(--dsw-alias-bg-layer-2, #3a3a3a); }
+.utb-file-entry.is-selected { background: color-mix(in srgb, var(--dsw-alias-brand-primary, #477db8) 55%, transparent); }
+.utb-file-entry-name { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.utb-file-entry-name > svg { flex: none; color: var(--dsw-alias-label-secondary, #aaa); }
+.utb-file-entry.is-folder .utb-file-entry-name > svg { color: #b9a05a; }
+.utb-file-entry-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.utb-file-entry-date, .utb-file-entry-size { font-size: 11px; align-self: center; white-space: nowrap; padding-left: 8px; }
+.utb-file-entry-size { text-align: right; }
+.utb-file-list.is-compact { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); align-content: start; gap: 2px; padding: 6px; }
+.utb-file-list.is-compact .utb-file-entry, .utb-file-list.is-grid .utb-file-entry { display: flex; }
+.utb-file-list:not(.is-list) .utb-file-entry-date, .utb-file-list:not(.is-list) .utb-file-entry-size { display: none; }
+.utb-file-list.is-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); align-content: start; gap: 8px; padding: 12px; }
+.utb-file-list.is-grid .utb-file-entry { height: 108px; padding: 10px 6px; justify-content: center; border-radius: 5px; }
+.utb-file-list.is-grid .utb-file-entry-name { flex-direction: column; width: 100%; gap: 9px; }
+.utb-file-list.is-grid .utb-file-entry-name > span { max-width: 100%; }
+.utb-file-thumbnail { display: grid; place-items: center; width: 100%; height: 56px; flex: none; }
+.utb-file-thumbnail > img { display: block; width: 100%; height: 56px; object-fit: contain; }
+.utb-file-list-message { padding: 18px; color: var(--dsw-alias-label-secondary, #aaa); grid-column: 1 / -1; }
+.utb-file-search-status { display: flex; flex: none; align-items: center; gap: 8px; padding: 7px 10px; color: var(--dsw-alias-label-secondary, #aaa); border-top: 1px solid var(--dsw-alias-border-l1, #444); }
+.utb-file-search-spinner { flex: none; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: utb-file-spin .8s linear infinite; }
+@keyframes utb-file-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .utb-file-search-spinner { animation: none; } }
+.utb-file-error { flex: none; padding: 6px 12px; color: var(--dsw-alias-state-error-primary, #ef8585); border-top: 1px solid var(--dsw-alias-border-l1, #444); }
+.utb-file-footer { display: flex; align-items: center; gap: 10px; flex: none; padding: 10px 12px; border-top: 1px solid var(--dsw-alias-border-l1, #444); background: var(--dsw-alias-bg-layer-1, #303030); }
+.utb-file-footer > input { flex: 1; height: 32px; padding: 0 9px; }
+.utb-file-footer > button { flex: 0 0 118px; height: 32px; border: 1px solid var(--dsw-alias-border-l2, #555); border-radius: 4px; background: var(--dsw-alias-bg-layer-2, #444); }
+.utb-file-footer > .utb-file-open:enabled { color: var(--dsw-alias-label-primary, #eee); background: var(--dsw-alias-bg-layer-3, #454545); border-color: var(--dsw-alias-label-tertiary, #888); }
+.utb-file-footer > .utb-file-open:enabled:hover { background: var(--dsw-alias-bg-layer-2, #363636); }
+.utb-file-footer > .utb-file-open:disabled { color: var(--dsw-alias-label-secondary, #aaa); background: var(--dsw-alias-bg-layer-1, #303030); opacity: 1; }
+@media (max-width: 820px) { .utb-file-toolbar { flex-wrap: wrap; } .utb-file-location { flex-basis: calc(100% - 190px); } .utb-file-search { flex: 1; } .utb-file-preview { flex-basis: 210px; } .utb-file-columns, .utb-file-entry { grid-template-columns: minmax(0, 1fr) 110px 65px; } }
+@media (max-width: 560px) { .utb-file-dialog { width: calc(100vw - 16px); height: calc(100dvh - 24px); } .utb-file-preview { flex-basis: 135px; padding: 8px; } .utb-file-preview-caption { font-size: 11px; } .utb-file-columns, .utb-file-entry { grid-template-columns: minmax(0, 1fr) 58px; } .utb-file-entry-date, .utb-file-columns > button:nth-child(2) { display: none; } .utb-file-footer > button { flex-basis: 68px; } .utb-file-footer { gap: 6px; } }
 .utb-blender-display-bar { justify-content: safe flex-end; }
 .utb-blender-display-bar .utb-btn { flex: 0 0 auto; width: auto; padding-inline: 8px; font-size: 12px; white-space: nowrap; }
 .utb-blender-editor { position: fixed; width: min(380px, calc(100vw - 16px)); overflow: hidden; border: 1px solid var(--dsw-alias-border-l1, #454545); border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #262626); color: var(--dsw-alias-label-primary, #eee); box-shadow: 0 10px 28px #0006; font: 13px/1.5 system-ui, sans-serif; }
@@ -2767,6 +2838,20 @@ window.__ModuleLoader__.load({
       const visible = useDocumentVisibility();
       return h(DebugViewBody, Object.assign({}, props, { seatSessionId: '', visible, capture }));
     }
+    function BlenderControlStatus({ scope, status, annotating }) {
+      const observed = status.controlScope === scope;
+      const controlState = observed ? status.controlState : null;
+      const checkpointCount = observed ? status.checkpointCount : null;
+      const labels = { idle: '空闲', interacting: '人类操作中', paused: '已暂停接管' };
+      const modes = { idle: 'idle', interacting: 'human', paused: 'human' };
+      return h('span', { className: 'utb-mode', role: 'status', 'aria-live': 'polite',
+        'data-mode': modes[controlState] || 'unknown', 'data-utb-blender-control-badge': '',
+        'data-control-state': controlState || 'unknown', 'data-checkpoint-count': checkpointCount ?? '',
+        title: `当前控制状态；可用检查点：${checkpointCount ?? '未知'}` },
+      h('span', { className: 'utb-dot', 'aria-hidden': true }),
+      annotating ? '标注中' : labels[controlState] || '控制状态待确认');
+    }
+
     const BLENDER_WORKSPACES = [
       { id: 'layout', label: '布局' },
       { id: 'modeling', label: '建模' },
@@ -2975,90 +3060,303 @@ window.__ModuleLoader__.load({
           : h('span', { className: 'utb-blender-editor-loading', role: 'status' }, '正在连接 Blender…'));
     }
     const BLENDER_DEFAULT_PROJECT = '默认场景';
+    const BLENDER_FILE_ICONS = {
+      folder: 'M3 6h7l2 2h9v11H3z', file: 'M5 3h9l5 5v13H5zM14 3v6h5',
+      back: 'm14 6-6 6 6 6M8 12h13', forward: 'm10 6 6 6-6 6M16 12H3', up: 'm6 10 6-6 6 6M12 4v16',
+      refresh: 'M20 4v6h-6M4 20v-6h6M5 9a7 7 0 0 1 12-4l3 5M4 14l3 5a7 7 0 0 0 12-4',
+      newFolder: 'M3 6h7l2 2h9v12H3zM15 11v6M12 14h6',
+      search: 'M15.5 15.5 21 21M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
+      list: 'M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1',
+      compact: 'M3 4h7v16H3zM14 4h7v16h-7z', grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+      filter: 'M3 4h18l-7 8v7l-4 2v-9z', settings: 'M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6',
+      preview: 'M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5l8 4.5 8-4.5M12 12v9',
+    };
+    function BlenderFileIcon({ name, size = 16 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true, focusable: false },
+        h('path', { d: BLENDER_FILE_ICONS[name], fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }));
+    }
+    const blenderFileLeaf = path => path.split('/').pop();
+    const blenderFileParent = path => path.split('/').slice(0, -1).join('/');
+    function blenderFileSize(bytes) {
+      if (!Number.isFinite(bytes)) return '—';
+      if (bytes < 1024) return `${bytes} B`;
+      return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+    }
+    function blenderFileEntries(listing, directory, query, sort, descending, showFolders) {
+      if (!listing) return [];
+      const directoryInfo = new Map((listing.directoryDetails || []).map(item => [item.name, item]));
+      const entries = [
+        ...(showFolders ? (listing.directories || []).map(name => ({ ...directoryInfo.get(name), name, kind: 'folder' })) : []),
+        ...(listing.projectDetails || listing.projects.map(name => ({ name }))).map(item => ({ ...item, kind: 'file' })),
+      ].filter(item => query || blenderFileParent(item.name) === directory);
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+      return entries.sort((a, b) => {
+        if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+        const order = sort === 'name' ? collator.compare(blenderFileLeaf(a.name), blenderFileLeaf(b.name))
+          : (a[sort] || 0) - (b[sort] || 0);
+        return (order || collator.compare(a.name, b.name)) * (descending ? -1 : 1);
+      });
+    }
+    function BlenderProjectPreview({ scope, item, revision }) {
+      const [image, setImage] = React.useState(null);
+      const [state, setState] = React.useState('empty');
+      React.useEffect(() => {
+        setImage(null);
+        if (item?.kind !== 'file') { setState('empty'); return undefined; }
+        const controller = new AbortController();
+        let url;
+        setState('loading');
+        fetch(HOST_BASE + '/blender/project-preview?project=' + encodeURIComponent(item.name), {
+          credentials: 'same-origin', headers: scopeHeaders(scope),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        }).then(response => {
+          if (!response.ok || !response.headers.get('content-type')?.startsWith('image/png')) throw new Error('preview unavailable');
+          return response.blob();
+        }).then(blob => {
+          if (controller.signal.aborted) return;
+          url = URL.createObjectURL(blob);
+          setImage(url); setState('ready');
+        }).catch(() => { if (!controller.signal.aborted) setState('empty'); });
+        return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
+      }, [scope, item?.name, item?.kind, revision]);
+      return h('aside', { className: 'utb-file-preview', 'aria-label': '工程预览', 'data-utb-project-preview-state': state },
+        h('div', { className: 'utb-file-preview-heading' }, '工程预览'),
+        h('div', { className: 'utb-file-preview-surface' }, image && state === 'ready'
+          ? h('img', { src: image, alt: `${blenderFileLeaf(item.name)} 预览`, draggable: false, onError: () => { setImage(null); setState('empty'); } })
+          : h('div', { className: 'utb-file-empty', role: 'status' },
+            h(BlenderFileIcon, { name: 'preview', size: 48 }),
+            h('strong', null, state === 'loading' ? '正在加载预览…' : item?.kind === 'file' ? '暂无预览图' : '选择一个 Blender 工程'),
+            h('span', null, state === 'loading' ? '' : item?.kind === 'file'
+              ? '打开工程后会生成或更新预览。' : '在右侧选择 .blend 文件查看预览。'))),
+        item?.kind === 'file' && h('div', { className: 'utb-file-preview-caption', title: item.name },
+          h('strong', null, blenderFileLeaf(item.name)), h('span', null, blenderFileSize(item.size))));
+    }
+
+    function BlenderProjectThumbnail({ scope, item }) {
+      const node = React.useRef(null);
+      const [visible, setVisible] = React.useState(false);
+      const [url, setUrl] = React.useState('');
+      React.useEffect(() => {
+        const observer = new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
+        });
+        observer.observe(node.current);
+        return () => observer.disconnect();
+      }, []);
+      React.useEffect(() => {
+        if (!visible) return undefined;
+        const controller = new AbortController();
+        let objectUrl;
+        fetch(HOST_BASE + '/blender/project-preview?project=' + encodeURIComponent(item.name), {
+          credentials: 'same-origin', headers: scopeHeaders(scope),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        }).then(response => { if (!response.ok) throw new Error('preview unavailable'); return response.blob(); })
+          .then(blob => { if (!controller.signal.aborted) { objectUrl = URL.createObjectURL(blob); setUrl(objectUrl); } }).catch(() => {});
+        return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+      }, [scope, item.name, item.modifiedAt, visible]);
+      return h('span', { ref: node, className: 'utb-file-thumbnail' }, url
+        ? h('img', { src: url, alt: '', onError: () => setUrl('') })
+        : h(BlenderFileIcon, { name: 'file', size: 42 }));
+    }
+
+    function BlenderProjectDialog({ scope, onClose, onLoad }) {
+      const [listing, setListing] = React.useState(null);
+      const [error, setError] = React.useState('');
+      const [loading, setLoading] = React.useState(true);
+      const [refresh, setRefresh] = React.useState(0);
+      const [navigation, setNavigation] = React.useState({ paths: [''], index: 0 });
+      const directory = navigation.paths[navigation.index];
+      const [pathDraft, setPathDraft] = React.useState('/');
+      const [query, setQuery] = React.useState('');
+      const search = query.trim();
+      const [selection, setSelection] = React.useState(null);
+      const [filename, setFilename] = React.useState('');
+      const [view, setView] = React.useState('list');
+      const [sort, setSort] = React.useState('name');
+      const [descending, setDescending] = React.useState(false);
+      const [showFolders, setShowFolders] = React.useState(true);
+      const [popover, setPopover] = React.useState('');
+      const [newFolder, setNewFolder] = React.useState('');
+      const [creating, setCreating] = React.useState(false);
+      const dialog = React.useRef(null);
+      const fileField = React.useRef(null);
+      const mutation = React.useRef(null);
+      const titleId = React.useId();
+      React.useLayoutEffect(() => {
+        const node = dialog.current;
+        node.showModal();
+        return () => { node.close(); mutation.current?.abort(); };
+      }, []);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        setLoading(true); setError('');
+        const params = new URLSearchParams({ directory });
+        if (search) params.set('q', search);
+        const timer = setTimeout(() => {
+          getHost('/blender/projects?' + params, scope, controller.signal)
+            .then(value => {
+              if (controller.signal.aborted) return;
+              setListing(value);
+              setSelection(current => current && (value.projects.includes(current.name) || value.directories.includes(current.name)) ? current : null);
+            })
+            .catch(reason => {
+              if (controller.signal.aborted) return;
+              setListing(null);
+              setError(reason.message || (search ? '无法搜索工程。' : '无法读取工作区。'));
+            })
+            .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+        }, search ? 200 : 0);
+        return () => { clearTimeout(timer); controller.abort(); };
+      }, [scope, directory, refresh, search]);
+      function resetFolderState(path) {
+        setListing(null); setLoading(true); setPathDraft('/' + path);
+        setSelection(null); setFilename(''); setQuery(''); setError(''); setPopover('');
+      }
+      function navigate(path) {
+        if (path === directory) { setPathDraft('/' + path); return; }
+        setNavigation(current => ({ paths: [...current.paths.slice(0, current.index + 1), path], index: current.index + 1 }));
+        resetFolderState(path);
+      }
+      function travel(delta) {
+        const index = navigation.index + delta;
+        if (index < 0 || index >= navigation.paths.length) return;
+        setNavigation(current => ({ ...current, index })); resetFolderState(navigation.paths[index]);
+      }
+      const relativeName = name => directory ? name.slice(directory.length + 1) : name;
+      function changeQuery(value) {
+        setQuery(value);
+        if (value.trim() === search) return;
+        setListing(null); setLoading(true); setSelection(null); setFilename(''); setError('');
+      }
+      function select(item) { setSelection(item); setFilename(item.kind === 'file' ? relativeName(item.name) : ''); }
+      function activate(item) { if (item.kind === 'folder') navigate(item.name); else onLoad(item.name); }
+      function openSelection(event) {
+        event?.preventDefault();
+        if (loading || creating) return;
+        if (selection?.kind === 'folder' && !filename) { navigate(selection.name); return; }
+        const name = filename.trim();
+        const path = selection?.kind === 'file' ? selection.name : directory ? `${directory}/${name}` : name;
+        if (listing?.projects.includes(path)) onLoad(path);
+        else setError('请从列表选择一个 .blend 工程。');
+      }
+      function changeSort(key) { if (sort === key) setDescending(value => !value); else { setSort(key); setDescending(false); } }
+      async function createFolder(event) {
+        event.preventDefault();
+        if (mutation.current || !newFolder.trim()) return;
+        const controller = new AbortController(); mutation.current = controller; setCreating(true); setError('');
+        try {
+          const response = await fetch(HOST_BASE + '/blender/project-directory', { method: 'POST', credentials: 'same-origin',
+            headers: { ...scopeHeaders(scope), 'content-type': 'application/json' },
+            body: JSON.stringify({ parent: directory, name: newFolder.trim() }),
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || '无法创建文件夹。');
+          if (!controller.signal.aborted) { setPopover(''); setNewFolder(''); setRefresh(value => value + 1); }
+        } catch (reason) { if (!controller.signal.aborted) setError(reason.message || '无法创建文件夹。'); }
+        finally { mutation.current = null; if (!controller.signal.aborted) setCreating(false); }
+      }
+      const entries = blenderFileEntries(listing, directory, search, sort, descending, showFolders);
+      const selectedItem = selection && entries.find(item => item.name === selection.name);
+      const toolbarButton = (name, label, onClick, disabled = false, extra = {}) => h('button', {
+        type: 'button', className: 'utb-file-icon-button', title: label, 'aria-label': label, disabled, onClick, ...extra,
+      }, h(BlenderFileIcon, { name }));
+      const dateLabel = timestamp => timestamp ? new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(timestamp)) : '—';
+      return h('dialog', { ref: dialog, className: 'utb-file-dialog', 'aria-labelledby': titleId,
+        'data-utb-blender-file-dialog': '', onCancel: event => { event.preventDefault(); onClose(); },
+        onClick: event => { if (event.target === dialog.current) { const rect = dialog.current.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose(); } },
+        onKeyDown: event => { event.stopPropagation(); if (event.key === 'Escape' && popover) { event.preventDefault(); setPopover(''); } } },
+        h('h2', { id: titleId, className: 'utb-file-title' }, '打开 Blender 工程', h('span', null, listing?.rootLabel || '当前 DSH 工作区'),
+          h('button', { type: 'button', 'aria-label': '关闭工程选择器', onClick: onClose }, '×')),
+        h('div', { className: 'utb-file-toolbar' },
+          h('div', { className: 'utb-file-nav' }, toolbarButton('back', '后退', () => travel(-1), navigation.index === 0),
+            toolbarButton('forward', '前进', () => travel(1), navigation.index === navigation.paths.length - 1),
+            toolbarButton('up', '上一级', () => navigate(blenderFileParent(directory)), directory === ''),
+            toolbarButton('refresh', '刷新文件列表', () => setRefresh(value => value + 1), loading)),
+          toolbarButton('newFolder', '新建文件夹', () => { setPopover(value => value === 'newFolder' ? '' : 'newFolder'); setNewFolder(''); }, loading,
+            { 'aria-expanded': popover === 'newFolder' }),
+          h('form', { className: 'utb-file-location', onSubmit: event => { event.preventDefault(); const path = pathDraft.trim().replaceAll('\\', '/').replace(/^\/+|\/+$/gu, ''); navigate(path); } },
+            h('label', { className: 'utb-file-root', title: '当前 DSH 工作区' }, '工作区'),
+            h('input', { 'aria-label': '工作区内路径', value: pathDraft, spellCheck: false, autoComplete: 'off', onChange: event => setPathDraft(event.target.value) })),
+          h('label', { className: 'utb-file-search' }, h(BlenderFileIcon, { name: 'search' }),
+            h('input', { type: 'search', 'aria-label': '搜索文件', placeholder: '搜索', value: query, onChange: event => changeQuery(event.target.value) })),
+          h('div', { className: 'utb-file-views', role: 'group', 'aria-label': '显示方式' },
+            ['list', 'compact', 'grid'].map(mode => toolbarButton(mode, { list: '详细列表', compact: '紧凑列表', grid: '缩略图' }[mode], () => setView(mode), false, { key: mode, 'aria-pressed': view === mode }))),
+          toolbarButton('filter', '文件筛选', () => setPopover(value => value === 'filter' ? '' : 'filter'), false, { 'aria-expanded': popover === 'filter', 'aria-pressed': true }),
+          toolbarButton('settings', '显示设置', () => setPopover(value => value === 'settings' ? '' : 'settings'), false, { 'aria-expanded': popover === 'settings' })),
+        popover && h('div', { className: 'utb-file-options', 'data-utb-file-options': popover },
+          popover === 'newFolder' ? h('form', { onSubmit: createFolder }, h('label', null, '新文件夹名称',
+            h('input', { autoFocus: true, value: newFolder, maxLength: 128, onChange: event => setNewFolder(event.target.value), 'aria-label': '新文件夹名称' })),
+            h('button', { type: 'submit', disabled: creating || !newFolder.trim() }, creating ? '创建中…' : '创建'),
+            h('button', { type: 'button', onClick: () => setPopover('') }, '取消'))
+            : popover === 'filter' ? h(React.Fragment, null,
+              h('span', null, '文件类型：Blender 工程（*.blend）'),
+              h('label', null, h('input', { type: 'checkbox', checked: showFolders, onChange: event => setShowFolders(event.target.checked) }), '显示文件夹'))
+              : h(React.Fragment, null, h('label', null, '排序依据', h('select', { value: sort, onChange: event => setSort(event.target.value) },
+                h('option', { value: 'name' }, '名称'), h('option', { value: 'modifiedAt' }, '修改日期'), h('option', { value: 'size' }, '尺寸'))),
+                h('label', null, h('input', { type: 'checkbox', checked: descending, onChange: event => setDescending(event.target.checked) }), '降序排列'))),
+        h('div', { className: 'utb-file-body' },
+          h(BlenderProjectPreview, { key: `${directory}:${selectedItem?.name || ''}`, scope, item: selectedItem, revision: refresh }),
+          h('section', { className: 'utb-file-browser', 'aria-label': '工作区文件' },
+            h('div', { className: 'utb-file-columns', hidden: view !== 'list' },
+              [['name', '名称'], ['modifiedAt', '修改日期'], ['size', '尺寸']].map(([key, label]) => h('button', {
+                key, type: 'button', onClick: () => changeSort(key), 'aria-label': `按${label}排序`,
+              }, label, sort === key ? descending ? ' ▾' : ' ▴' : ''))),
+            h('div', { className: `utb-file-list is-${view}`, 'aria-busy': loading, 'data-utb-file-directory': directory },
+              !loading && entries.map(item => h('button', { key: item.name, type: 'button',
+                className: `utb-file-entry${selection?.name === item.name ? ' is-selected' : ''}${item.kind === 'folder' ? ' is-folder' : ''}`,
+                'aria-pressed': selection?.name === item.name, 'data-utb-blender-project-option': item.kind === 'file' ? item.name : undefined,
+                'data-utb-blender-directory': item.kind === 'folder' ? item.name : undefined, title: item.name,
+                onClick: () => select(item), onDoubleClick: () => activate(item),
+                onKeyDown: event => {
+                  if (event.key === 'Enter') { event.preventDefault(); activate(item); }
+                  else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                    event.preventDefault();
+                    const index = entries.findIndex(entry => entry.name === item.name);
+                    const next = event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1
+                      : Math.max(0, Math.min(entries.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+                    select(entries[next]);
+                    event.currentTarget.parentElement.children[next]?.focus();
+                  }
+                } },
+                h('span', { className: 'utb-file-entry-name' }, view === 'grid' && item.kind === 'file'
+                  ? h(BlenderProjectThumbnail, { scope, item })
+                  : h(BlenderFileIcon, { name: item.kind === 'folder' ? 'folder' : 'file', size: view === 'grid' ? 42 : 16 }),
+                  h('span', null, relativeName(item.name))),
+                h('span', { className: 'utb-file-entry-date' }, dateLabel(item.modifiedAt)),
+                h('span', { className: 'utb-file-entry-size' }, item.kind === 'folder' ? '' : blenderFileSize(item.size)))),
+              loading && !search && h('div', { className: 'utb-file-list-message', role: 'status' }, '正在读取文件夹…'),
+              !loading && !error && !entries.length && h('div', { className: 'utb-file-list-message', role: 'status' }, search ? '没有匹配的文件' : '此文件夹中没有 .blend 工程')),
+            loading && search && h('div', { className: 'utb-file-search-status', role: 'status' },
+              h('span', { className: 'utb-file-search-spinner', 'aria-hidden': true }), '正在搜索子文件夹…'))),
+        error && h('div', { className: 'utb-file-error', role: 'alert' }, error),
+        h('form', { className: 'utb-file-footer', onSubmit: openSelection },
+          h('input', { ref: fileField, 'aria-label': '文件名', placeholder: '文件名', autoComplete: 'off', spellCheck: false, value: filename,
+            onChange: event => { setFilename(event.target.value); setSelection(null); setError(''); } }),
+          h('button', { type: 'submit', className: 'utb-file-open', disabled: loading || creating || (!filename.trim() && !selection) }, '打开'),
+          h('button', { type: 'button', onClick: onClose }, '取消')));
+    }
 
     function BlenderProjectBar({ scope, project, disabled, onLoad }) {
       const [open, setOpen] = React.useState(false);
-      const [draft, setDraft] = React.useState(null);
-      const [listing, setListing] = React.useState(null);
-      const [error, setError] = React.useState('');
-      const field = React.useRef(null);
-      const menu = React.useRef(null);
-      const id = React.useId();
-
-      React.useEffect(() => {
-        if (!open || disabled) return undefined;
-        const controller = new AbortController();
-        getHost('/blender/projects', scope, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]))
-          .then((value) => { if (!controller.signal.aborted) setListing(value); })
-          .catch((reason) => {
-            if (!controller.signal.aborted) setError(reason.message || '无法读取工作区工程。');
-          });
-        return () => controller.abort();
-      }, [open, disabled, scope]);
-
-      function close() {
-        setOpen(false);
-        setDraft(null);
-        setError('');
-      }
-      function show() {
-        if (open) return;
-        setListing(null);
-        setError('');
-        setOpen(true);
-      }
-      function load(name) {
-        close();
-        onLoad(name);
-      }
-      const query = draft?.trim().replaceAll('\\', '/') || '';
-      const projects = listing?.projects ?? [];
-      const visible = projects.filter((name) => name.toLowerCase().includes(query.toLowerCase()));
-      function submit(event) {
-        event.preventDefault();
-        if (disabled || draft === null) return;
-        if (!query || query === BLENDER_DEFAULT_PROJECT) return load(null);
-        const match = projects.find((name) => name === query);
-        if (match) load(match);
-        else if (listing) setError('请选择工作区中的 .blend 工程。');
-      }
-      const option = (name) => h('button', {
-        key: name ?? '', type: 'button', className: 'utb-menu-item', role: 'menuitemradio',
-        'aria-checked': name === project, title: name ?? BLENDER_DEFAULT_PROJECT,
-        'data-utb-blender-project-option': name ?? '', onClick: () => load(name),
-      }, h('span', { className: 'utb-addr-label' }, name ?? BLENDER_DEFAULT_PROJECT));
-
-      return h('form', { className: 'utb-blender-project', onSubmit: submit,
-        onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); },
-        onKeyDown: (event) => {
-          if (event.key === 'Escape' && open) {
-            event.preventDefault();
-            event.stopPropagation();
-            field.current.focus();
-            close();
-          } else if (event.key === 'ArrowDown' && event.target === field.current) {
-            event.preventDefault();
-            if (open) menu.current?.querySelector('button')?.focus();
-            else show();
-          }
-        } },
-      h('div', { className: 'utb-addr-wrap' },
-        h('input', { ref: field, type: 'text', className: 'utb-addr', 'aria-label': 'Blender 工程',
-          placeholder: BLENDER_DEFAULT_PROJECT, title: project ?? BLENDER_DEFAULT_PROJECT,
-          spellCheck: false, autoComplete: 'off', disabled, value: draft ?? project ?? '',
-          onChange: (event) => { setDraft(event.target.value); setError(''); show(); } }),
-        h('button', { type: 'button', className: 'utb-blender-project-toggle', disabled,
-          'aria-label': '工作区 Blender 工程', title: '工作区 Blender 工程',
-          'aria-haspopup': 'menu', 'aria-expanded': open, 'aria-controls': open ? id : undefined,
-          onClick: () => { if (open) close(); else show(); } }, h(IconChevron, null)),
-        open && h('div', { id, ref: menu, className: 'utb-pop utb-addr-pop', role: 'menu', 'aria-label': '工作区 Blender 工程' },
-          option(null), visible.map(option),
-          error ? h('div', { className: 'utb-addr-pop-empty', role: 'alert' }, error)
-            : !listing ? h('div', { className: 'utb-addr-pop-empty', role: 'status' }, '正在扫描工作区…')
-            : !visible.length ? h('div', { className: 'utb-addr-pop-empty' }, '没有匹配的 .blend 工程') : null,
-          listing?.truncated && h('div', { className: 'utb-addr-pop-empty' }, '仅显示扫描范围内的工程'))),
-      h('button', { type: 'button', className: 'utb-btn', disabled, 'aria-label': '重载 Blender',
-        title: '重载 Blender', onClick: () => load(project) }, h(IconReload, null)));
+      const trigger = React.useRef(null);
+      React.useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+      function close() { setOpen(false); trigger.current?.focus({ preventScroll: true }); }
+      function load(name) { close(); onLoad(name); }
+      const picker = open && h(BlenderProjectDialog, { scope, onClose: close, onLoad: load });
+      return h(React.Fragment, null,
+        h('div', { className: 'utb-blender-project' },
+          h('div', { className: 'utb-addr-wrap' },
+            h('input', { className: 'utb-addr', 'aria-label': '当前 Blender 工程',
+              value: project || BLENDER_DEFAULT_PROJECT, title: project || BLENDER_DEFAULT_PROJECT, readOnly: true }),
+            h('button', { ref: trigger, type: 'button', className: 'utb-addr-hist utb-blender-project-picker', disabled,
+              'aria-label': '选择 Blender 工程', 'aria-haspopup': 'dialog', 'aria-expanded': open,
+              title: '选择 Blender 工程', 'data-utb-blender-project-picker': '', onClick: () => setOpen(true) },
+              h(IconChevron, null))),
+          h('button', { type: 'button', className: 'utb-btn', disabled, title: '重载 Blender', 'aria-label': '重载 Blender',
+            onClick: () => onLoad(project) }, h(IconReload, null)),
+          h('button', { type: 'button', className: 'utb-btn', disabled: disabled || !project, title: '返回默认场景', 'aria-label': '返回默认场景',
+            onClick: () => load(null) }, h(BlenderFileIcon, { name: 'preview' }))),
+        picker && (reactDom?.createPortal ? reactDom.createPortal(picker, document.body) : picker));
     }
     const BLENDER_REFERENCES_LABEL = '参考图设置';
     const BLENDER_REFERENCES_ROUTE = '/blender/references';
@@ -3337,12 +3635,14 @@ window.__ModuleLoader__.load({
         let hoverRefresh;
         let shadingRefresh;
         let playbackRefresh;
+        let controlRefresh;
         let queuedChange;
         let queue = [];
         async function refresh() {
           dirty = true;
           if (busy || retry || controller.signal.aborted) return;
           clearTimeout(playbackRefresh);
+          clearTimeout(controlRefresh);
           dirty = false;
           busy = true;
           const started = performance.now();
@@ -3393,6 +3693,13 @@ window.__ModuleLoader__.load({
                 || content[0] + content[2] > requested.width || content[1] + content[3] > requested.height) {
               throw new Error('Blender 交互视口未就绪，请确认 Host 和面板已重新加载。');
             }
+            const controlState = response.headers.get('X-DSH-Blender-Control-State');
+            const checkpointHeader = response.headers.get('X-DSH-Blender-Checkpoint-Count');
+            const checkpointCount = checkpointHeader !== null && /^\d+$/u.test(checkpointHeader) ? Number(checkpointHeader) : NaN;
+            if (!['idle', 'interacting', 'paused'].includes(controlState) || !Number.isSafeInteger(checkpointCount)) {
+              throw new Error('Blender 控制读回不可用，请确认 Host 和面板已重新加载。');
+            }
+            if (!controller.signal.aborted) onStatus(current => ({ ...current, controlState, checkpointCount, controlScope: scope }));
             const shading = response.headers.get('X-DSH-Blender-Shading');
             const workspace = response.headers.get('X-DSH-Blender-Workspace');
             const reportedProject = response.headers.get('X-DSH-Blender-Project');
@@ -3406,6 +3713,9 @@ window.__ModuleLoader__.load({
             if (!controller.signal.aborted) {
               setFrame({ images, started, generation: frameGeneration, content, shading, workspace, project: currentProject });
               setFailure('');
+              // Keep human-control and checkpoint readings fresh even while the viewport
+              // is stationary. This only requests background frames; it never focuses Blender.
+              controlRefresh = setTimeout(() => { void refresh(); }, controlState === 'interacting' ? 350 : 1000);
               if (response.headers.get('X-DSH-Blender-Playing') === '1') {
                 playbackRefresh = setTimeout(() => { void refresh(); }, 50);
               }
@@ -3484,6 +3794,7 @@ window.__ModuleLoader__.load({
           clearTimeout(hoverRefresh);
           clearTimeout(shadingRefresh);
           clearTimeout(playbackRefresh);
+          clearTimeout(controlRefresh);
           element.removeEventListener('wheel', wheel);
           gesture.current = null;
           pendingChange.current = null;
@@ -3658,9 +3969,21 @@ window.__ModuleLoader__.load({
       const [pending, setPending] = React.useState(false);
       const [navBusy, setNavBusy] = React.useState(false);
       const [mode, setMode] = React.useState('idle');
-      // 初始值就是空态：新会话/没有选择时落在默认视图（真正的选择由 Host 解析后回填，见下方
-      // adopt 效果）。写死 'web' 会让"没选过"看起来像"选了 Web"。
-      const [env, setEnv] = React.useState('default');
+      const seatSessionId = props && typeof props.seatSessionId === 'string' ? props.seatSessionId : '';
+      const visible = !props || props.visible !== false;
+      const capture = props && props.capture ? props.capture : { sessionId: '', resolution: 'none' };
+      const baseIdentity = resolvePanelIdentity(seatSessionId, capture, props && props.liveCapture);
+      const sessionScope = React.useMemo(
+        () => baseIdentity.sessionId ? scopeSnapshot('session', baseIdentity.sessionId, '', false) : null,
+        [baseIdentity.sessionId]);
+      const sessionScopeRef = React.useRef(sessionScope);
+      sessionScopeRef.current = sessionScope;
+      // Environment selection belongs to the session even while a Web popup is the active target.
+      const hostConfig = useHostConfig(sessionScope, 'panel', { pollMs: visible ? 1000 : 0, silent: true });
+      useHostConfigChange(() => { if (visible) hostConfig.reload(); });
+      const resolved = hostConfig.state.resolved;
+      const hostResolved = resolved?.source?.sessionId === (sessionScope?.sessionId ?? null) ? resolved : null;
+      const env = hostResolved?.environment ?? 'default';
       /**
        * 环境视图注册表（提前声明）：外壳按它决定「这个环境有没有自己的视图」。
        *
@@ -3697,7 +4020,7 @@ window.__ModuleLoader__.load({
        * 组件顶部提前声明（函数声明会提升，`webTabsProvider` 可以在这里被引用）。
        */
       const ENV_TABS = { web: webTabsProvider };
-      const ENV_FEATURES = { web: { devtools: true, displayMode: true } };
+      const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true } };
       const envHasTabs = (id) => typeof ENV_TABS[id] === 'function';
       const envHasFeature = (id, name) => Boolean(ENV_FEATURES[id] && ENV_FEATURES[id][name] === true);
       /**
@@ -3955,8 +4278,6 @@ window.__ModuleLoader__.load({
 
       // Immutable scope/binding for this generation. A `recent` identity is pinned to the Host
       // runtime id returned by the first /state (or /ensure); `binding` is empty until then.
-      const seatSessionId = props && typeof props.seatSessionId === 'string' ? props.seatSessionId : '';
-      const visible = !props || props.visible !== false;
       // Human-foreground claim (P0-D `browser_annotation`): recycled by this mount lifetime, added
       // while the seat is visible and withdrawn on unmount, so the Host's window can expire.
       const foregroundClaimRef = React.useRef('');
@@ -3967,7 +4288,6 @@ window.__ModuleLoader__.load({
         else guiForegroundClaims.delete(claim);
         return () => guiForegroundClaims.delete(claim);
       }, [visible]);
-      const capture = props && props.capture ? props.capture : { sessionId: '', resolution: 'none' };
       // Internal browser tabs (one Runtime per tab): the Host group list is the only source.
       const panelViews = remote && remote.ui && remote.ui.version === 1 && Array.isArray(remote.ui.views)
         ? remote.ui : null;
@@ -3994,7 +4314,6 @@ window.__ModuleLoader__.load({
       const activeView = readyViewList.find((view) => view.id === activeViewId)
         || readyViewList.find((view) => view.kind === 'primary') || null;
       const childBinding = activeView && activeView.kind === 'popup' ? String(activeView.runtimeId || '') : '';
-      const baseIdentity = resolvePanelIdentity(seatSessionId, capture, props && props.liveCapture);
       // A child tab explicitly binds to its Runtime; primary keeps the original session/recent
       // identity (never convert the session into the child, never re-resolve recent to it).
       const identity = childBinding
@@ -4012,9 +4331,7 @@ window.__ModuleLoader__.load({
         [identity.kind, identity.sessionId, activeBinding, legacyHost, childBinding],
       );
       const blenderRecentScope = React.useMemo(() => scopeSnapshot('recent', '', '', false), []);
-      const blenderSessionScope = React.useMemo(
-        () => baseIdentity.sessionId ? scopeSnapshot('session', baseIdentity.sessionId, '', false) : null,
-        [baseIdentity.sessionId]);
+      const blenderSessionScope = sessionScope;
       const scopeKey = scope.kind + ':' + scope.sessionId + '|' + scope.binding + (scope.legacy ? '|legacy' : '');
       // Every scope/binding transition (including a discarded binding that re-resolves to the
       // same runtime id) must rebuild the transport/pollers even when the scope values repeat.
@@ -4040,85 +4357,15 @@ window.__ModuleLoader__.load({
       React.useLayoutEffect(() => { captureGenerationRef.current += 1; }, [env]);
       const scopeRef = React.useRef(scope);
       scopeRef.current = scope;
-      // Host config for this panel scope: the selector's allowed environments and current
-      // resolution come from the Host, not from the static ENVIRONMENTS list.
-      const hostConfig = useHostConfig(scope, 'session');
-      // 设置页改完开关/选择后立刻同步过来：重读一次配置，组合框与视图跟着变，不用等刷新。
-      useHostConfigChange(() => {
-        if (hostConfig && typeof hostConfig.reload === 'function') hostConfig.reload();
-      });
-      const hostResolved = hostConfig.state.resolved || null;
-      const resolvedEnvironment = hostResolved && hostResolved.environment ? String(hostResolved.environment) : '';
-      const allowedEnvironments = hostResolved && Array.isArray(hostResolved.enabledEnvironments)
-        ? hostResolved.enabledEnvironments.map(String) : null;
-      /**
-       * 可选目标环境：**id、显示名、实现状态全部来自 Host catalog**，面板不再有本地静态表。
-       *
-       * - `ready` 由 Host 的 `status` 决定（`supported` 才允许提交 `config/select`）；planned 环境
-       *   仍可选择本地视图，走空白画布分支。
-       * - `testOnly` 行不进普通用户的下拉框（夹具环境由测试面自己渲染）。
-       * - catalog 还没读到时只保留 web，不凭本地表猜有哪些环境（读到后再展开）。
-       */
-      const ENVIRONMENTS = React.useMemo(() => {
-        const catalog = Array.isArray(hostConfig.state.catalog) ? hostConfig.state.catalog : [];
-        const rows = catalog
-          .filter((item) => item && typeof item.id === 'string' && item.id && item.testOnly !== true)
-          .map((item) => ({
-            id: item.id,
-            label: typeof item.label === 'string' && item.label ? item.label : item.id,
-            short: typeof item.short === 'string' && item.short ? item.short : item.id,
-            // `ready` 只表示"有 Agent 执行适配器"。视图能不能显示由 kind/视图表决定，两者不混。
-            ready: item.status === 'supported',
-            // `view` 行（默认视图）不是目标环境：它没有开关，永远可选。
-            kind: item.kind === 'view' ? 'view' : 'environment',
-            status: typeof item.status === 'string' ? item.status : 'planned',
-          }));
-        return rows.length ? rows : [{ id: 'default', label: '默认视图', short: '默认', ready: false, kind: 'view', status: 'empty' }];
-      }, [hostConfig.state.catalog]);
-      /**
-       * 组合框列出**空态视图 + 开关已打开的目标环境**（`environments.<id>.enabled`）。
-       *
-       * - 默认视图永远在：它是"没有目标"的合法落点，也是所有环境都关闭时唯一的选项。
-       * - 其他环境只看自己的开关，不再看"是否实现"：3D 这类只有视图的环境同样可以被选中并持久化。
-       * - 宿主配置还没读到时按可执行集合 + 默认视图兜底，免得一上来列表是空的。
-       */
-      const envEnabledList = React.useMemo(() => ENVIRONMENTS
-        .map((option) => {
-          if (option.kind === 'view') return Object.assign({}, option, { enabled: true });
-          const fromConfig = enabledFromConfig(hostConfig.state.config, option.id);
-          const enabled = fromConfig === null
-            ? (option.id === 'web' || (allowedEnvironments ? allowedEnvironments.indexOf(option.id) !== -1 : false))
-            : fromConfig;
-          return Object.assign({}, option, { enabled });
-        })
-        .filter((option) => option.enabled), [ENVIRONMENTS, hostConfig.state.config, allowedEnvironments]);
-      const envOptions = React.useMemo(() => (envEnabledList.length
-        ? envEnabledList
-        : ENVIRONMENTS.filter((option) => option.kind === 'view')
-          .map((option) => Object.assign({}, option, { enabled: true }))),
-      [envEnabledList, ENVIRONMENTS]);
-
-      /**
-       * 宿主解析出来的选择是唯一真值：会话/工作区存过什么就显示什么。
-       *
-       * 这里**不再**把面板往"宿主当前执行环境"拽——切到另一个工作区的会话时，那一边自己存着
-       * 自己的选择，面板跟着它走即可，而不是被强制切到某个目标环境（docs/debug-panel.md）。
-       */
-      const resolvedView = (hostResolved && typeof hostResolved.view === 'string' && hostResolved.view)
-        || resolvedEnvironment;
-      React.useEffect(() => {
-        if (!resolvedView) return;
-        setEnv((current) => (current === resolvedView ? current : resolvedView));
-      }, [resolvedView]);
-      // 已存的选择被设置页关掉开关后，Host 会解析成默认视图：本地跟着落回空态，避免组合框里
-      // 显示一个已经不存在的选项。env 仍在选项表里时不动它（不打断用户正在看的东西）。
-      React.useEffect(() => {
-        if (envOptions.some((option) => option.id === env)) return;
-        const fallback = envOptions.some((option) => option.id === resolvedView)
-          ? resolvedView
-          : ((envOptions.find((option) => option.kind === 'view') || envOptions[0] || {}).id || 'default');
-        setEnv(fallback);
-      }, [envOptions, env, resolvedView]);
+      const envOptions = (hostConfig.state.catalog?.length
+        ? hostConfig.state.catalog
+        : [{ id: 'default', label: '默认视图', kind: 'view' }])
+        .filter((option) => !option.testOnly || option.id === env)
+        .map((option) => ({
+          ...option,
+          selectable: option.kind === 'view' || hostResolved?.selectableEnvironments?.includes(option.id) === true,
+        }))
+        .filter((option) => option.selectable || option.id === env);
       const visibleRef = React.useRef(true);
       visibleRef.current = visible;
       const readyRef = React.useRef(false);
@@ -4229,9 +4476,7 @@ window.__ModuleLoader__.load({
           const text = code === 'TAB_LIMIT'
             ? '最多 4 个标签；请先关闭一个标签'
             : '新建标签失败，请稍后重试';
-          setTabNotice(text);
-          window.clearTimeout(tabNoticeTimerRef.current);
-          tabNoticeTimerRef.current = window.setTimeout(() => setTabNotice(''), 4000);
+          showTabNotice(text);
         });
       }
 
@@ -10127,73 +10372,49 @@ window.__ModuleLoader__.load({
         });
       }
 
-      /** 套用某环境的默认尺寸（只发布 width/height；scale 回落到共享比例）。 */
-      function applyEnvDefaultSize(next) {
-        const target = envDefaultSize(next);
-        const dirty = viewDirtyRef.current;
-        dirty.width = target.width;
-        dirty.height = target.height;
-        dirty.scale = null;
-        setWidth(String(target.width));
-        setHeight(String(target.height));
-        // 无视图环境只改本地布局：选择空白画布不得改写仍在运行的目标的视口。
-        if (hasExecutionView(next)) queueViewPatch({ width: target.width, height: target.height });
-        changePanMode(false);
-        changeFit(target.fit);
-      }
-      /**
-       * 用户 2026-11-03 第 3 条 + M4：切换运行环境先提交 Host 会话选择（POST /config/select，
-       * 带本面板 scope），成功后才改本地状态；失败保留旧值并显示错误，不静默切换。
-       * 未实现环境（!ready）仍不可选，也不会因为选择而启动任何探测。
-       */
+      const priorEnv = React.useRef(env);
+      React.useLayoutEffect(() => {
+        if (priorEnv.current === env) return;
+        priorEnv.current = env;
+        bumpPanelGeneration();
+        setMenu(false);
+        setAnnotShotNotice('');
+        setEnvNotice('');
+        setActiveViewId('primary');
+        if (VIEW_ONLY.has(env)) {
+          annotRetainDirty(true);
+          annotUnsubscribePublisher();
+          annotCandidateRef.current = null;
+          setBlenderStatus({ phase: 'idle' });
+        } else {
+          const target = envDefaultSize(env);
+          setWidth(String(target.width));
+          setHeight(String(target.height));
+          panModeRef.current = false;
+          setPanMode(false);
+          cancelPanDrag();
+          changeFit(target.fit);
+        }
+      }, [env]);
 
       function changeEnv(next) {
-        if (annotRef.current.on || envBusy) return;
-        const option = ENVIRONMENTS.find((item) => item.id === next);
-        if (!option) return;
-        if (next === env) return;
-        // 默认视图没有开关，永远可选；其他环境必须已在设置页启用。
-        if (option.kind !== 'view' && enabledFromConfig(hostConfig.state.config, next) === false) {
-          setEnvNotice('该目标环境还没有启用：请先在设置页打开它的开关');
-          return;
-        }
-        const config = hostConfig.state;
-        if (config.revision === null) {
-          setEnvNotice(config.loading
-            ? '正在读取宿主配置，请稍后重试'
-            : (config.error || '宿主未提供配置接口，无法保存视图选择'));
-          return;
-        }
+        if (annotRef.current.on || envBusy || !hostResolved || !sessionScope || next === env) return;
+        if (!envOptions.some((option) => option.id === next && option.selectable)) return;
         setEnvBusy(true);
         setEnvNotice('');
-        // 选择先落到 Host（会话 + 所属工作区），成功后才改本地视图：换工作区/换会话时读到的
-        // 就是各自存下的那一个，不会被"当前执行环境"重新拉走。
-        selectHostEnvironment(next, config.revision, scopeRef.current).then((payload) => {
+        selectHostEnvironment(next, hostConfig.state.revision, sessionScope).then((payload) => {
+          if (sessionScopeRef.current !== sessionScope) return;
           hostConfig.adopt(payload);
-          setEnvBusy(false);
-          // A new view instance: anything still in flight for the previous view must not be adopted.
-          bumpPanelGeneration();
-          setEnv(next);
-          setMenu(false);
-          setAnnotShotNotice('');
-          if (VIEW_ONLY.has(next)) {
-            annotRetainDirty(true);
-            annotUnsubscribePublisher();
-            annotCandidateRef.current = null;
-            setBlenderStatus({ phase: 'idle' });
-          } else {
-            // 有视图的环境与空态都按各自默认分辨率铺视图窗，公共视图组件才有真实尺寸可用。
-            applyEnvDefaultSize(next);
-          }
+          publishHostConfigChange();
         }).catch((error) => {
-          setEnvBusy(false);
+          if (sessionScopeRef.current !== sessionScope) return;
           if (error && error.code === 'CONFIG_CONFLICT') {
-            adoptHostConflict(hostConfig, error);
-            setEnvNotice('配置已被其他窗口修改（CONFIG_CONFLICT）；已按最新 revision 重新读取，本次切换未保存');
+            hostConfig.reload();
+            setEnvNotice('配置已被其他窗口修改，正在重新读取。请重试本次切换。');
             return;
           }
           setEnvNotice('保存视图选择失败：' + (configErrorText(error && error.message) || '未知错误'));
-        });
+        }).finally(() => { setEnvBusy(false); });
       }
       /**
        * 用户 2026-11-03 第 5/7 条：左侧四个分辨率预设不再只是宽高——点任一预设同时把 X/Y 归零，
@@ -10327,6 +10548,60 @@ window.__ModuleLoader__.load({
        * 目前只有 web 实现了视图；其余目标环境在表里缺席 → 走「视图层暂不支持」占位。
        * 接新环境时只加一项（或改成按宿主适配器声明注册），外壳不用动。
        */
+      function webNoticeBar() {
+        const configError = hostConfig.state.error;
+        const syncMessage = syncNotice && {
+          text: syncNotice.text, className: 'utb-sync-note', attrs: {
+            'data-utb-sync-state': syncNotice.kind, 'data-utb-sync-reason': String(syncNotice.reason || ''),
+          },
+        };
+        let notice;
+        let action;
+        if (syncNotice?.retry) {
+          notice = syncMessage;
+          action = h('button', { type: 'button', className: 'utb-sync-retry', onClick: retrySync }, '重试同步');
+        } else if (devtoolsNotice?.url) {
+          notice = { text: devtoolsNotice.message, className: 'utb-devtools-note' };
+          action = h('a', {
+            href: devtoolsNotice.url, target: '_blank', rel: 'noopener noreferrer',
+            onClick: () => setDevtoolsNotice(null),
+          }, '在新标签页打开调试工具');
+        } else if (configError || envNotice) {
+          notice = { text: configError || envNotice, attrs: { 'data-uts-config-error': configError ? 'read' : 'select' } };
+        } else if (error) {
+          notice = { text: error, className: 'utb-address-error' };
+        } else if (selectPop?.reason) {
+          notice = { text: '该下拉不支持浮层，请用键盘 ↑↓ + Enter', attrs: { 'data-utb-select-unsupported': selectPop.reason } };
+        } else if (tabNotice) {
+          notice = { text: tabNotice };
+        } else if (syncMessage) {
+          notice = syncMessage;
+        } else if (annotOn && annotShotNotice) {
+          notice = { text: annotShotNotice, attrs: { 'data-utb-annot-shot-notice': 'true' } };
+        } else if (pickStatus || pickOn) {
+          notice = {
+            text: pickStatus?.text || '选元素模式：点击画面中的元素加入聊天框 · 滚轮可滚动页面 · Esc 退出',
+            className: 'utb-pick-note', attrs: { 'data-utb-pick-status': pickStatus?.kind ?? 'mode' },
+          };
+        } else if (devtoolsNotice) {
+          notice = { text: devtoolsNotice.message, className: 'utb-devtools-note' };
+        } else if (latestPopupNotice) {
+          notice = {
+            text: '已阻止新页面：' + (POPUP_REASON_TEXT[latestPopupNotice.reason] || '来源或目标不允许'),
+            attrs: {
+              'data-utb-popup-notice': String(latestPopupNotice.reason || ''),
+              'data-utb-popup-notice-id': String(latestPopupNotice.id || ''),
+            },
+          };
+        }
+        return h('div', {
+          className: notice?.className ? 'utb-tab-note ' + notice.className : 'utb-tab-note',
+          role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true',
+          'data-utb-tab-notice': 'true', 'data-utb-tab-notice-state': notice ? 'text' : 'empty',
+          ...notice?.attrs,
+        }, h('span', { className: 'utb-tab-note-text', title: notice?.text }, notice?.text ?? ''), action);
+      }
+
       function webViewBody() {
         return [
 h('div', { className: 'utb-bar' },
@@ -10421,7 +10696,6 @@ h('div', { className: 'utb-bar' },
             title: pickOn ? '选择元素模式下不可调整尺寸（先退出选元素）' : '尺寸调整',
             'data-utb-size-entry': sizing ? 'on' : pickOn ? 'pick' : 'ready',
           }),
-          h('span', { className: 'utb-sr', role: 'alert' }, error || ''),
           button('选择元素发送到聊天框', h(IconInspect, null), togglePickMode, pickEntryDisabled, {
             ref: pickButtonRef,
             title: pickEntryTitle,
@@ -10443,62 +10717,8 @@ h('div', { className: 'utb-bar' },
               openUrl
                 ? h('a', { className: 'utb-menu-item', role: 'menuitem', href: openUrl, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' }, onClick: () => setMenu(false) }, '在默认浏览器中打开')
                 : h('button', { type: 'button', className: 'utb-menu-item', role: 'menuitem', disabled: true }, '在默认浏览器中打开')))),
-        // 提示横条常驻（用户 2026-11-19 要求）：容器与背景始终存在，占位高度固定，
-        // 只有**文字**会按计时自行消失。以前的 `tabNotice && ...` 让整条横条一起消失，
-        // 视图的高度随之跳动；现在横条是稳定的一行，内容为空时保留空行与分隔线。
-        h('div', {
-          className: 'utb-sync-note utb-tab-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-tab-notice': 'true',
-          'data-utb-tab-notice-state': tabNotice ? 'text' : 'empty',
-        }, h('span', { className: 'utb-tab-note-text' }, tabNotice || '')),
-        selectPop && selectPop.reason && h('div', {
-          className: 'utb-sync-note utb-select-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-select-unsupported': selectPop.reason,
-        }, '该下拉不支持浮层，请用键盘 ↑↓ + Enter'),
-        activeBusy && h('div', { className: 'utb-sync-note utb-agent-note', role: 'status', 'aria-live': 'polite', 'data-utb-agent-busy': 'true' }, 'Agent 正在操作此标签；预览继续，输入暂不可用'),
-        latestPopupNotice && h('div', {
-          className: 'utb-sync-note utb-popup-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-popup-notice': String(latestPopupNotice.reason || ''),
-          'data-utb-popup-notice-id': String(latestPopupNotice.id || ''),
-        }, h('span', null, '已阻止新页面：' + (POPUP_REASON_TEXT[latestPopupNotice.reason] || '来源或目标不允许'))),
-        // Local popup-blocked fallback: aria-live text + a real link that loads the same front end.
-        // No automatic retry, no Runtime lastError, no claim that DevTools connected.
-        devtoolsNotice && h('div', { className: 'utb-devtools-note', role: 'status', 'aria-live': 'polite' },
-          h('span', null, devtoolsNotice.message),
-          devtoolsNotice.url && h('a', {
-            href: devtoolsNotice.url,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            onClick: () => setDevtoolsNotice(null),
-          }, '在新标签页打开调试工具')),
-        syncNotice && h('div', {
-          className: 'utb-sync-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-sync-state': syncNotice.kind,
-          'data-utb-sync-reason': String(syncNotice.reason || ''),
-        },
-          h('span', null, syncNotice.text),
-          syncNotice.retry && h('button', {
-            type: 'button',
-            className: 'utb-sync-retry',
-            title: '重新请求画面同步',
-            onClick: retrySync,
-          }, '重试同步')),
         shellAnnotBar(),
         shellSizeBar(),
-        (pickOn || pickStatus) && h('div', {
-          className: 'utb-sync-note utb-pick-note',
-          role: 'status',
-          'aria-live': 'polite',
-          'data-utb-pick-status': pickStatus ? pickStatus.kind : 'mode',
-        }, pickStatus ? pickStatus.text : '选元素模式：点击画面中的元素加入聊天框 · 滚轮可滚动页面 · Esc 退出'),
         // The whole preview area swallows the host context menu (page clicks only); see
         // onFrameContextMenu. Outside this element the host menu keeps its normal behaviour.
         h('div', { className: 'utb-stage', ref: setWebStage, onContextMenu: onFrameContextMenu },
@@ -10771,17 +10991,13 @@ h('div', { className: 'utb-bar' },
                     title: pickOverlay.selector || pickOverlay.label,
                     style: { left: pickTagNow.left, top: pickTagNow.top },
                   }, pickOverlay.label) : null) : null)
-              : h('div', { className: 'utb-empty' },
-                h('strong', null, '正在启动内嵌浏览器'),
-                '首次打开需要启动无头 Chromium，通常一两秒；完成后这里会显示实时画面。'))
+              : null)
             : h('div', { className: 'utb-empty' },
               h('strong', null, '预览网页'),
-              error
-                ? h('span', { role: 'alert', className: 'utb-empty-error' }, error)
-                : '在上方输入 HTTP 或 HTTPS 网址。页面由内嵌的无头浏览器渲染，不会抢占桌面焦点；尺寸模式可模拟 393 × 852 等移动视口。')),
+              '在上方输入 HTTP 或 HTTPS 网址。页面由内嵌的无头浏览器渲染，不会抢占桌面焦点；尺寸模式可模拟 393 × 852 等移动视口。')),
         ];
       }
-      const envOption = ENVIRONMENTS.find((item) => item.id === env) || { id: env, label: env, short: env };
+      const envOption = envOptions.find((item) => item.id === env) ?? { id: env, label: env, short: env };
       const envViewTitle = (envOption.short || envOption.label || env) + ' · 调试视图';
       const envViewSupported = hasEnvironmentView(env);
 
@@ -10802,9 +11018,8 @@ h('div', { className: 'utb-bar' },
                 h('circle', { cx: 6.6, cy: 7.5, r: .8, fill: 'currentColor', stroke: 'none' }))),
             h('div', { className: 'utb-noview-text' },
               h('strong', null, '默认视图'),
-              h('p', null, '当前没有选择目标环境，这里是公共视图组件的空态画布。'),
-              h('p', { className: 'utb-noview-hint' }, '在右上角的组合框里选一个已启用的目标环境即可开始调试。'),
-              h('p', { className: 'utb-noview-hint' }, '新会话、以及还没有存过选择的会话会落在这里；选择会按会话保存。')));
+              h('p', null, '当前会话没有选中的目标环境。'),
+              h('p', { className: 'utb-noview-hint' }, '可在右上角选择已启用的目标环境。')));
         }
         return h('div', { className: 'utb-noview', 'data-utb-noview': env },
           h('span', { className: 'utb-noview-icon', 'aria-hidden': true },
@@ -10894,7 +11109,7 @@ h('div', { className: 'utb-bar' },
             disabled: !annotReady || annotShotBusy,
             onClick: captureAnnotationShot,
           }, annotShotBusy ? '截图中…' : '截图'),
-          annotShotNotice && h('span', {
+          !envHasFeature(env, 'noticeBar') && annotShotNotice && h('span', {
             className: 'utb-annot-sync',
             role: 'status',
             'aria-live': 'polite',
@@ -11057,10 +11272,18 @@ h('div', { className: 'utb-bar' },
       function shellStatusBar() {
         const blenderActivity = blenderSizeError || (blenderStatus.phase === 'error' ? 'Blender · 视口不可用'
           : blenderStatus.width ? 'Blender · 可操作' : 'Blender · 连接中');
+        const showWebStatus = envHasFeature(env, 'noticeBar');
+        const agentBusy = showWebStatus && activeBusy;
+        const controlMode = agentBusy || remote.mode === 'agent' ? 'agent' : mode;
+        const webActivity = agentBusy ? '预览继续，输入暂不可用'
+          : showWebStatus && activeUrl && !shot ? '等待浏览器画面…' : remote.activity || activity;
+        const statusActivity = blenderView ? blenderActivity : webActivity;
         return h('div', { className: 'utb-status' },
-          h('span', { className: 'utb-mode', 'data-mode': mode, title: '当前控制权归属' },
-            h('span', { className: 'utb-dot', 'aria-hidden': true }),
-            blenderView ? (annotOn ? '标注中' : '预览') : MODE_LABEL[remote.mode === 'agent' ? 'agent' : mode]),
+          blenderView
+            ? h(BlenderControlStatus, { scope: blenderSessionScope ?? blenderRecentScope, status: blenderStatus, annotating: annotOn })
+            : h('span', { className: 'utb-mode', 'data-mode': controlMode, title: '当前控制权归属' },
+              h('span', { className: 'utb-dot', 'aria-hidden': true }),
+              MODE_LABEL[controlMode]),
           h('span', { className: 'utb-sep', 'aria-hidden': true }),
           blenderView
             ? h('span', { className: 'utb-perf', title: '实际图像分辨率、最近一帧加载耗时及近一秒显示帧数' },
@@ -11085,10 +11308,10 @@ h('div', { className: 'utb-bar' },
             style: { display: annotSyncText ? 'inline' : 'none' },
           }, annotSyncText),
           h('span', { className: 'utb-gap' }),
-          h('span', { className: 'utb-activity', role: blenderView ? 'status' : undefined,
+          h('span', { className: 'utb-activity', role: 'status',
             'data-utb-blender-state': blenderView ? blenderStatus.phase : undefined,
-            title: !blenderView && remote.activity ? `运行时：${remote.activity}` : '视图状态' },
-            blenderView ? blenderActivity : remote.activity || activity));
+            'data-utb-agent-busy': agentBusy ? 'true' : undefined,
+            title: statusActivity }, statusActivity));
       }
 
       /**
@@ -11595,21 +11818,18 @@ h('div', { className: 'utb-bar' },
               className: 'utb-select',
               value: env,
               'aria-label': '选择运行环境',
-              disabled: annotOn || envBusy,
+              disabled: annotOn || envBusy || !sessionScope || !hostResolved,
               title: envBusy ? '正在提交到宿主…' : (hostConfig.state.error || undefined),
               'data-utb-env-busy': envBusy ? 'true' : 'false',
               onChange: (e) => changeEnv(e.target.value),
-              // 打开下拉时重读一次：另一个窗口改了开关，这里也能立刻看到最新的可选项
-              onFocus: () => { if (hostConfig && typeof hostConfig.reload === 'function') hostConfig.reload(); },
-            // 没有视图的环境也允许选：选中后渲染空态（只切视图，不写宿主配置）。
-            // 只有“有视图但宿主不允许执行”的环境才禁用。
             }, envOptions.map((option) => h('option', {
               key: option.id,
               value: option.id,
-              'data-utb-env-enabled': 'true',
+              disabled: !option.selectable,
+              'data-utb-env-enabled': String(option.selectable),
             }, option.label))),
             h('span', { className: 'utb-env-caret', 'aria-hidden': true }, h(IconChevron, null))),
-          (hostConfig.state.error || envNotice) ? h('span', {
+          !envHasFeature(env, 'noticeBar') && (hostConfig.state.error || envNotice) ? h('span', {
             className: 'utb-env-error',
             role: 'alert',
             'data-uts-config-error': hostConfig.state.error ? 'read' : 'select',
@@ -11617,6 +11837,7 @@ h('div', { className: 'utb-bar' },
           }, hostConfig.state.error || envNotice) : null),
                   envViewRows[0],
                   shellTabsBar(envTabs, tabsVisible),
+                  envHasFeature(env, 'noticeBar') && webNoticeBar(),
                   ...envViewRows.slice(1),
                   shellStatusBar());
     }
@@ -12215,6 +12436,7 @@ h('div', { className: 'utb-bar' },
       'blocked-by-stage-1': '第 1 段未通过，这一段没执行',
       'blocked-by-stage-2': '第 2 段未通过，这一段没执行',
       'environment-has-no-execution-adapter': '该环境只有视图（`status: view`），没有 Agent 执行适配器',
+      'environment-unsupported': '当前版本还没有接入该目标环境',
       'blocked-by-stage-3': '第 3 段未通过，这一段没执行',
       'stage-timeout': '这一段超时，没拿到结果',
       'target-list-failed': '读取标签页列表失败',
@@ -12847,6 +13069,7 @@ h('div', { className: 'utb-bar' },
           error: '宿主未提供配置接口（响应缺少 revision）',
         });
       }
+      if (previous.revision !== null && revision < previous.revision) return previous;
       const readiness = payload.readiness !== undefined ? normalizeReadiness(payload.readiness) : previous.readiness;
       const checkedAt = payload.readiness && payload.readiness.checkedAt
         ? String(payload.readiness.checkedAt)
@@ -12999,6 +13222,8 @@ h('div', { className: 'utb-bar' },
       }, [load, pollMs]);
       const reload = React.useCallback(() => load(undefined), [load]);
       const adopt = React.useCallback((payload) => {
+        // Discard GETs started before a successful write was adopted.
+        epochRef.current += 1;
         const next = mergeHostConfig(stateRef.current, payload);
         setState(next);
         return next;

@@ -154,7 +154,7 @@ test('面板表（视图 / 标签 / 能力 / 默认尺寸 / 设置页分组 / �
   const groupsBlock = clientSource.slice(groupsAt, clientSource.indexOf('\n    ];', groupsAt));
   record('TARGET_ENV_GROUPS', [...groupsBlock.matchAll(/\n        id: '([\w-]+)', title:/gu)].map((match) => match[1]));
 
-  const initial = /const \[env, setEnv\] = React\.useState\('([\w-]+)'\);/u.exec(clientSource);
+  const initial = /const env = hostResolved\?\.environment \?\? '([\w-]+)'/u.exec(clientSource);
   assert.ok(initial, '缺少默认环境状态');
   record('默认环境', [initial[1]]);
 
@@ -183,31 +183,23 @@ test('旧词表残留为零：linux / miniprogram 不再作为环境 id 出现',
     '面板默认状态仍指向旧 id');
 });
 
-test('面板确实按 catalog 派生选项：testOnly 过滤、未知状态降级为 planned、标签随行', () => {
-  const memo = /const ENVIRONMENTS = React\.useMemo\(\(\) => \{([\s\S]*?)\n      \}, \[hostConfig\.state\.catalog\]\);/u.exec(clientSource);
-  assert.ok(memo, '找不到按 catalog 派生的选项表');
-  const derive = (hostConfig) => new Function('hostConfig', 'return (() => {' + memo[1] + '\n      });')(hostConfig)();
-  const options = derive({
-    state: {
-      catalog: [
-        { id: 'web', label: 'Web 视图', short: 'Web', status: 'supported', testOnly: false },
-        { id: 'android', label: 'Android 视图', short: 'Android', status: 'planned', testOnly: false },
-        // An unknown status must never be promoted to executable.
-        { id: 'future', label: '未来视图', short: '未来', status: 'experimental', testOnly: false },
-        // A fixture is announced but not offered to the production selector.
-        { id: 'fake', label: '测试夹具环境', short: 'Fake', status: 'supported', testOnly: true },
-      ],
-    },
-  });
-  assert.deepEqual(options.map((row) => row.id), ['web', 'android', 'future'],
-    'testOnly 必须被过滤，其余按目录顺序保留');
-  assert.equal(options[0].ready, true, 'supported 环境可执行');
-  assert.equal(options[1].ready, false, 'planned 环境不可执行');
-  assert.equal(options[2].ready, false, '未知状态必须降级为不可执行，不能猜成 supported');
-  assert.equal(options[1].label, 'Android 视图');
-  assert.equal(options[1].short, 'Android');
-  // No catalog yet (first paint / old Host): 只有空态视图，不凭本地表猜环境。
-  assert.deepEqual(derive({ state: { catalog: [] } }).map((row) => row.id), ['default']);
+function panelOptions(catalog, env = 'default', selectableEnvironments = []) {
+  const source = /const envOptions = ([\s\S]*?);/u.exec(clientSource);
+  assert.ok(source, '找不到按 catalog 派生的选项表');
+  return new Function('hostConfig', 'env', 'hostResolved', 'return ' + source[1])(
+    { state: { catalog } }, env, { selectableEnvironments },
+  );
+}
+
+test('面板按 Host 目录和可用性呈现选项，并保留临时不可用的当前环境', () => {
+  const catalog = environmentCatalog();
+  const options = panelOptions(catalog, 'web', ['three-d', 'fake']);
+  assert.deepEqual(options.map(({ id }) => id), ['default', 'web', 'three-d']);
+  assert.equal(options[0].selectable, true);
+  assert.equal(options[1].selectable, false);
+  assert.equal(options[1].label, catalog.find((row) => row.id === 'web').label);
+  assert.equal(options[2].selectable, true);
+  assert.deepEqual(panelOptions([]).map(({ id }) => id), ['default']);
 });
 
 test('面板必须原样保留 catalog 的 kind/status：丢字段会让默认视图被过滤掉', () => {
@@ -226,10 +218,7 @@ test('面板必须原样保留 catalog 的 kind/status：丢字段会让默认�
   assert.equal(normalize({ id: 'future', status: 'experimental' }).status, 'planned');
 
   // 用归一化后的行跑一遍组合框派生：默认视图必须出现在选项里，且排在与 catalog 一致的位置。
-  const memo = /const ENVIRONMENTS = React\.useMemo\(\(\) => \{([\s\S]*?)\n      \}, \[hostConfig\.state\.catalog\]\);/u.exec(clientSource);
-  assert.ok(memo, '找不到组合框的选项派生');
-  const derive = (rows) => new Function('hostConfig', 'return (() => {' + memo[1] + '\n      });')({ state: { catalog: rows } })();
-  const options = derive(environmentCatalog().map((row) => normalize(row)));
+  const options = panelOptions(environmentCatalog().map(normalize), 'default', ['web']);
   assert.equal(options[0].id, ENVIRONMENTS.DEFAULT, '默认视图必须是第一项');
   assert.equal(options[0].kind, 'view');
   assert.ok(options.some((option) => option.id === ENVIRONMENTS.WEB), 'Web 视图仍在选项里');

@@ -100,7 +100,7 @@ export async function runPanelSelectChecks(api) {
   check('S10a', 'Escape dismisses the outside hint', await pageEvaluate(`!document.querySelector('[data-utb-select-unsupported]')`), true, true);
   await clickControl('multiple');
   await waitFor(() => pageEvaluate(`!!document.querySelector('[data-utb-select-unsupported]')`), {label:'hint can trigger after dismissal'});
-  check('S10b', 'hint may trigger again after dismissal', await pageEvaluate(`document.querySelector('[data-utb-select-unsupported]')!==window.__selectHintRepeat.notice`), true, true);
+  check('S10b', 'hint reuses the fixed row after dismissal', await pageEvaluate(`document.querySelector('[data-utb-select-unsupported]')===window.__selectHintRepeat.notice`), true, true);
   await open('space');
   check('S10c', 'normal select can still open while an unsupported hint is visible', await pageEvaluate(`!document.querySelector('[data-utb-select-unsupported]') && !!document.querySelector('[data-utb-select-pop]')`), true, true);
   await hostEvalJson(`document.getElementById('duplicate').focus()`);

@@ -125,6 +125,8 @@
       }, [load, pollMs]);
       const reload = React.useCallback(() => load(undefined), [load]);
       const adopt = React.useCallback((payload) => {
+        // Discard GETs started before a successful write was adopted.
+        epochRef.current += 1;
         const next = mergeHostConfig(stateRef.current, payload);
         setState(next);
         return next;

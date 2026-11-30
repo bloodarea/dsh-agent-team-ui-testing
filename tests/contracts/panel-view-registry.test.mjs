@@ -28,14 +28,10 @@ test('目标环境清单来自 Host catalog，面板不再维护静态表', () =
   // 面板还宣告了六个 Host 压根没登记的环境）。id 与显示名只能来自 GET /config 的 catalog。
   assert.equal(/const ENVIRONMENTS = \[\s*\{ id: '/u.test(clientSource), false,
     '面板又出现静态环境数组：id 必须来自 Host catalog');
-  const block = /const ENVIRONMENTS = React\.useMemo\(\(\) => \{([\s\S]*?)\}, \[hostConfig\.state\.catalog\]\);/u.exec(clientSource);
-  assert.ok(block, '缺少按 catalog 派生的 ENVIRONMENTS');
+  const block = /const envOptions = ([\s\S]*?);/u.exec(clientSource);
+  assert.ok(block, '缺少按 catalog 派生的环境选项');
   assert.ok(block[1].includes('hostConfig.state.catalog'), '没有读主机目录');
-  assert.ok(block[1].includes('item.testOnly !== true'), 'testOnly 环境不能进普通下拉框');
-  assert.ok(block[1].includes("ready: item.status === 'supported'"),
-    'ready 必须由 Host 的实现状态决定，面板不得自行判断');
-  assert.ok(block[1].includes('item.label') && block[1].includes('item.short'),
-    '标签与短名也要来自目录，否则又是一份本地词表');
+  assert.ok(block[1].includes('hostResolved?.selectableEnvironments'), '可用性必须由 Host 判定');
 });
 
 test('视图注册表按环境查表，Web 与 3D 各有正文', () => {
@@ -57,8 +53,8 @@ test('正文由注册表分发，缺席时渲染公共空白画布与工具栏',
   for (const name of ['shellBarPublic', 'shellAnnotBar', 'shellSizeBar', 'shellBlankStage']) {
     assert.ok(fallback[1].includes(name + '()'), '公共回退缺少 ' + name);
   }
-  assert.ok(clientSource.includes('envViewRows[0],\n                  shellTabsBar(envTabs, tabsVisible),\n                  ...envViewRows.slice(1),'),
-    '根壳没有保持工具栏、公共标签栏、环境正文的行顺序');
+  assert.match(clientSource, /envViewRows\[0\],\s+shellTabsBar\(envTabs, tabsVisible\),\s+envHasFeature\(env, 'noticeBar'\) && webNoticeBar\(\),\s+\.\.\.envViewRows\.slice\(1\),/u,
+    '根壳没有保持工具栏、公共标签栏、提示行、环境正文的行顺序');
   assert.ok(clientSource.includes('视图层暂不支持'), '占位缺少主文案');
   assert.ok(clientSource.includes('适配器未接入'), '占位缺少原因说明');
   assert.ok(clientSource.includes("className: 'utb-noview'"), '占位缺少容器类名');
@@ -86,7 +82,7 @@ test('占位样式必须在面板自己的样式表里（放错表就不会生�
 });
 
 test('无头/有头切换与 DevTools 由环境能力表决定，外壳不写环境 id', () => {
-  assert.ok(clientSource.includes('const ENV_FEATURES = { web: { devtools: true, displayMode: true } };'),
+  assert.ok(clientSource.includes('const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true } };'),
     '缺少环境能力表');
   assert.ok(clientSource.includes("envHasFeature(env, 'displayMode') && envViewSupported && h('div', {"),
     '运行模式切换没有跟随环境能力');
@@ -98,33 +94,11 @@ test('无头/有头切换与 DevTools 由环境能力表决定，外壳不写环
 });
 
 test('组合框 = 空态视图 + 开关已打开的目标环境，选择一律先落 Host', () => {
-  // 选项 = 空态视图恒在 + 开关为 true 的环境过滤后的结果。
-  assert.ok(clientSource.includes('const fromConfig = enabledFromConfig(hostConfig.state.config, option.id);'),
-    '组合框没有读每个环境的总开关');
-  assert.ok(clientSource.includes("if (option.kind === 'view') return Object.assign({}, option, { enabled: true });"),
-    '默认视图必须恒在选项表里（它没有开关）');
-  assert.ok(clientSource.includes('.filter((option) => option.enabled), [ENVIRONMENTS, hostConfig.state.config, allowedEnvironments]);'),
-    '组合框没有把未启用的环境过滤掉');
-  assert.ok(!clientSource.includes("option.label + '（未启用）'"),
-    '还在用「（未启用）」占位，而不是直接不列出来');
-
-  // 选中项被关掉时落到空态，不出现空值，也不再"退回宿主执行环境"。
-  assert.ok(clientSource.includes('已存的选择被设置页关掉开关后，Host 会解析成默认视图'),
-    '缺少"选中项被禁用 → 默认视图"的兜底');
-
-  // 任何选择（含纯视口与空态）都必须先落 Host：不再有"只切本地、不写宿主"的分支。
-  const changeEnv = /function changeEnv\(next\) \{[\s\S]*?\n      \}/u.exec(clientSource);
-  assert.ok(changeEnv, '缺少 changeEnv');
-  assert.ok(changeEnv[0].includes('selectHostEnvironment(next, config.revision, scopeRef.current)'),
-    'changeEnv 必须把选择提交给 Host');
-  assert.equal(/if \(!hasExecutionView\(next\)\)/.test(changeEnv[0]), false,
-    'changeEnv 不应再按"有没有执行视图"分叉：选择要持久化');
-
-  // 空态视图有自己的文案与标记，并且说明它是正常状态。
+  assert.ok(clientSource.includes("const env = hostResolved?.environment ?? 'default';"));
+  assert.ok(clientSource.includes('selectHostEnvironment(next, hostConfig.state.revision, sessionScope)'),
+    '切换必须按会话提交给 Host，即使当前标签是 Web 弹窗');
   assert.ok(clientSource.includes("'data-utb-default-view': 'true'"), '缺少默认视图的空态标记');
   assert.ok(clientSource.includes("h('strong', null, '默认视图')"), '默认视图空态没有标题');
-  assert.ok(clientSource.includes('新会话、以及还没有存过选择的会话会落在这里；选择会按会话保存。'),
-    '空态没有说明何时会出现');
 });
 
 test('设置页总开关直接提交宿主（Host 允许启用 planned 环境）', () => {
@@ -181,11 +155,11 @@ test('视口写入只有一个闸口，且无视图环境直接丢弃补丁', ()
     '第二条写入只应是旧宿主导航兼容路径');
 });
 
-test('切换环境的默认尺寸：无视图环境只改本地布局', () => {
-  const fn = /function applyEnvDefaultSize\(next\) \{[\s\S]*?\n      \}/u.exec(clientSource);
-  assert.ok(fn, '缺少 applyEnvDefaultSize');
-  assert.ok(/if \(hasExecutionView\(next\)\) queueViewPatch\(/u.test(fn[0]),
-    '默认尺寸必须按"该环境有没有视图"决定是否发布');
+test('环境同步只切视图和本地尺寸', () => {
+  const transition = /if \(priorEnv\.current === env\) return;[\s\S]*?\}, \[env\]\);/u.exec(clientSource);
+  assert.ok(transition, '缺少会话环境变化后的面板同步');
+  assert.ok(transition[0].includes('envDefaultSize(env)'));
+  assert.ok(!transition[0].includes('queueViewPatch('), '同步视图时不能改动目标尺寸');
 });
 
 test('帧传输与状态轮询由视图通道统一持有，并按视图是否实现来挂载', () => {
@@ -220,10 +194,8 @@ test('空白画布只画本地内容：不取页面截图、不发布视口', ()
 test('面板实例代次在换视图时递增：换环境（有/无视图）与换作用域都算新实例', () => {
   assert.ok(clientSource.includes('const panelGenerationRef = React.useRef(0);'), '缺少面板实例代次');
   assert.ok(clientSource.includes('const bumpPanelGeneration = () => { panelGenerationRef.current += 1; };'));
-  const changeEnv = /function changeEnv\(next\) \{[\s\S]*?\n      \}/u.exec(clientSource);
-  assert.ok(changeEnv, '缺少 changeEnv');
-  const bumps = [...changeEnv[0].matchAll(/bumpPanelGeneration\(\)/gu)].length;
-  assert.ok(bumps >= 1, '宿主确认后的视图切换必须递增代次');
+  const transition = /if \(priorEnv\.current === env\) return;[\s\S]*?\}, \[env\]\);/u.exec(clientSource);
+  assert.ok(transition?.[0].includes('bumpPanelGeneration()'), '宿主确认后的视图切换必须递增代次');
   const scopeBlock = clientSource.slice(clientSource.indexOf('if (scopeTokenRef.current !== scopeKey) {'),
     clientSource.indexOf('const scopeEpoch = scopeEpochRef.current;'));
   assert.ok(scopeBlock.includes('bumpPanelGeneration()'), '作用域/绑定切换也要递增代次');
