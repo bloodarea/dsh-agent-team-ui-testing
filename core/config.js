@@ -755,8 +755,8 @@ function agentSessionId(agent) {
  * its raw config entry.
  *
  * 视图选择链（见 `docs/debug-panel.md`）：`session.view` > 旧字段 `session.environment` > 父会话的
- * 有效选择 > `workspace.view` > 旧字段 `workspace.environment` > 默认视图。没有选择不是"回退到
- * web"：空态就是 `ENVIRONMENTS.DEFAULT`，所以第一次打开会话/新会话落在默认视图。
+ * 有效选择 > `workspace.view` > 旧字段 `workspace.environment` > `global.view` > 默认视图。
+ * 没有保存或继承到选择时使用 `ENVIRONMENTS.DEFAULT`。
  * 选择不可用（planned 或环境开关关着）时落到默认视图，并把被拒的值写进
  * `source.rejectedEnvironment`（绝不静默顶替）。
  *
@@ -882,9 +882,7 @@ export function resolveSnapshot(config, { agent = null, workspaceKey = null, env
       parent = selectForSession(parentId, null, depth + 1, nextSeen);
     }
 
-    // 视图选择链：本会话的 view > 旧字段 environment > 父会话的有效选择 > 工作区 view >
-    // 工作区旧字段 > 默认视图。**没有全局兜底**：新会话/没有选择时就是空态，而不是"碰巧启用
-    // 的 Web"——这正是用户要的"第一次打开会话落在默认视图"。
+    // 会话的显式选择优先，未选择时沿父会话、工作区和全局视图继承。
     let view;
     let environmentSource;
     if (overrideEnvironment !== null) {
@@ -899,11 +897,8 @@ export function resolveSnapshot(config, { agent = null, workspaceKey = null, env
     } else if (parent !== null) {
       view = parent.environment;
       environmentSource = parent.environmentSource;
-    } else if (workspace?.view !== undefined) {
-      view = workspace.view;
-      environmentSource = 'workspace';
-    } else if (workspace?.environment !== undefined) {
-      view = workspace.environment;
+    } else if (workspace?.view !== undefined || workspace?.environment !== undefined) {
+      view = workspace.view ?? workspace.environment;
       environmentSource = 'workspace';
     } else if (normalized.global.view !== undefined) {
       view = normalized.global.view;

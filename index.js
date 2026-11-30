@@ -26,7 +26,7 @@ import { createWebToolSurface } from './targets/web/tools.js';
 import { createWebInvoker } from './targets/web/invoke.js';
 import { createWebRoutes } from './targets/web/routes.js';
 import { createBlenderViewport, encodeViewportResponse, parseViewportRequest } from './targets/three-d/runtime.js';
-import { listBlenderProjects, resolveBlenderProject } from './targets/three-d/projects.js';
+import { createBlenderProjectDirectory, listBlenderProjects, readBlenderProjectPreview, resolveBlenderProject } from './targets/three-d/projects.js';
 import { readBlenderReference, referenceError } from './targets/three-d/references.js';
 import { createWebFramePush } from './targets/web/frame-transport.js';
 import { createWebTransition } from './targets/web/transition.js';
@@ -45,7 +45,7 @@ import { createBlenderCapture } from './targets/three-d/tools.js';
 import { ArtifactStore, SpecStore } from './targets/three-d/spec/index.js';
 import { safeDirectory } from './targets/three-d/spec/disk.js';
 import { createFakeEnvironmentEntry } from './targets/fake/environment.js';
-import { createToolDisclosure, DISCOVERY_TOOL, DIAGNOSTIC_TOOLS as DISCLOSURE_DIAGNOSTIC_TOOLS } from './integration/tool-disclosure.js';
+import { createToolDisclosure, DISCOVERY_TOOL, DIAGNOSTIC_TOOLS as DISCLOSURE_DIAGNOSTIC_TOOLS, ENVIRONMENT_SWITCH_TOOL } from './integration/tool-disclosure.js';
 import { nowMonoMs } from './core/clock.js';
 import { webProviderSupport } from './core/config.js';
 import {
@@ -682,7 +682,7 @@ export function apply(ctx) {
   const environments = createEnvironmentDirectory({ log });
   environments.register(createWebEnvironmentEntry({ log, BrowserError, registry, webTabsLimits }));
   environments.register(createFakeEnvironmentEntry({ log }));
-  environments.register(createBlenderEnvironmentEntry({
+  const blenderEnvironment = createBlenderEnvironmentEntry({
     log, getViewport: () => blenderViewport, getDisclosure: () => disclosure,
     getArtifactStore: () => blenderArtifactStore, getSpecStore: () => blenderSpecStore,
     capture: createBlenderCapture({ getViewport: () => blenderViewport, getArtifactStore: () => blenderArtifactStore }),
@@ -714,7 +714,11 @@ export function apply(ctx) {
       }
       return workspaceId && blenderWorkspaceExists(ctx, workspaceId) ? { workspaceId } : null;
     },
-  }));
+  });
+  environments.register(blenderEnvironment);
+  const blenderPanelControl = blenderEnvironment.tools.find(tool => tool.name === 'blender_control');
+  const blenderPanelView = blenderEnvironment.tools.find(tool => tool.name === 'blender_view');
+  const blenderPanelProject = blenderEnvironment.tools.find(tool => tool.name === 'blender_project');
   // Cross-environment composition root (M2/M3): authoritative config, adapter registry, tool
   // admission, per-execution adapter dispatch, readiness and Skill discovery. It resolves the
   // environment implementations from `environments`; the Web runtime stays in this bundle.
@@ -732,7 +736,8 @@ export function apply(ctx) {
    */
   const disclosure = createToolDisclosure({
     snapshotForAgent: (agent) => crossEnvironment.snapshotForAgent(agent),
-    environmentAdmitted: (agent, name) => name === DISCOVERY_TOOL || crossEnvironment.toolAdmitted(agent, name),
+    environmentAdmitted: (agent, name) => name === DISCOVERY_TOOL || name === ENVIRONMENT_SWITCH_TOOL
+      || crossEnvironment.toolAdmitted(agent, name),
     scopeVisible: (agent, name) => {
       const tools = ctx.tools;
       if (!tools || typeof tools.get !== 'function') return true;
@@ -747,6 +752,43 @@ export function apply(ctx) {
     ErrorClass: BrowserError,
   });
   ctx.effect(() => () => disclosure.dispose(), 'ui-testing: tool disclosure');
+  /**
+   * `environment_switch` — the Agent-side twin of the session debug panel selector.
+   *
+   * It is deliberately host-local (registered here, not by any environment): it has to answer in
+   * the empty `default` view and while an environment is disabled, because those are exactly the
+   * states an Agent needs to switch *out of*. `list` reports what this Agent may select; `select`
+   * writes the same fact the panel writes, so both surfaces agree.
+   */
+  const environmentSwitchTool = {
+    name: ENVIRONMENT_SWITCH_TOOL,
+    description: '查看并切换本会话的目标环境，与调试面板右上角的选择器同步。'
+      + 'action=list 返回当前选择、每个环境能否切换以及配置的运行实现；action=select 传入 web、three-d 或 default 等环境 id。'
+      + '具体浏览器等运行实现由设置页配置，当前不可用的环境会被拒绝。'
+      + '切换仅保存配置，后续工具调用使用新环境；工具在 default 空视图也可用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'select'], description: 'list 只读；select 写入本会话的环境选择' },
+        environment: { type: 'string', description: '仅 select：目标环境 id（web / three-d / default …）' },
+        expectedRevision: { type: 'integer', description: '仅 select：可选，配置 revision 的乐观并发校验' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    output: { schema: { type: 'object' }, render: (args, value) => text(value) },
+    execute(args, agent) {
+      const action = String((args && args.action) || 'list');
+      if (action === 'list') return crossEnvironment.environmentChoices(agent);
+      if (action === 'select') {
+        return crossEnvironment.selectEnvironmentForAgent(agent, {
+          environment: args && args.environment,
+          expectedRevision: args && args.expectedRevision,
+        });
+      }
+      throw new BrowserError('INVALID_ARGUMENT', 'action 必须是 list 或 select', { field: 'action' });
+    },
+  };
   // Independent HTTP client: shares only the collected host origins, never a page runtime.
   const httpClient = new HttpClient({ origins: () => [...origins] });
   // Web dispatch pipeline: page resolution, queue, lease, dispatch-time re-check and handler
@@ -1019,12 +1061,16 @@ export function apply(ctx) {
         if (status) { scopeAuthError(res, status); return; }
       }
       const blenderProjects = action === '/blender/projects' && req.method === 'GET';
+      const blenderProjectPreview = action === '/blender/project-preview' && req.method === 'GET';
+      const blenderProjectDirectory = action === '/blender/project-directory' && req.method === 'POST';
       const blenderReferences = action === '/blender/references' && ['GET', 'POST'].includes(req.method);
       const blenderReferenceImage = ['GET', 'DELETE'].includes(req.method) && /^\/blender\/references\/([1-9][0-9]{0,15})$/u.exec(action);
       const blenderFrame = action === '/blender/frame' && req.method === 'POST';
-      if (blenderProjects || blenderReferences || blenderReferenceImage || blenderFrame) {
+      const blenderControl = action === '/blender/control' && req.method === 'POST';
+      if (blenderProjects || blenderProjectPreview || blenderProjectDirectory || blenderReferences || blenderReferenceImage || blenderFrame || blenderControl) {
         if (!scoped) { scopeAuthError(res, 401); return; }
         const viewportScope = parseHttpScope(req);
+        if ((blenderControl || blenderFrame || blenderProjectDirectory) && viewportScope.mode !== 'session') { scopeAuthError(res, 403); return; }
         if (rejectBlenderRequest(res)) return;
         const controller = new AbortController();
         const onClose = () => controller.abort();
@@ -1033,7 +1079,48 @@ export function apply(ctx) {
           const frameRequest = blenderFrame ? parseViewportRequest(await readJson(req)) : null;
           const workspaceSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
           const workspace = await resolveBlenderWorkspace(ctx, viewportScope, workspaceSignal);
+          if ((blenderControl || blenderFrame || blenderProjectDirectory) && !workspace) { scopeAuthError(res, 403); return; }
           if (res.destroyed || rejectBlenderRequest(res, workspace)) return;
+          let panelExec;
+          if (blenderControl || blenderFrame || blenderProjectDirectory) {
+            const agents = hostService(ctx, 'agents');
+            // A real Host registry must return its exact native Agent object. Only a Host
+            // without that service uses the existing standalone/degraded identity path.
+            const agent = typeof agents?.get === 'function' ? agents.get(viewportScope.sessionId)
+              : { id: viewportScope.sessionId };
+            if (!agent) { scopeAuthError(res, 403); return; }
+            panelExec = { agent, signal: controller.signal };
+            const principal = resolveToolPrincipal(ctx, panelExec);
+            const callerWorkspace = await resolveBlenderWorkspace(ctx, { mode: 'session', sessionId: principal.actorSessionId }, workspaceSignal);
+            if (!callerWorkspace || callerWorkspace.key !== workspace.key) { scopeAuthError(res, 403); return; }
+          }
+          const readPanelControl = async () => {
+            const state = await blenderPanelControl.execute({ action: 'status', resource: 'scene' }, panelExec);
+            const projects = await blenderPanelProject.execute({ action: 'list' }, panelExec);
+            const live = projects.data?.projects?.[0]?.live;
+            if (!live) throw referenceError('CAPABILITY_UNAVAILABLE', '当前工作区没有可读回的 Blender 实例。', 501);
+            const view = await blenderPanelView.execute({ action: 'get', live }, panelExec);
+            const controlState = view.data?.controlState ?? view.data?.humanControlState ?? view.data?.view?.humanControlState;
+            const checkpoints = state.data?.checkpoints;
+            if (!['idle', 'interacting', 'paused'].includes(controlState) || !Array.isArray(checkpoints)) {
+              throw referenceError('CAPABILITY_UNAVAILABLE', 'Blender 未返回真实控制状态或检查点清单。', 501);
+            }
+            return { controlState, checkpointCount: checkpoints.length };
+          };
+          if (blenderControl) {
+            const body = await readJson(req);
+            if (!body || typeof body !== 'object' || Array.isArray(body)
+                || Object.keys(body).some(key => !['action', 'checkpointId'].includes(key))
+                || !['pause', 'resume', 'rollback'].includes(body.action)
+                || (body.checkpointId !== undefined && (body.action !== 'rollback' || typeof body.checkpointId !== 'string'
+                  || !body.checkpointId || body.checkpointId.length > 128))) {
+              throw referenceError('INVALID_ARGUMENT', '控制请求必须为 {action: pause|resume|rollback, checkpointId?}。', 400);
+            }
+            const applied = await blenderPanelControl.execute(body, panelExec);
+            const state = await readPanelControl();
+            if (!res.destroyed && !rejectBlenderRequest(res, workspace)) sendJson(res, 200, { ok: true, ...state, applied: applied.data });
+            return;
+          }
           if (blenderReferences || blenderReferenceImage) {
             if (blenderReferences && req.method === 'GET') {
               sendJson(res, 200, { ok: true, ...blenderViewport.listReferences(workspace.key) });
@@ -1063,8 +1150,33 @@ export function apply(ctx) {
             sendJson(res, 201, { ok: true, generation, item });
             return;
           }
+          if (blenderProjectDirectory) {
+            if (viewportScope.mode !== 'session' || !workspace) { scopeAuthError(res, 403); return; }
+            const input = await readJson(req);
+            if (!input || typeof input !== 'object' || Array.isArray(input)
+                || Object.keys(input).some(key => !['parent', 'name'].includes(key))) {
+              throw referenceError('INVALID_ARGUMENT', '文件夹请求必须为 {parent, name}。', 400);
+            }
+            const path = await createBlenderProjectDirectory(workspace.root, input.parent, input.name);
+            if (!res.destroyed && !rejectBlenderRequest(res, workspace)) sendJson(res, 201, { ok: true, path });
+            return;
+          }
+          if (blenderProjectPreview) {
+            const projectName = url.searchParams.get('project');
+            if (!projectName) throw referenceError('INVALID_ARGUMENT', '预览请求缺少工程名。', 400);
+            const image = await readBlenderProjectPreview(workspace.root, projectName);
+            if (res.destroyed || rejectBlenderRequest(res, workspace)) return;
+            if (!image) { sendJson(res, 404, { ok: false, code: 'BLENDER_PREVIEW_NOT_FOUND', error: '该工程暂无预览图。' }); return; }
+            res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': image.length,
+              'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+            res.end(image);
+            return;
+          }
           if (blenderProjects) {
-            const value = await listBlenderProjects(workspace.root, workspaceSignal);
+            const query = url.searchParams.get('q') ?? '';
+            const directory = url.searchParams.get('directory') ?? (query.trim() ? '' : undefined);
+            const value = await listBlenderProjects(workspace.root,
+              directory === undefined ? workspaceSignal : controller.signal, directory, query);
             if (!res.destroyed && !rejectBlenderRequest(res, workspace)) sendJson(res, 200, { ok: true, ...value });
             return;
           }
@@ -1077,15 +1189,22 @@ export function apply(ctx) {
               return;
             }
           }
-          const result = await blenderViewport.frame(frameRequest, controller.signal, workspace.key, projectPath);
+          const result = await blenderViewport.frame(frameRequest, controller.signal, workspace.key, projectPath, workspace.root);
           if (res.destroyed) return;
           const { headers, body } = encodeViewportResponse(result);
+          const state = await readPanelControl();
+          if (res.destroyed || rejectBlenderRequest(res, workspace)) return;
+          headers['X-DSH-Blender-Control-State'] = state.controlState;
+          headers['X-DSH-Blender-Checkpoint-Count'] = String(state.checkpointCount);
           res.writeHead(200, headers);
           res.end(body);
         } catch (error) {
           if (res.destroyed) return;
-          if (!error.status) throw error;
-          sendJson(res, error.status, { ok: false, code: error.code, error: error.message });
+          const status = error.status || (['CONTROL_PAUSED', 'BUSY', 'BLENDER_BUSY', 'GENERATION_MISMATCH', 'TARGET_NOT_BOUND',
+            'CHECKPOINT_UNAVAILABLE', 'UNDO_CONTEXT_UNAVAILABLE', 'REVISION_CONFLICT'].includes(error.code) ? 409
+            : error.code === 'CAPABILITY_UNAVAILABLE' ? 501 : null);
+          if (!status) throw error;
+          sendJson(res, status, { ok: false, code: error.code, error: error.message });
         } finally {
           res.off('close', onClose);
         }
@@ -1218,6 +1337,14 @@ export function apply(ctx) {
         // principal binding. It must answer even on a host whose Web environment is disabled.
         return disclosure.execute(args, exec.agent);
       }
+      if (definition.name === ENVIRONMENT_SWITCH_TOOL) {
+        // Switching the target environment is config-only: no page, no CDP, no Web module chain
+        // and no principal binding. It must work from the empty `default` view and from a host
+        // whose Web environment is disabled, otherwise an Agent could never leave either.
+        // Call the captured original: `environmentSwitchTool.execute` is this same (already
+        // wrapped) function, so referencing it here would recurse forever.
+        return execute(args, exec.agent);
+      }
       // Environment-owned tools bypass the Web module chain, principals and page dispatch.
       // Their entry owns workspace identity, leases, transport and the SSOT result envelope.
       if (toolOwnerEnvironment.get(definition.name) !== 'web') {
@@ -1237,7 +1364,11 @@ export function apply(ctx) {
       }
       if (definition.name !== 'browser_fake_probe') {
         if (DISCLOSURE_DIAGNOSTIC_TOOLS.includes(definition.name)) {
-          try { await ensureWebHostModules(); } catch { /* diagnostics keep answering */ }
+          // Neutral diagnostics must still answer on a host whose Web environment is disabled, so
+          // the load stays optional for them. It is NOT silently ignored, though: the failure is
+          // remembered (webHostModuleFacts) and reported inside the diagnostic value, because a
+          // swallowed load error is exactly how a broken package looked like "Web not enabled".
+          try { await ensureWebHostModules(); } catch { /* reported below, never fatal here */ }
         } else {
           await ensureWebHostModules();
         }
@@ -1518,6 +1649,9 @@ export function apply(ctx) {
     log, crossEnvironment, disclosure, registry, origins, httpClient, text, p0, ensureCaptureStagingRoot, DISCOVERY_TOOL,
   });
   webToolSurface.setAttachments(attachments);
+  // The environment switcher is host-owned (no environment registers it) so it survives an empty
+  // or disabled view; register it before the environment-owned tools.
+  register(environmentSwitchTool, 'host');
   for (const definition of webToolSurface.definitions) register(definition);
   // Every other environment registers what it owns. A fixture therefore adds an entry plus its
   // implementation — nothing here changes (plan §4 验证扩展边界).

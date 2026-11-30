@@ -109,6 +109,10 @@ const ENV_NEUTRAL_TOOLS = Object.freeze([
   // environment (including a disabled one) so "which capability groups exist, why is this refused,
   // how do I get the rest of the tools" is always answerable without a page or a model round trip.
   'browser_tools', 'browser_state', 'browser_capabilities',
+  // Switching the target environment is itself environment-neutral: it changes which environment
+  // the *next* call uses, so refusing it in the current (or empty) environment would leave an Agent
+  // unable to leave a `default` view or to recover from a disabled one.
+  'environment_switch',
 ]);
 
 function isNeutralTool(name) {
@@ -356,7 +360,10 @@ export function createCrossEnvironment({
   /** Resolve a snapshot without ever throwing: `when` must not break step preparation. */
   function snapshotForAgent(agent) {
     try {
-      const snapshot = configStore.resolveForAgent(agent);
+      const sessionId = agent?.id ?? agent?.sessionId;
+      const snapshot = sessionId
+        ? configStore.resolveForScope(sessionConfigScope(sessionId, agent.session?.header, agent.workspaceId))
+        : configStore.resolveForAgent(agent);
       lastKnownGood = snapshot;
       return snapshot;
     } catch (error) {
@@ -405,7 +412,7 @@ export function createCrossEnvironment({
   function resolvedBlock(snapshot) {
     return {
       environment: snapshot.environment,
-      // 面板组合框显示的选择（环境 id 或默认视图）。environment 是它被接受后的结果。
+      // view preserves the saved choice; the panel renders the effective environment.
       view: snapshot.view ?? snapshot.environment,
       adapterId: snapshot.adapterId,
       provider: snapshot.provider ?? null,
@@ -733,43 +740,31 @@ export function createCrossEnvironment({
     return null;
   }
 
-  /**
-   * 会话所属工作区的键（用于视图选择的继承与隔离）。
-   *
-   * GUI 的 scope 只有 sessionId，没有工作区身份；这里按宿主自己的服务问一次：工作区注册表里
-   * `sessionIds` 包含这个会话的那个工作区最直接，其次用会话头里的 cwd 归一到同一个键。
-   * 拿不到就返回 null——那就只按会话持久化，不猜一个工作区出来。
-   */
-  function sessionWorkspaceKey(sessionId) {
-    if (typeof sessionId !== 'string' || !sessionId) return null;
+  /** Resolve the same session and workspace for config, tool admission and panel actions. */
+  function sessionConfigScope(id, fallbackHeader, fallbackWorkspaceId) {
+    let header;
+    let workspaceId;
     try {
-      const registryService = typeof ctx?.get === 'function' ? ctx.get('workspaceRegistry') : null;
-      if (registryService && typeof registryService.list === 'function') {
-        const list = registryService.list();
-        if (Array.isArray(list)) {
-          const match = list.find((workspace) => workspace && typeof workspace.id === 'string'
-            && Array.isArray(workspace.sessionIds) && workspace.sessionIds.includes(sessionId));
-          if (match) return `workspace:${match.id}`;
-        }
-      }
-    } catch { /* fall through to the cwd form */ }
+      header = ctx?.get?.('sessions')?.get?.(id)?.header;
+    } catch { /* use the caller's session header when available */ }
+    const cwd = header?.cwd ?? fallbackHeader?.cwd;
+    const parentSession = header?.parentSession ?? fallbackHeader?.parentSession;
     try {
-      const sessions = typeof ctx?.get === 'function' ? ctx.get('sessions') : null;
-      const session = sessions && typeof sessions.get === 'function' ? sessions.get(sessionId) : null;
-      const cwd = session && session.header && typeof session.header.cwd === 'string' ? session.header.cwd : null;
-      if (cwd) {
-        const key = workspaceKeyOf({ cwd });
-        return typeof key === 'string' && key ? key : null;
+      const workspaces = ctx?.get?.('workspaceRegistry')?.list?.();
+      if (Array.isArray(workspaces)) {
+        workspaceId = workspaces.find((workspace) => workspace?.sessionIds?.includes(id))?.id
+          ?? (cwd ? workspaces.find((workspace) => workspace?.path === cwd)?.id : undefined);
       }
-    } catch { /* no workspace identity available */ }
-    return null;
+    } catch { /* fall back to the session's workspace or cwd */ }
+    workspaceId ??= fallbackWorkspaceId;
+    return { id, kind: 'session', cwd, parentSession, workspaceId, workspaceKey: workspaceKeyOf({ cwd, workspaceId }) };
   }
 
   function resolveRequestScope(scopeRequest) {
     if (!scopeRequest || scopeRequest.mode === 'legacy') return { id: 'legacy:default', kind: 'legacy', workspaceId: null };
     if (scopeRequest.mode === 'unassigned') return { id: 'unassigned:owner', kind: 'unassigned', workspaceId: null };
     if (scopeRequest.mode === 'session') {
-      return { id: String(scopeRequest.sessionId || 'session'), kind: 'session', workspaceId: null, cwd: scopeRequest.cwd };
+      return sessionConfigScope(scopeRequest.sessionId, { cwd: scopeRequest.cwd });
     }
     return { id: 'recent', kind: scopeRequest.mode || 'scope', workspaceId: null, cwd: scopeRequest.cwd };
   }
@@ -816,7 +811,7 @@ export function createCrossEnvironment({
     if (!scopeRequest) return null;
     if (scopeRequest.mode === 'session') return resolveRequestScope(scopeRequest);
     const owner = sessionIdForBoundEntry(scopeRequest);
-    if (owner) return { id: owner, kind: 'session', workspaceId: null, cwd: scopeRequest.cwd };
+    if (owner) return sessionConfigScope(owner, { cwd: scopeRequest.cwd });
     return null;
   }
 
@@ -827,7 +822,7 @@ export function createCrossEnvironment({
   function agentForScope(scopeRequest, resolvedScope = null) {
     const scope = resolvedScope || resolveRequestScope(scopeRequest);
     if (!scope || (scope.kind !== 'session' && scope.kind !== 'unassigned')) return null;
-    return { id: scope.id, session: { header: { cwd: scope.cwd ?? null } } };
+    return { id: scope.id, workspaceId: scope.workspaceId, session: { header: { cwd: scope.cwd, parentSession: scope.parentSession } } };
   }
 
   /**
@@ -1002,8 +997,13 @@ export function createCrossEnvironment({
   }
 
   async function configPayload(view, scopeRequest) {
-    const config = configStore.getConfig();
     const scope = resolveRequestScope(scopeRequest);
+    if (view === 'panel') {
+      const panelScope = scopeRequest?.mode === 'session' ? scope : null;
+      const snapshot = configStore.resolveForScope(panelScope);
+      return { ok: true, revision: snapshot.revision, ...panelSelection(panelScope, snapshot) };
+    }
+    const config = configStore.getConfig();
     const snapshot = view === 'global' || !scopeRequest || scopeRequest.mode === 'legacy'
       ? resolveSnapshot(config, {}, { allowTestEnvironments })
       : configStore.resolveForScope(scope);
@@ -1021,10 +1021,115 @@ export function createCrossEnvironment({
     };
   }
 
+  function selectionAvailability(scope, entry) {
+    if (entry.kind === 'view') {
+      return { enabled: true, reason: null };
+    }
+    if (entry.planned || (entry.testOnly && !allowTestEnvironments)) {
+      return { enabled: false, reason: 'environment-unsupported', code: ERROR_CODES.ADAPTER_UNSUPPORTED };
+    }
+    const candidate = configStore.resolveForScope({ ...scope, environment: entry.id });
+    if (candidate.environment !== entry.id || !candidate.enabledEnvironments.includes(entry.id)) {
+      return { enabled: false, reason: 'environment-disabled', code: ERROR_CODES.ADAPTER_DISABLED };
+    }
+    const driver = driverFor(candidate);
+    return {
+      enabled: true,
+      provider: candidate.provider,
+      reason: driver.blocked,
+      code: driver.errorCode ?? (driver.blocked === 'provider-disabled'
+        ? ERROR_CODES.ADAPTER_DISABLED : ERROR_CODES.ADAPTER_UNSUPPORTED),
+    };
+  }
+
+  function selectionChoices(scope, snapshot, catalog = environmentCatalog()) {
+    return catalog.filter((entry) => !entry.testOnly || allowTestEnvironments).map((entry) => {
+      const { enabled, provider, reason } = selectionAvailability(scope, entry);
+      return { ...entry, enabled, provider: provider ?? null, selectable: reason === null,
+        reason, current: entry.id === snapshot.environment };
+    });
+  }
+
+  function panelSelection(scope, snapshot) {
+    const catalog = environmentCatalog();
+    const choices = selectionChoices(scope, snapshot, catalog);
+    return {
+      catalog,
+      resolved: {
+        ...resolvedBlock(snapshot),
+        selectableEnvironments: choices.filter((choice) => choice.selectable).map((choice) => choice.id),
+      },
+    };
+  }
+
+  function currentSelection(snapshot) {
+    return {
+      environment: snapshot.environment,
+      view: snapshot.view,
+      provider: snapshot.provider,
+      source: snapshot.source?.inheritedFrom ?? null,
+      rejectedEnvironment: snapshot.source?.rejectedEnvironment ?? null,
+      configRevision: snapshot.revision,
+    };
+  }
+
+  function environmentChoices(agent) {
+    const scope = sessionConfigScope(agent?.id ?? agent?.sessionId, agent?.session?.header, agent?.workspaceId);
+    const snapshot = configStore.resolveForScope(scope);
+    return {
+      current: currentSelection(snapshot),
+      enabledEnvironments: snapshot.enabledEnvironments,
+      choices: selectionChoices(scope, snapshot),
+    };
+  }
+
+  // Both the agent and the selector validate and write the same session choice.
+  function selectSessionEnvironment(scope, { view, environment, targetId, expectedRevision }) {
+    if (typeof scope.id !== 'string' || !scope.id) {
+      throw new AdapterError(ERROR_CODES.INVALID_ARGUMENT, '切换环境需要可识别的会话');
+    }
+    const id = view ?? environment;
+    if (typeof id !== 'string' || !Object.hasOwn(KNOWN_ENVIRONMENTS, id)) {
+      throw new AdapterError(ERROR_CODES.INVALID_ARGUMENT, '请选择已知的目标环境或默认视图', {
+        field: 'environment', environment: id, known: Object.keys(KNOWN_ENVIRONMENTS),
+      });
+    }
+    const before = configStore.resolveForScope(scope);
+    const availability = selectionAvailability(scope, { id, ...KNOWN_ENVIRONMENTS[id] });
+    if (availability.reason) {
+      const message = availability.reason === 'environment-disabled'
+        ? `环境 ${id} 未在设置页启用`
+        : `环境 ${id} 当前不可用（${availability.reason}）`;
+      throw new AdapterError(availability.code, message, {
+        environment: id, provider: availability.provider ?? null, reason: availability.reason,
+        enabledEnvironments: before.enabledEnvironments,
+      });
+    }
+    configStore.select({
+      scope: 'session', view, environment, targetId, agentId: scope.id, workspaceKey: scope.workspaceKey,
+      expectedRevision: expectedRevision ?? before.revision,
+    });
+    return configStore.resolveForScope(scope);
+  }
+
+  function selectEnvironmentForAgent(agent, { environment, expectedRevision } = {}) {
+    const scope = sessionConfigScope(agent?.id ?? agent?.sessionId, agent?.session?.header, agent?.workspaceId);
+    const view = typeof environment === 'string' ? environment.trim() : environment;
+    const snapshot = selectSessionEnvironment(scope, { view, expectedRevision });
+    return {
+      ok: true,
+      revision: snapshot.revision,
+      selected: view,
+      applied: true,
+      current: currentSelection(snapshot),
+      enabledEnvironments: snapshot.enabledEnvironments,
+    };
+  }
+
   function statusForAdapterError(error) {
     if (error?.code === ERROR_CODES.CONFIG_CONFLICT) return 409;
     if (error?.code === ERROR_CODES.CONFIG_INVALID || error?.code === ERROR_CODES.INVALID_ARGUMENT) return 400;
-    if (error?.code === ERROR_CODES.ADAPTER_DISABLED) return 409;
+    if (error?.code === ERROR_CODES.ADAPTER_DISABLED || error?.code === ERROR_CODES.ADAPTER_UNSUPPORTED) return 409;
     return 500;
   }
 
@@ -1053,7 +1158,7 @@ export function createCrossEnvironment({
         const config = configStore.getConfig();
         const scope = resolveRequestScope(scopeRequest);
         const snapshot = scopeRequest?.mode === 'session'
-          ? configStore.resolveForScope({ ...scope, workspaceKey: sessionWorkspaceKey(scope.id) })
+          ? configStore.resolveForScope(scope)
           : resolveSnapshot(config, {}, { allowTestEnvironments });
         sendJson(res, 200, { ok: true, revision: config.revision, ...(await readinessFor(snapshot)) });
         return true;
@@ -1107,7 +1212,7 @@ export function createCrossEnvironment({
         if (!isPlainObject(body)) throw new AdapterError(ERROR_CODES.CONFIG_INVALID, 'body must be an object');
         const scope = body.scope === 'workspace' || body.scope === 'global' ? body.scope : 'session';
         if (scope === 'session' && (!scopeRequest || scopeRequest.mode !== 'session')) {
-          throw new AdapterError(ERROR_CODES.SCOPE_INVALID, 'session selection requires a session-scoped request');
+          throw new AdapterError(ERROR_CODES.INVALID_ARGUMENT, 'session selection requires a session-scoped request');
         }
         const requestScope = resolveRequestScope(scopeRequest);
         if (body.view !== undefined && (typeof body.view !== 'string' || body.view.length === 0)) {
@@ -1118,26 +1223,22 @@ export function createCrossEnvironment({
             field: 'view',
           });
         }
-        const written = configStore.select({
+        const selection = {
+          view: body.view, environment: body.environment, targetId: body.targetId,
           expectedRevision: body.expectedRevision,
-          scope,
-          view: body.view,
-          environment: body.environment,
-          targetId: body.targetId,
-          agentId: scope === 'session' ? requestScope.id : undefined,
-          workspaceKey: requestScope.workspaceId
-            ? `workspace:${requestScope.workspaceId}`
-            : (scope === 'session' ? sessionWorkspaceKey(requestScope.id) : undefined) ?? undefined,
-          cwd: requestScope.cwd,
+        };
+        if (scope === 'session' && (body.view !== undefined || body.environment !== undefined)) {
+          const snapshot = selectSessionEnvironment(requestScope, selection);
+          sendJson(res, 200, { ok: true, revision: snapshot.revision, ...panelSelection(requestScope, snapshot) });
+          return true;
+        }
+        const written = configStore.select({
+          ...selection, scope, agentId: scope === 'session' ? requestScope.id : undefined,
+          workspaceKey: requestScope.workspaceKey, cwd: requestScope.cwd,
         });
-        const snapshot = scope === 'session'
-          ? configStore.resolveForScope({ ...requestScope, workspaceKey: sessionWorkspaceKey(requestScope.id) })
+        const snapshot = scope === 'session' ? configStore.resolveForScope(requestScope)
           : resolveSnapshot(written.config, {}, { allowTestEnvironments });
-        sendJson(res, 200, {
-          ok: true,
-          revision: written.revision,
-          resolved: resolvedBlock(snapshot),
-        });
+        sendJson(res, 200, { ok: true, revision: written.revision, resolved: resolvedBlock(snapshot) });
         return true;
       }
       return false;
@@ -1316,13 +1417,7 @@ export function createCrossEnvironment({
     const agent = scope && typeof scope === 'object' && typeof scope.id === 'string'
       ? { id: scope.id, session: scope.session }
       : null;
-    if (agent) {
-      try {
-        return configStore.resolveForAgent(agent);
-      } catch {
-        // Fall through to cwd/global.
-      }
-    }
+    if (agent) return snapshotForAgent(agent);
     if (typeof options.cwd === 'string' && options.cwd) {
       try {
         return configStore.resolveForScope({ cwd: options.cwd });
@@ -1410,6 +1505,8 @@ export function createCrossEnvironment({
     declarableToolNames,
     agentForScope,
     isNeutralTool,
+    environmentChoices,
+    selectEnvironmentForAgent,
     registerSkills,
     readinessFor,
     dispose,

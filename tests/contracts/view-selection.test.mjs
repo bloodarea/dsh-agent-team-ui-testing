@@ -96,7 +96,6 @@ test('工作区隔离：A 用 3D、B 用 Web，互不影响', async (t) => {
   assert.equal(store.resolveForAgent(agent('a-1', a)).view, 'three-d');
   assert.equal(store.resolveForAgent(agent('b-1', b)).view, 'web');
 
-  // 同工作区的新会话继承该工作区最后一次选择。
   assert.equal(store.resolveForAgent(agent('a-2', a)).view, 'three-d');
   assert.equal(store.resolveForAgent(agent('b-2', b)).view, 'web');
 
@@ -138,15 +137,59 @@ test('已存的选择被设置页关掉后落到默认视图，并保留用户�
 
 test('面板按 Host 解析的选择走，组合框含默认视图，选择一律先落 Host', async () => {
   const clientSource = await readFile(new URL('../../dist/client.js', import.meta.url), 'utf8');
-  // 初始值就是空态，写死 'web' 会让"没选过"看起来像"选了 Web"。
-  assert.match(clientSource, /const \[env, setEnv\] = React\.useState\('default'\);/u);
-  // 组合框：视图行恒在，其余看开关。
-  assert.match(clientSource, /if \(option\.kind === 'view'\) return Object\.assign\(\{\}, option, \{ enabled: true \}\);/u);
-  // 宿主解析结果是唯一真值，不再把面板拽回"当前执行环境"。
-  assert.match(clientSource, /const resolvedView = \(hostResolved && typeof hostResolved\.view === 'string' && hostResolved\.view\)/u);
-  assert.match(clientSource, /setEnv\(\(current\) => \(current === resolvedView \? current : resolvedView\)\);/u);
+  assert.ok(clientSource.includes("const env = hostResolved?.environment ?? 'default';"));
+  assert.ok(clientSource.includes("useHostConfig(sessionScope, 'panel', { pollMs: visible ? 1000 : 0, silent: true })"));
+  assert.ok(clientSource.includes('hostResolved?.selectableEnvironments?.includes(option.id)'));
   // 选择先落 Host：POST /config/select 带 view。
   assert.match(clientSource, /requestHostConfig\('POST', '\/config\/select', \{ scope: 'session', view, expectedRevision \}/u);
   // 空态有独立标记与文案。
   assert.match(clientSource, /'data-utb-default-view': 'true'/u);
+});
+
+test('built panel renders the selector and view from its own session snapshot', async () => {
+  const source = await readFile(new URL('../../dist/client.js', import.meta.url), 'utf8');
+  const slots = new Map();
+  const catalog = environmentCatalog();
+  let resolved;
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState(initial) {
+      const value = typeof initial === 'function' ? initial() : initial;
+      const isConfigState = value && Object.hasOwn(value, 'catalog') && Object.hasOwn(value, 'resolved');
+      return [isConfigState ? { ...value, catalog, resolved, revision: 1 } : value, () => {}];
+    },
+    useMemo: (create) => create(),
+    useCallback: (callback) => callback,
+    useRef: (current) => ({ current }),
+    useEffect() {},
+    useLayoutEffect() {},
+  };
+  const window = {
+    location: new URL('http://localhost/'),
+    __ModuleLoader__: {
+      load({ factory }) {
+        factory(() => React).apply({ slots: {
+          inject: (_name, register) => register(),
+          register: ({ name }, component) => slots.set(name, component),
+        } });
+      },
+    },
+  };
+  new Function('window', 'document', source)(window, { querySelector: () => null });
+  const panel = slots.get('sidebar.right.pane.tab');
+  const findSelector = (element) => {
+    if (element?.type === 'select' && element.props['aria-label'] === '选择运行环境') return element;
+    return element?.children?.flat(Infinity).map(findSelector).find(Boolean);
+  };
+  for (const [sessionId, environment, expected] of [
+    ['other-session', 'web', 'default'],
+    ['panel-session', 'web', 'web'],
+    ['panel-session', 'three-d', 'three-d'],
+  ]) {
+    resolved = { environment, source: { sessionId }, selectableEnvironments: ['default', 'web', 'three-d'] };
+    let element = panel({ sessionId: 'panel-session' });
+    while (typeof element.type === 'function') element = element.type(element.props);
+    assert.equal(element.props['data-utb-view'], expected);
+    assert.equal(findSelector(element).props.value, expected);
+  }
 });

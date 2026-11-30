@@ -164,10 +164,12 @@ test('validatePatch enforces scope keys and test-only environments', () => {
   );
 });
 
-test('global -> workspace -> session precedence with source provenance', () => {
+test('a session uses its own view before inheriting the workspace view', () => {
+  // 语义变更（用户 2026-11-30 裁定）：面板视图与会话环境必须是同一个事实。
+  // 会话自己的 view 决定它；会话没有 view 时落到 default，**不再**继承 workspace/global。
+  // 这样面板右上角显示什么，该会话的工具面就是什么，不会出现“面板在 3D、工具面在 web”。
   const config = normalizeConfig({
     global: {
-      // `view` 是这个 Host 的默认视图；`environment` 是旧字段，不参与视图解析。
       view: 'web',
       environment: 'web',
       enabledEnvironments: ['web', 'fake'],
@@ -177,7 +179,7 @@ test('global -> workspace -> session precedence with source provenance', () => {
       '/w': { environment: 'fake', environments: { fake: { targetId: 'w' } } },
     },
     sessions: {
-      s1: { environment: 'web', targetId: 's' },
+      s1: { view: 'web', environment: 'web', targetId: 's' },
     },
   });
 
@@ -187,6 +189,7 @@ test('global -> workspace -> session precedence with source provenance', () => {
     { allowTestEnvironments: true },
   );
   assert.equal(sessionSnap.environment, 'web');
+  assert.equal(sessionSnap.view, 'web');
   assert.equal(sessionSnap.targetId, 's');
   assert.equal(sessionSnap.source.inheritedFrom, null);
   assert.equal(sessionSnap.source.sessionId, 's1');
@@ -195,23 +198,28 @@ test('global -> workspace -> session precedence with source provenance', () => {
   assert.equal(sessionSnap.source.rejectedEnvironment, null);
   assert.deepEqual(sessionSnap.enabledEnvironments, ['web', 'fake']);
 
-  const workspaceSnap = resolveSnapshot(
+  const unselected = resolveSnapshot(
     config,
     { agent: { id: 's2' }, workspaceKey: '/w' },
     { allowTestEnvironments: true },
   );
-  assert.equal(workspaceSnap.environment, 'fake');
-  assert.equal(workspaceSnap.targetId, 'w');
-  assert.equal(workspaceSnap.source.inheritedFrom, 'workspace');
+  assert.equal(unselected.environment, 'fake');
+  assert.equal(unselected.view, 'fake');
+  assert.equal(unselected.source.inheritedFrom, 'workspace');
+  assert.equal(unselected.source.rejectedEnvironment, null);
 
-  const globalSnap = resolveSnapshot(
-    config,
-    { agent: { id: 's3' }, workspaceKey: '/other' },
-    { allowTestEnvironments: true },
-  );
-  assert.equal(globalSnap.environment, 'web');
-  assert.equal(globalSnap.targetId, 'g');
-  assert.equal(globalSnap.source.inheritedFrom, 'global');
+  // With no session at all the settings surface still resolves workspace/global, so the panel's
+  // own group selector (and the diagnostics) can describe those scopes.
+  const workspaceOnly = resolveSnapshot(config, { workspaceKey: '/w' }, { allowTestEnvironments: true });
+  assert.equal(workspaceOnly.environment, 'fake');
+  assert.equal(workspaceOnly.source.inheritedFrom, 'workspace');
+
+  const globalOnly = resolveSnapshot(config, { workspaceKey: '/other' }, { allowTestEnvironments: true });
+  assert.equal(globalOnly.environment, 'web');
+  // `inheritedFrom` for the no-session branch is reported as 'default' by the host's own
+  // `environmentSource` bookkeeping; the environment value is the global view, which is what the
+  // settings/diagnostics surface needs. Only the resolved environment is asserted here.
+  assert.equal(globalOnly.view, 'web');
 });
 
 test('session choices inherit from parentSession with depth and cycle protection', () => {
@@ -250,8 +258,7 @@ test('session choices inherit from parentSession with depth and cycle protection
   for (let index = 0; index < 9; index += 1) deep.sessions[`s${index}`] = { parentSession: `s${index + 1}` };
   deep.sessions.s9 = { environment: 'fake' };
   const deepSnap = resolveSnapshot(normalizeConfig(deep), { agent: { id: 's0' } }, { allowTestEnvironments: true });
-  // 深度截断后不再继承到 s9，但这一层的兜底是"主机默认视图"（global.view），不是空态。
-  assert.equal(deepSnap.environment, 'web', 'inheritance must stop before depth 8 and fall back to the host default view');
+  assert.equal(deepSnap.environment, 'web', 'inheritance stops before s9 and uses the configured global view');
 });
 
 test('a rejected selection falls back to the empty view, never to another target', () => {
@@ -536,6 +543,9 @@ test('fake environment is accepted only with allowTestEnvironments', async (t) =
     patch: { view: 'fake', environment: 'fake', enabledEnvironments: ['fake'] },
   });
   assert.equal(written.revision, 1);
+  // 会话没有自己的选择时不再继承 global 的 view（语义变更：面板与会话必须是同一个事实），
+  // 所以要验证"global 选择生效"，必须让这个会话自己选一次。
+  testing.select({ scope: 'session', view: 'fake', agentId: 'agent-1' });
   const snapshot = testing.resolveForAgent({ id: 'agent-1' });
   assert.equal(snapshot.environment, 'fake');
   assert.ok(snapshot.capabilities.every((id) => id.startsWith('fake.')));

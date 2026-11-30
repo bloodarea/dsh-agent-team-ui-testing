@@ -413,6 +413,8 @@ export class ConfigStore {
       applySessionPatch(next, agentId, patch);
     }
     if (workspacePatch) applyWorkspacePatch(next, workspaceKey, workspacePatch);
+    // Persist the empty default explicitly so a restart cannot mistake it for a legacy Web choice.
+    next.global.view ??= ENVIRONMENTS.DEFAULT;
     next.revision = this._config.revision + 1;
 
     // normalizeConfig is the final structural gate; it may throw CONFIG_INVALID before any I/O.
@@ -617,14 +619,14 @@ export class ConfigStore {
     ));
   }
 
-  /** Resolve the snapshot for a generic scope ({id|sessionId, workspaceId, cwd}). */
+  /** Resolve the snapshot for a generic scope ({id|sessionId, workspaceId, cwd, parentSession}). */
   resolveForScope(scope) {
     this.load();
     const sessionId = scope?.id ?? scope?.sessionId ?? null;
-    const cwd = scope?.cwd;
+    const { cwd, parentSession } = scope ?? {};
     const agent = {
       id: typeof sessionId === 'string' ? sessionId : null,
-      session: { header: { cwd: typeof cwd === 'string' ? cwd : null } },
+      session: { header: { cwd, parentSession } },
     };
     // 调用方也可以直接给出工作区键：GUI 会话作用域只有 sessionId，工作区身份由 Host 解析后传入。
     const workspaceKey = typeof scope?.workspaceKey === 'string' && scope.workspaceKey
@@ -632,7 +634,7 @@ export class ConfigStore {
       : workspaceKeyOf({ cwd, workspaceId: scope?.workspaceId });
     // 显式环境覆盖（诊断用）：带上它进 memo key，否则同一会话的两次不同目标会命中同一个快照。
     const environmentOverride = typeof scope?.environment === 'string' && scope.environment ? scope.environment : null;
-    return this._memoized(`scope:${String(sessionId)}:${String(cwd)}:${String(workspaceKey)}:${String(environmentOverride)}`, () => resolveSnapshot(
+    return this._memoized(JSON.stringify(['scope', sessionId, parentSession, workspaceKey, environmentOverride]), () => resolveSnapshot(
       this._config,
       { agent, workspaceKey, environmentOverride },
       { allowTestEnvironments: this.allowTestEnvironments },
