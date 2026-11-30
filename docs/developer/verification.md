@@ -35,6 +35,7 @@
 ## 跨环境基础与环境开关验收
 
 - [Web 验证环境、主机侧套件与真实 GUI 验收](../web/verification.md)
+- 设置页配置接口缺失：运行 `node tests/acceptance/settings-config-gui.mjs`。套件在隔离浏览器里为全局配置读取注入 HTTP 404，检查错误提示和两级配置开关禁用。撤销注入后重新打开设置页，检查宿主返回 HTTP 200，原配置版本与开关值恢复。报告保留两阶段响应状态、请求 ID 和界面读数。
 - 运行环境互斥：`tests/acceptance/provider-exclusive-gui.mjs` 在真实设置页里点 Web 的 Edge / Chrome 开关，断言另一个自动关闭、一次点击只涨一个 revision；契约层 `tests/contracts/provider-exclusivity.test.mjs` 覆盖补丁、加载收敛与 3D 单 provider。
 - 视图选择：`tests/acceptance/view-selection.mjs` 在隔离实例上走已认证的同源 HTTP，断言默认视图、`POST /config/select` 持久化、按会话隔离以及显式选回默认视图（注：该脚本 V6 仍沿用早期 `three-d` 为纯视口 `status: view` 时的无能力断言；当前 `three-d` 已升级为 `status: supported`）。契约层另有 `tests/contracts/view-selection.test.mjs` 覆盖工作区继承与 A/B 工作区隔离。
 - 3D：`tests/acceptance/three-d-provider-switch.mjs` 在本机起私有隔离 DSH 实例，用独立 headless Chromium 操作设置页，断言 Blender 卡片开关的可点性、`PUT /config` 的写入字段、revision 递增，以及 `/blender/frame` 在 provider 关闭时 409、开启时返回 PNG；报告写在 `tests/acceptance/runs/three-d-provider-switch-*`。

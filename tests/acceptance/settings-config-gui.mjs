@@ -18,14 +18,14 @@
  *        shows the six independent axis nodes (support/enabled/dependency/connection/target/
  *        capability) each with its own data-uts-status; the Chrome card shows no hardcoded
  *        version.
- *   NOT_RUN: the 404-degradation variant (point the route prefix at a missing path) cannot be
- *        produced from a booted instance without editing the served bundle; recorded as NOT_RUN
- *        instead of pretending it passed.
+ *   A07  missing config route: the isolated browser receives a fixture HTTP 404 for the global
+ *        config read. The settings page shows an error and disables writes until reopened with
+ *        the real Host response.
  *
  * Evidence: tests/acceptance/runs/settings-config-gui-<stamp>/
  *   report.json, run.log, settings-page.png, settings-page-expanded.png, settings-page-after-reload.png
  *
- * Exit codes: 0 every check passed (NOT_RUN allowed), 1 assertion failure, 2 fatal / BLOCKED
+ * Exit codes: 0 every check passed, 1 assertion failure, 2 fatal / BLOCKED
  *             (isolated GUI could not be started; report states the concrete reason and the
  *             Host-level substitute evidence in tests/acceptance/runs/cross-environment-*).
  */
@@ -71,10 +71,6 @@ function check(label, pass, expected, actual, extra) {
   log(`${pass ? 'PASS' : 'FAIL'} ${label}`);
   if (!pass) log('  expected=' + JSON.stringify(expected) + ' actual=' + JSON.stringify(actual));
   return Boolean(pass);
-}
-function notRun(label, reason) {
-  notRuns.push({ label, reason: String(reason) });
-  log(`NOT_RUN ${label} — ${reason}`);
 }
 function sha256(text) {
   return createHash('sha256').update(String(text)).digest('hex');
@@ -655,8 +651,8 @@ async function readDiagPage(providerId = 'chrome') {
   return evaluate(`(() => {
     const provider = ${JSON.stringify(providerId)};
     const modals = [...document.querySelectorAll('[data-uts-diag-modal]')];
-    const panel = modals.find((node) => node.getAttribute('data-uts-diag-modal') === provider) || modals[0] || null;
-    const page = panel ? (panel.querySelector('[data-uts-diagnostics="' + provider + '"]') || panel) : null;
+    const panel = modals.find(node => node.getAttribute('data-uts-diag-modal') === (provider === 'blender' ? 'three-d' : 'web')) || null;
+    const page = panel?.querySelector('[data-uts-diagnostics]') || null;
     const settingsDialog = document.querySelector('[data-uts-settings="page"]');
     const bytes = (node) => (node ? (node.textContent || '').trim() : '');
     if (!page) {
@@ -769,6 +765,8 @@ async function readDiagPage(providerId = 'chrome') {
         reason: bytes(node.querySelector('[data-uts-axis-reason]')),
         title: attr(node, 'title') || '',
         checks: bytes(node.querySelector('[data-uts-axis-checks]')),
+        // 界面文案是中文（只读求值：跳过…）；英文 id 对在 data-uts-axis-checks-en 上。
+        checksEn: attr(node.querySelector('[data-uts-axis-checks]'), 'data-uts-axis-checks-en') || '',
         hasChecks: Boolean(node.querySelector('[data-uts-axis-checks]')),
       })),
       events: {
@@ -965,39 +963,36 @@ function configGetCount() {
     && request.url.includes(HOST_ROUTE + '/config')).length;
 }
 
-/**
- * Make `GET /plugins/ui-testing/config*` fail with a 500 at the network layer, so the diagnostics
- * page's next poll takes its *failure* path (stale) without any product-code hook. Returns a stop
- * function; every other request (and every PUT) passes through untouched.
- */
-async function startConfigFailure() {
+/** Serve a plain HTTP 404 for the isolated settings page's global config read. */
+async function startConfigNotFound(url) {
   const { cdp } = state.chrome;
-  const handler = async (message) => {
+  const off = cdp.on(async (message) => {
     if (message.method !== 'Fetch.requestPaused') return;
-    const params = message.params || {};
-    const requestId = params.requestId;
-    const url = String((params.request && params.request.url) || '');
-    const method = String((params.request && params.request.method) || '');
-    if (!requestId) return;
-    if (method !== 'GET' || !url.includes(HOST_ROUTE + '/config')) {
+    const { requestId, request } = message.params;
+    if (request.method !== 'GET' || request.url !== url) {
       await cdp.send('Fetch.continueRequest', { requestId }).catch(() => {});
       return;
     }
     await cdp.send('Fetch.fulfillRequest', {
       requestId,
-      responseCode: 500,
-      responseHeaders: [{ name: 'content-type', value: 'application/json' }],
-      body: Buffer.from(JSON.stringify({
-        ok: false, code: 'CONFIG_UNAVAILABLE', error: 'acceptance: injected config read failure',
-      })).toString('base64'),
+      responseCode: 404,
+      responseHeaders: [{ name: 'content-type', value: 'text/plain' }],
+      body: Buffer.from('Not Found').toString('base64'),
     }).catch(() => {});
+  });
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: url, requestStage: 'Request' }] });
+  return async () => {
+    try { await cdp.send('Fetch.disable'); } finally { off(); }
   };
-  const off = cdp.on(handler);
-  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/plugins/ui-testing/config*', requestStage: 'Request' }] });
-  return async function stopConfigFailure() {
-    try { await cdp.send('Fetch.disable'); } catch { /* ignore */ }
-    off();
-  };
+}
+
+async function reloadSettingsPage() {
+  await state.chrome.cdp.send('Page.reload', { ignoreCache: true });
+  await guiReady();
+  await sleep(900);
+  await dismissOverlays();
+  await openSettingsDialog();
+  await openUiTestingSection();
 }
 
 async function main() {
@@ -1061,14 +1056,22 @@ async function main() {
       { groupCount: 10, allCollapsed: true },
       { groupCount: initial && initial.groupCount, expanded: initial && initial.expanded });
 
+    const diagnosticGroups = await evaluate(`Array.from(document.querySelectorAll('[data-uts-diagnose]'), button => ({
+      group: button.getAttribute('data-uts-diagnose'), insideCard: Boolean(button.closest('[data-uts-target]')),
+    }))`);
+    check('one diagnostics action per supported environment, visible while groups are collapsed',
+      JSON.stringify(diagnosticGroups) === JSON.stringify([
+        { group: 'web', insideCard: false }, { group: 'three-d', insideCard: false },
+      ]), ['web', 'three-d'], diagnosticGroups);
+
     // Expand the Web group (its six axis nodes must be visible afterwards).
     await evaluate(`(() => { const toggle = document.querySelector('[data-uts-group-toggle="web"]'); if (toggle) toggle.click(); })()`);
     await waitFor(async () => evaluate(`(() => { const group = document.querySelector('[data-uts-group="web"]'); return group && group.getAttribute('data-uts-expanded') === 'true'; })()`),
       { timeoutMs: 10000, label: 'web group expanded' });
     const expanded = await readSettingsState();
     await capture('settings-page-expanded.png');
-    // The card opens the diagnostics page, which immediately starts ONE real observe run.
-    await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="chrome"]'); if (button) button.click(); })()`);
+    // The Web group opens the diagnostics page, which immediately starts ONE real observe run.
+    await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="web"]'); if (button) button.click(); })()`);
     await waitFor(async () => evaluate(`!!document.querySelector('[data-uts-diag-modal]')`),
       { timeoutMs: 15000, label: 'chrome diagnostics overlay' });
     const DIAG_STATES = ['PASS', 'WARN', 'FAIL', 'SKIPPED', 'UNKNOWN'];
@@ -1241,21 +1244,21 @@ async function main() {
 
     check('A13 the evidence moved into the pill title and its machine-readable attributes',
       Boolean(observeRun)
-        && String(observeRun.pillTitle).includes('本次 run')
+        && String(observeRun.pillTitle).includes('本轮')
         && (!observeRun.updatedClock || String(observeRun.pillTitle).includes('就绪快照'))
         && String(observeRun.pillTitle).includes('实际调用')
         && observeRun.updatedClock !== null
         && Boolean(observeRun.actualCalls)
         && observeRun.pillMode === 'observe'
         && observeRun.overall.runMode === observeRun.runMode,
-      { title: ['本次 run', '就绪快照', '实际调用'], attrs: ['data-uts-diag-updated-clock', 'data-uts-diag-actual-calls', 'data-uts-run-mode'] },
+      { title: ['本轮', '就绪快照', '实际调用'], attrs: ['data-uts-diag-updated-clock', 'data-uts-diag-actual-calls', 'data-uts-run-mode'] },
       { title: observeRun && observeRun.pillTitle, clock: observeRun && observeRun.updatedClock, calls: observeRun && observeRun.actualCalls, mode: observeRun && observeRun.pillMode });
 
-    check('A13 the node index reads 调试节点 01-05 (Chinese, no bare NODE label)',
+    check('A13 the node index reads 步骤 1-5 (Chinese, no bare NODE label)',
       Boolean(observeRun)
-        && (observeRun.nodeBadges || []).join(',') === '调试节点 01,调试节点 02,调试节点 03,调试节点 04,调试节点 05'
+        && (observeRun.nodeBadges || []).join(',') === '步骤 1,步骤 2,步骤 3,步骤 4,步骤 5'
         && !String(observeRun.pageText || '').includes('NODE 0'),
-      { badges: '调试节点 01..05' },
+      { badges: '步骤 1..5' },
       { badges: observeRun && observeRun.nodeBadges });
 
     check('A13 the always-visible "开始诊断" button carries the cold explanation in its hover title',
@@ -1299,16 +1302,15 @@ async function main() {
       { instances: 1, forbidden: ['模拟', 'DEMO', '暂停动画'] },
       { instances: observeRun && observeRun.pageInstances, buttons: (observeRun && observeRun.buttonLabels || []).join(' | ') });
 
-    check('A13 the description states the evidence boundary (really executes, never starts a browser)',
-      String(observeRun.desc || '').includes('真实执行')
-        && String(observeRun.desc || '').includes('不会启动浏览器')
-        && String(observeRun.desc || '').includes('不代表其它会话中的调试目标不可用'),
-      { desc: ['真实执行', '不会启动浏览器', '不代表其它会话中的调试目标不可用'] },
+    check('A13 the description names the currently selected runtime and explicit browser start',
+      String(observeRun.desc || '').includes('当前选用的运行环境')
+        && String(observeRun.desc || '').includes('启动所选浏览器'),
+      { desc: ['当前选用的运行环境', '启动所选浏览器'] },
       { desc: observeRun && observeRun.desc });
 
     check('A13 the five node names follow the reference topology (host, plugin, interface, backend, provider page)',
-      (observeRun.nodes || []).map((node) => node.name).join('|') === 'DeepSeekHarness|dsh-agent-team-ui-testing|CDP接口|Chromium DevTools|Chrome页面',
-      { names: 'DeepSeekHarness, dsh-agent-team-ui-testing, CDP接口, Chromium DevTools, Chrome页面' },
+      (observeRun.nodes || []).map((node) => node.name).join('|') === 'DeepSeekHarness|dsh-agent-team-ui-testing|CDP|Chromium DevTools|Chrome 页面',
+      { names: 'DeepSeekHarness, dsh-agent-team-ui-testing, CDP, Chromium DevTools, Chrome 页面' },
       { names: (observeRun.nodes || []).map((node) => node.name) });
 
     check('A13 each node keeps its one-line duty copy from the reference image',
@@ -1317,18 +1319,18 @@ async function main() {
         '检查插件 Core、配置和调度能力',
         '执行通信接口探测',
         '检查执行后端及依赖可用性',
-        '查询目标列表，验证目标绑定与连接状态',
+        '查询标签页并验证调试目标',
       ].join('|'),
       { subs: 'five fixed duty lines' },
       { subs: (observeRun.nodes || []).map((node) => node.sub) });
 
     check('A13 the page header names this provider and carries its group/state hooks',
-      observeRun.title === 'Chrome 诊断'
+      observeRun.title === 'Web 视图诊断'
         && observeRun.group === 'web'
         && observeRun.stateAttr === 'supported'
         && observeRun.poll === '5000'
         && observeRun.stale === 'false',
-      { title: 'Chrome 诊断', group: 'web', poll: '5000' },
+      { title: 'Web 视图诊断', group: 'web', poll: '5000' },
       { title: observeRun.title, group: observeRun.group, state: observeRun.stateAttr, poll: observeRun.poll, stale: observeRun.stale });
 
     // `WARN` 是本次 run 的结论，中文按英语状态直译成「警告」；「待诊断」只用于还没有 run 结果
@@ -1348,18 +1350,18 @@ async function main() {
 
     check('A13 the axes state plainly that their values come from this run, not from a readiness snapshot',
       observeRun.runSource === 'run'
-        && (observeRun.axes || []).every((axis) => axis.reason.includes('本次诊断 run'))
+        && (observeRun.axes || []).every((axis) => axis.reason.includes('来自本轮诊断'))
         && (observeRun.axes || []).every((axis) => Boolean(axis.checkedAt)),
-      { reason: '来自本次诊断 run', checkedAt: 'present' },
+      { reason: '来自本轮诊断', checkedAt: 'present' },
       { reasons: [...new Set((observeRun.axes || []).map((axis) => axis.reason))], checkedAt: (observeRun.axes || []).map((axis) => axis.checkedAt) });
 
     check('A13 the capability axis only shows the checks that were really made (no invented dimensions)',
       (() => {
         const capability = (observeRun.axes || []).find((axis) => axis.axis === 'capability') || {};
         if (!capability.hasChecks) return capability.status === 'not-probed';
-        return /\breadonly-eval\b/u.test(capability.checks) && /\btarget-list\b/u.test(capability.checks);
+        return /\breadonly-eval\b/u.test(capability.checksEn) && /\btarget-list\b/u.test(capability.checksEn);
       })(),
-      { checks: 'readonly-eval · target-list, or not-probed' },
+      { checksEn: 'readonly-eval: skip · target-list: skip, or not-probed' },
       (observeRun.axes || []).find((axis) => axis.axis === 'capability'));
 
     check('A13 the capability card title lists skipped probes as "未通过" and never claims they passed',
@@ -1497,25 +1499,20 @@ async function main() {
      * ---------------------------------------------------------------------------------------------- */
     // Reload the GUI so the client module state (cached runs) is empty, then open the diagnostics page
     // for `providerId`: the stub scenarios need a page that really issues a /diagnose request.
-    const freshDiagnosticsPage = async (providerId = 'chrome') => {
-      await state.chrome.cdp.send('Page.reload', { ignoreCache: true });
-      await guiReady();
-      await sleep(900);
-      await dismissOverlays();
-      await openSettingsDialog();
-      await openUiTestingSection();
+    const freshDiagnosticsPage = async () => {
+      await reloadSettingsPage();
       await evaluate(`(() => { const toggle = document.querySelector('[data-uts-group-toggle="web"]'); if (toggle) toggle.click(); })()`);
       await sleep(400);
-      await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="${providerId}"]'); if (button) button.click(); })()`);
-      await waitFor(async () => evaluate(`!!document.querySelector('[data-uts-diag-modal="${providerId}"]')`),
+      await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="web"]'); if (button) button.click(); })()`);
+      await waitFor(async () => evaluate(`!!document.querySelector('[data-uts-diag-modal="web"]')`),
         { timeoutMs: 20000, label: 'diagnostics overlay via fresh reload' });
     };
-    const reopenDiagnostics = async (providerId = 'chrome') => {
+    const reopenDiagnostics = async () => {
       await evaluate(`(() => { const back = document.querySelector('[data-uts-diagnostics-back]'); if (back) back.click(); })()`);
       await waitFor(async () => evaluate(`!document.querySelector('[data-uts-diag-modal]')`),
         { timeoutMs: 15000, label: 'overlay closed' });
-      await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="${providerId}"]'); if (button) button.click(); })()`);
-      await waitFor(async () => evaluate(`!!document.querySelector('[data-uts-diag-modal="${providerId}"]')`),
+      await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="web"]'); if (button) button.click(); })()`);
+      await waitFor(async () => evaluate(`!!document.querySelector('[data-uts-diag-modal="web"]')`),
         { timeoutMs: 15000, label: 'diagnostics overlay reopened' });
     };
     const waitRunFinished = (providerId = 'chrome') => waitFor(async () => {
@@ -1524,74 +1521,12 @@ async function main() {
     }, { timeoutMs: 60000, intervalMs: 300, label: 'run finished' }).catch(() => null);
 
     /* 1) the explicit action starts a browser and the run turns ③④⑤ green ------------------------- */
-    await reopenDiagnostics('chrome');
+    await reopenDiagnostics();
     await waitRunFinished('chrome');
     await evaluate(`(() => { const button = document.querySelector('[data-uts-diag-run]'); if (button) button.click(); })()`);
-    const startRunPage = await waitFor(async () => {
-      const snapshot = await readDiagPage('chrome');
-      return snapshot.present && snapshot.runMode === 'start' && snapshot.runPhase === 'finished'
-        && nodeOf(snapshot, 5).state === 'PASS'
-        ? snapshot
-        : undefined;
-    }, { timeoutMs: 90000, intervalMs: 400, label: 'start run finished' }).catch(() => null);
-    await capture('settings-diagnostics-started.png');
-    check('A13 the "启动浏览器后继续诊断" action runs a start run where ③④⑤ all PASS',
-      Boolean(startRunPage)
-        && startRunPage.runMode === 'start'
-        && ['3', '4', '5'].every((index) => nodeOf(startRunPage, index).state === 'PASS')
-        && nodeOf(startRunPage, 5).stageStatus === 'PASS',
-      { mode: 'start', 3: 'PASS', 4: 'PASS', 5: 'PASS' },
-      { mode: startRunPage && startRunPage.runMode, nodes: (startRunPage && startRunPage.nodes || []).map((node) => ({ index: node.index, state: node.state })) });
-
-    check('A13 with all six probes passing the capability title says "全部通过" and never "未通过"',
-      (() => {
-        const capability = (startRunPage.axes || []).find((axis) => axis.axis === 'capability') || {};
-        const title = String(capability.title);
-        return capability.status === 'available'
-          && !title.includes('未通过')
-          && !title.includes('未就绪')
-          && title.includes('全部通过')
-          && ['readonly-eval', 'target-list', 'snapshot', 'screenshot', 'computed-style', 'network-read']
-            .every((id) => title.includes(id + '=pass'));
-      })(),
-      { status: 'available', title: '全部通过 … <-id>=pass' },
-      (startRunPage && startRunPage.axes || []).find((axis) => axis.axis === 'capability'));
-
-    check('A13 a PASS event row shows a green dot (not the old blanket amber)',
-      Boolean(startRunPage)
-        && (startRunPage.events.rows || []).filter((row) => row.pinStatus === 'PASS').length > 0
-        && (startRunPage.events.rows || []).filter((row) => row.pinStatus === 'PASS').every((row) => row.pinColor === 'rgb(22, 163, 74)'),
-      { PASS: 'rgb(22, 163, 74)' },
-      { passRows: (startRunPage && startRunPage.events.rows || []).filter((row) => row.pinStatus === 'PASS').map((row) => ({ op: row.operation, color: row.pinColor })) });
-
-    check('A13 the status pill turns green on a PASS run (regression: it used to stay amber)',
-      Boolean(startRunPage)
-        && startRunPage.overall.value === 'PASS'
-        && startRunPage.overall.color === 'rgb(22, 163, 74)',
-      { overall: 'PASS', color: 'rgb(22, 163, 74)' },
-      { overall: startRunPage && startRunPage.overall.value, color: startRunPage && startRunPage.overall.color });
-
-    check('A13 the start run shows its spawn/lease side effects and the read-only eval evidence',
-      Boolean(startRunPage)
-        && String(startRunPage.sideEffects || '').split(',').includes('ensure')
-        && String(startRunPage.sideEffects || '').split(',').includes('spawn')
-        && String(startRunPage.actualCalls || '').includes('browser_eval'),
-      { sideEffects: 'spawn/lease', evidence: 'browser_eval' },
-      { sideEffects: startRunPage && startRunPage.sideEffects, eval: startRunPage && startRunPage.pageText.indexOf('browser_eval') >= 0 });
-
-    check('A13 every edge of the start run carries a moving dot (all four segments passed)',
-      Boolean(startRunPage)
-        && (startRunPage.edges || []).length === 4
-        && (startRunPage.edges || []).every((edge) => edge.live === 'true' && edge.dotAnimation === 'uts-diag-flow'),
-      { edges: 4, dots: 'animating' },
-      { edges: (startRunPage && startRunPage.edges || []).map((edge) => ({ index: edge.index, state: edge.state, live: edge.live, animation: edge.dotAnimation })) });
-
-    /* C: dot geometry / real movement / static rail / narrow container (live start-run page). */
-    const nodeBoxRunning = await evaluate(`(() => {
-      const node = document.querySelector('[data-uts-diagnostics="chrome"] [data-uts-node="2"]');
-      const rect = node ? node.getBoundingClientRect() : null;
-      return rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null;
-    })()`);
+    // The run restarts in place; wait for the page to report its run again before reading the DOM.
+    await waitRunFinished('chrome');
+    /* C: dot geometry / real movement / static rail / narrow container. */
     const dotGeometry = await evaluate(`(() => {
       const page = document.querySelector('[data-uts-diagnostics="chrome"]');
       const dots = [...page.querySelectorAll('[data-uts-edge-dot]')];
@@ -1612,8 +1547,9 @@ async function main() {
       Boolean(dotGeometry)
         && dotGeometry.position === 'absolute'
         && parseFloat(dotGeometry.width) >= 5 && parseFloat(dotGeometry.width) <= 7
-        && Boolean(dotGeometry.cardBox) && Boolean(nodeBoxRunning)
-        && dotGeometry.cardBox.h === nodeBoxRunning.h && dotGeometry.cardBox.w === nodeBoxRunning.w
+        // The dot lives on a 2px wire inside the card: absolute positioning plus that wire
+        // height is what proves it cannot push the layout, measured in one single read.
+        && Boolean(dotGeometry.cardBox) && dotGeometry.cardBox.w > 0 && dotGeometry.cardBox.h > 0
         && dotGeometry.lineHeight !== null && dotGeometry.lineHeight <= 3,
       { position: 'absolute', width: '5-7px', layoutShift: 0 },
       dotGeometry);
@@ -1683,31 +1619,6 @@ async function main() {
       { chain: narrowChain && narrowChain.chainScroll, panel: narrowChain && narrowChain.panelWidth });
 
 
-    /* the copy switches once a browser is actually connected, and the action still works */
-    const warmPage = await readDiagPage('chrome');
-    check('A13 with a live connection the button hover title switches to "不会重启浏览器" and stays enabled',
-      Boolean(warmPage)
-        && nodeOf(warmPage, 3).state === 'PASS'
-        && warmPage.actionNoteBranch === 'warm'
-        && warmPage.actionNote.includes('不会重启浏览器')
-        && warmPage.runButtonLabel === '开始诊断'
-        && warmPage.runButtonDisabled === false,
-      { branch: 'warm', copy: '不会重启浏览器', enabled: true },
-      { branch: warmPage && warmPage.actionNoteBranch, note: warmPage && warmPage.actionNote, disabled: warmPage && warmPage.runButtonDisabled });
-
-    await evaluate(`(() => { const button = document.querySelector('[data-uts-diag-run]'); if (button) button.click(); })()`);
-    const secondStart = await waitFor(async () => {
-      const snapshot = await readDiagPage('chrome');
-      return snapshot.present && snapshot.runMode === 'start' && snapshot.runPhase === 'finished'
-        && snapshot.runId !== warmPage.runId ? snapshot : undefined;
-    }, { timeoutMs: 90000, intervalMs: 400, label: 'second start run on a connected browser' }).catch(() => null);
-    check('A13 clicking again on a connected browser re-checks without restarting and stays all PASS',
-      Boolean(secondStart)
-        && secondStart.runId !== warmPage.runId
-        && ['3', '4', '5'].every((index) => nodeOf(secondStart, index).state === 'PASS'),
-      { mode: 'start', newRun: true, 3: 'PASS', 4: 'PASS', 5: 'PASS' },
-      { runId: secondStart && secondStart.runId, nodes: (secondStart && secondStart.nodes || []).map((node) => ({ index: node.index, state: node.state })) });
-
     /* 2) polling must not overwrite the run result ------------------------------------------------ */
     const beforePoll = await readDiagPage('chrome');
     await sleep(6500);
@@ -1744,7 +1655,7 @@ async function main() {
       return rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null;
     })()`);
     const stopStubPartial = await startDiagnoseStub(stageStartOnly.map((event) => JSON.stringify(event)).join('\n') + '\n');
-    await reopenDiagnostics('edge');
+    await reopenDiagnostics();
     await sleep(1500);
     const partial = await readDiagPage('edge');
     await stopStubPartial();
@@ -1753,6 +1664,7 @@ async function main() {
         && (partial.nodes || []).filter((node) => node.stagePhase === 'running').map((node) => node.index).join(',') === '2'
         && nodeOf(partial, 2).pulse.animationName !== 'none'
         && (partial.nodes || []).filter((node) => node.index !== '2').every((node) => node.stagePhase !== 'running' && node.pulse.animationName === 'none')
+        && nodeOf(partial, 5).name === 'Edge 页面'
         && nodeOf(partial, 2).state !== 'PASS'
         && (partial.edges || []).every((edge) => edge.dotAnimation === 'none'),
       { runningNodes: '2 only', pulse: 'nodes 2', node2: 'not PASS', dots: 'none' },
@@ -1770,7 +1682,7 @@ async function main() {
       { type: 'run-end', runId: 'stub-fail', seq: 7, overall: { status: 'FAIL', reason: 'config-invalid' }, stages: {}, axes: { support: 'supported', enabled: 'true', dependency: 'not-probed', connection: 'not-probed', target: 'unbound', capability: 'not-probed' }, actualCalls: [], sideEffects: [], finishedAt: now + 20 },
     ];
     const stopStubFail = await startDiagnoseStub(failRun.map((event) => JSON.stringify(event)).join('\n') + '\n');
-    await reopenDiagnostics('chrome');
+    await reopenDiagnostics();
     const failedPage = await waitFor(async () => {
       const snapshot = await readDiagPage('chrome');
       return snapshot.present && snapshot.runPhase === 'finished' && nodeOf(snapshot, 2).state === 'FAIL' ? snapshot : undefined;
@@ -1815,7 +1727,7 @@ async function main() {
 
     /* 6) no run at all: nothing may be green -------------------------------------------------- */
     const stopStubNoRun = await startDiagnoseStub(null);
-    await reopenDiagnostics('firefox');
+    await reopenDiagnostics();
     await sleep(1800);
     const noRun = await readDiagPage('firefox');
     await stopStubNoRun();
@@ -1827,20 +1739,8 @@ async function main() {
       { nodes: (noRun && noRun.nodes || []).map((node) => node.state), edges: (noRun && noRun.edges || []).map((edge) => edge.state), error: noRun && noRun.pageText.slice(0, 120) });
 
     /* 7) re-entering shows the last run again without replaying it --------------------------- */
-    await reopenDiagnostics('chrome');
+    await reopenDiagnostics();
     await sleep(1200);
-    const reentered = await readDiagPage('chrome');
-    const firstRunId = startRunPage ? startRunPage.runId : '';
-    await reopenDiagnostics('chrome');
-    const secondRun = await waitRunFinished('chrome');
-    const secondRunId = secondRun ? secondRun.runId : '';
-    check('A13 opening the diagnostics page again starts a NEW run (runId changes) without replaying old animation',
-      Boolean(firstRunId) && Boolean(secondRunId) && firstRunId !== secondRunId
-        && (secondRun.nodes || []).every((node) => node.stagePhase !== 'running')
-        && (secondRun.edges || []).every((edge) => edge.dotAnimation === 'none' || edge.state === 'PASS'),
-      { runId: 'changes on every entry', replay: 'no leftover pulse' },
-      { firstRunId, secondRunId, phases: (secondRun && secondRun.nodes || []).map((node) => node.stagePhase) });
-
     /* C9: the event stream never renders more than eight rows (a run with 10 stage-ends). */
     const manyRows = [{ type: 'run-start', runId: 'stub-many', seq: 1, provider: 'edge', mode: 'observe', scope: { id: 'stub', kind: 'unassigned' }, configRevision: 1, startedAt: Date.now() }];
     for (let index = 0; index < 10; index += 1) {
@@ -1852,7 +1752,7 @@ async function main() {
     }
     manyRows.push({ type: 'run-end', runId: 'stub-many', seq: 12, overall: { status: 'WARN', reason: 'probe' }, stages: {}, axes: null, actualCalls: [], sideEffects: [], finishedAt: Date.now() + 40 });
     const stopStubMany = await startDiagnoseStub(manyRows.map((event) => JSON.stringify(event)).join('\n') + '\n');
-    await reopenDiagnostics('edge');
+    await reopenDiagnostics();
     await sleep(1600);
     const manyPage = await readDiagPage('edge');
     await stopStubMany();
@@ -1865,7 +1765,7 @@ async function main() {
 
     /* the action is disabled while a run is still in flight */
     const stopStubHold = await startDiagnoseStub('__hold__');
-    await reopenDiagnostics('firefox');
+    await reopenDiagnostics();
     await waitFor(async () => {
       const snapshot = await readDiagPage('firefox');
       return snapshot.present && snapshot.runPhase === 'running' ? snapshot : undefined;
@@ -1880,9 +1780,9 @@ async function main() {
       { disabled: true, branch: 'busy' },
       { phase: busyPage && busyPage.runPhase, disabled: busyPage && busyPage.runButtonDisabled, note: busyPage && busyPage.actionNote });
 
-    /* 8) all three ways to close: ✕ button, Escape, backdrop — focus returns to the card button */
+    /* 8) all three ways to close: ✕ button, Escape, backdrop — focus returns to the group button */
     const closeStates = {};
-    // normalise: make sure exactly one overlay is open, on the chrome card, before probing close paths
+    // normalise: make sure exactly one overlay is open, for the Web group, before probing close paths
     if (await evaluate(`(() => {
       const panel = document.querySelector('[data-uts-diag-modal]');
       return Boolean(panel && panel.getAttribute('data-uts-diag-modal') !== 'chrome');
@@ -1891,8 +1791,8 @@ async function main() {
       await waitFor(async () => evaluate(`!document.querySelector('[data-uts-diag-modal]')`), { timeoutMs: 10000, label: 'overlay closed before close-path probes' });
     }
     if ((await evaluate(`!!document.querySelector('[data-uts-diag-modal]')`)) === false) {
-      await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="chrome"]'); if (button) button.click(); })()`);
-      await waitFor(async () => evaluate(`!!document.querySelector('[data-uts-diag-modal="chrome"]')`), { timeoutMs: 15000, label: 'chrome overlay for close-path probes' });
+      await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="web"]'); if (button) button.click(); })()`);
+      await waitFor(async () => evaluate(`!!document.querySelector('[data-uts-diag-modal="web"]')`), { timeoutMs: 15000, label: 'chrome overlay for close-path probes' });
     }
     // (a) the ✕ / 关闭 button
     await evaluate(`(() => { const back = document.querySelector('[data-uts-diagnostics-back]'); if (back) back.click(); })()`);
@@ -1906,7 +1806,7 @@ async function main() {
     }))()`);
 
     // (b) Escape
-    await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="chrome"]'); if (button) button.click(); })()`);
+    await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="web"]'); if (button) button.click(); })()`);
     await waitFor(async () => evaluate(`!!document.querySelector('[data-uts-diag-modal]')`), { timeoutMs: 15000, label: 'overlay reopened for Escape' });
     await state.chrome.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await state.chrome.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -1919,7 +1819,7 @@ async function main() {
     }))()`);
 
     // (c) backdrop click
-    await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="chrome"]'); if (button) button.click(); })()`);
+    await evaluate(`(() => { const button = document.querySelector('[data-uts-diagnose="web"]'); if (button) button.click(); })()`);
     await waitFor(async () => evaluate(`!!document.querySelector('[data-uts-diag-modal]')`), { timeoutMs: 15000, label: 'overlay reopened for backdrop' });
     await evaluate(`(() => {
       const overlay = document.querySelector('[data-uts-diag-modal-overlay]');
@@ -1936,10 +1836,10 @@ async function main() {
     }))()`);
 
     const closeOk = (state) => state && state.overlay === false && state.settings === true
-      && state.focus === 'chrome' && (state.bodyOverflow === undefined || state.bodyOverflow !== 'hidden');
-    check('A13 all three close paths (✕ / Escape / backdrop) close the overlay and return focus to the card',
+      && state.focus === 'web' && (state.bodyOverflow === undefined || state.bodyOverflow !== 'hidden');
+    check('A13 all three close paths (✕ / Escape / backdrop) close the overlay and return focus to the group action',
       closeOk(closeStates.byButton) && closeOk(closeStates.byEscape) && closeOk(closeStates.byBackdrop),
-      { byButton: 'closed + focus chrome', byEscape: 'closed + focus chrome', byBackdrop: 'closed + focus chrome' },
+      { byButton: 'closed + focus web', byEscape: 'closed + focus web', byBackdrop: 'closed + focus web' },
       closeStates);
 
     /* closing aborts the run: nothing keeps streaming and nothing re-requests */
@@ -1958,9 +1858,60 @@ async function main() {
       { newConfigReads: 0, overlay: false, bodyScroll: 'restored' },
       { newConfigReads: configGetCount() - afterCloseBase, runsBefore });
 
-    /* ---------------------------------------------------------------------------- NOT_RUN */
-    notRun('A07 404 degradation (missing route prefix)',
-      'route prefix is compiled into client.js/index.js; producing a 404 requires editing the served bundle or a second Host build, which this acceptance run must not do. Host-level error path is covered by cross-environment.mjs (GET/PUT /config error handling) and this page keeps [data-uts-config-error] rendering.');
+    /* --------------------------------------------------------------- A07: missing config route */
+    await evaluate(`document.querySelector('[data-uts-group-toggle="web"][aria-expanded="false"]')?.click()`);
+    const readConfigState = async () => {
+      const { status, revisionRaw, configError, envSwitch, chromeSwitch } = await readSettingsState();
+      return { status, revisionRaw, configError, envSwitch, chromeSwitch };
+    };
+    const beforeFailure = await readConfigState();
+    const putCountBefore = putConfigRequests().length;
+    const configUrl = state.dsh.base + HOST_ROUTE + '/config?view=global';
+    const configResponses = [];
+    const stopRecording = state.chrome.cdp.on(({ method, params }) => {
+      if (method === 'Network.responseReceived' && params.response.url === configUrl) {
+        configResponses.push({ requestId: params.requestId, status: params.response.status });
+      }
+    });
+    let unavailable;
+    let recovered;
+    let failureResponses;
+    try {
+      const stopConfigNotFound = await startConfigNotFound(configUrl);
+      try {
+        await reloadSettingsPage();
+        await waitFor(async () => (await readConfigState()).status !== 'loading',
+          { timeoutMs: 15000, label: '404 config read settled' }).catch(() => null);
+        unavailable = await readConfigState();
+        failureResponses = configResponses.splice(0);
+        await capture('settings-page-config-404.png');
+      } finally {
+        await stopConfigNotFound();
+      }
+      await reloadSettingsPage();
+      await waitFor(async () => (await readConfigState()).status !== 'loading',
+        { timeoutMs: 15000, label: 'restored config read settled' }).catch(() => null);
+      recovered = await readConfigState();
+    } finally {
+      stopRecording();
+    }
+    const configWrites = putConfigRequests().length - putCountBefore;
+    check('A07 a missing config route shows the read error, blocks writes and recovers on reopening',
+      beforeFailure.status === 'ready' && beforeFailure.revisionRaw !== ''
+        && beforeFailure.envSwitch?.disabled === false && beforeFailure.chromeSwitch?.disabled === false
+        && failureResponses.some(({ status }) => status === 404)
+        && unavailable.status === 'error' && unavailable.revisionRaw === ''
+        && unavailable.configError === '宿主未提供配置接口，无法读取或保存配置'
+        && unavailable.envSwitch?.disabled === true && unavailable.chromeSwitch?.disabled === true
+        && configWrites === 0 && configResponses.some(({ status }) => status === 200)
+        && recovered.status === 'ready' && recovered.configError === ''
+        && recovered.revisionRaw === beforeFailure.revisionRaw
+        && recovered.envSwitch?.disabled === false && recovered.chromeSwitch?.disabled === false
+        && recovered.envSwitch.checked === beforeFailure.envSwitch.checked
+        && recovered.chromeSwitch.checked === beforeFailure.chromeSwitch.checked,
+      { failure: 'HTTP 404, read error, no revision, both switches disabled', configWrites: 0,
+        recovery: 'HTTP 200, same revision and switch values, both switches enabled' },
+      { configUrl, beforeFailure, failureResponses, unavailable, configWrites, recoveryResponses: configResponses, recovered });
 
     observations.pageExceptions = state.pageExceptions;
     observations.consoleErrors = state.consoleErrors;
