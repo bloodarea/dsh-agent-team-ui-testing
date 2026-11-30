@@ -1,6 +1,6 @@
 # Web 目标环境配置
 
-Web（`web`）是[目标环境接口](../target-environments.md#公共接口)的浏览器实现，具体目标是浏览器页面。Linux、macOS 和 Windows 均可作为这个实现的宿主平台。
+Web（`web`）是目标环境中的浏览器实现，具体目标是浏览器页面（接口定义见[适配器接口](../developer/adapters.md)）。Linux、macOS 和 Windows 均可作为这个实现的宿主平台。
 
 插件使用宿主机已有的浏览器。默认执行端为 Chrome / Chromium，在首次需要页面时以无头模式启动。`browser_state`、`browser_capabilities` 等诊断不会启动浏览器。插件安装步骤见[快速开始](../getting-started.md)。
 
@@ -34,7 +34,7 @@ Chrome 与 Edge 使用各自的候选路径；Edge 查找 Linux 的 `microsoft-e
 
 ## 启用与选择 Web 执行端
 
-打开 **设置 → UI 测试 → Web**。打开 Web 总开关和所需浏览器卡片的「用户启用」开关。打开卡片开关后，当前执行端保持原选择。通用的选择与诊断操作见[环境设置](../settings.md#启用与选择)。
+打开 **设置 → UI 测试 → Web**。打开 Web 总开关和所需浏览器卡片的「用户启用」开关。打开卡片开关后，当前执行端保持原选择。通用的选择与诊断操作见[环境设置与诊断](../settings.md#启用环境与选择软件)。
 
 - Host 使用 `environments.web.providers.<id>.enabled` 保存各浏览器的启用状态，使用 `environments.web.provider` 保存全局或工作区的执行端选择。`enabledProviders` 从启用状态派生。缺少 provider 字段的旧配置默认启用并选择 Chrome。
 - 当前执行端依次取会话、父会话、工作区和全局的设置，缺省为 Chrome。所选执行端被禁用时，Host 保留选择并阻断执行。可从 Host 状态的 `resolved.provider` 查看生效值。调试面板预览按目标环境展示。

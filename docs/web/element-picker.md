@@ -7,7 +7,7 @@
 ## 前置
 
 - DSH 0.2.2-rc.1 及以上（Host 需要 `POST /plugins/ui-testing/element` 路由，旧宿主会提示「当前 Host 不支持选元素，请重启 DSH 后刷新面板」）。
-- Host 改动后需要重挂插件或重启 DSH。客户端改动按[客户端开发](../verification.md#客户端开发)构建，然后刷新面板。
+- Host 改动后需要重挂插件或重启 DSH。客户端改动按[客户端开发](../developer/verification.md#客户端开发)构建，然后刷新面板。
 - 面板必须已绑定会话；聊天框最好同时可见，推荐从右侧边栏的 guide 页打开 `debug-view`（会话绑定由右侧栏提供，聊天框留在中间）。主面板在身份解析为 `recent` 时没有可写入的会话，会提示「当前面板未绑定会话，无法加入聊天框」。
 
 ## 入口与互斥
@@ -121,7 +121,7 @@ outerHTML: 截断 <显示>/<原始> 码点（末尾 …，完整文本未取得�
 - 写入用 `HTMLSelectElement.prototype.selectedIndex` 的 native setter，随后依次派发 `input`、`change`，返回 `200 {ok:true, value, selectedIndex, selector}`。禁用控件、禁用 option 和禁用 optgroup 均在写前拒绝。
 - 拒绝统一 `400 INVALID_ARGUMENT`，`details.reason` 包括 `stale-target`（文档变化或节点无法解析）、`target-detached`、`option-index-out-of-range`、`option-value-mismatch`、`option-disabled`、`no-focused-element`、`not-a-select`、`select-disabled`、`unsupported-shape`（`multiple`/`size>1`）、`no-options`、`value-not-in-options` 与上述 selector 三类。
 - 浮层等待页面点击完成后读取选项；关闭、scope/标签/文档切换（含嵌套 frame 导航）、画布原点或比例变化会使在途结果失效。选中或按 Esc 关闭后，键盘焦点交回预览。
-- `multiple`、`size>1` 和无选项的控件只在地址栏下方、预览区域外显示键盘提示，不在页面画面上渲染提示浮层，也不抢走预览的键盘焦点。提示仍可见时，重复点击不支持的控件会保留同一条提示，不重新触发或改变预览布局；关闭后才可再次触发。按 Esc、点击预览外或其他内容可关闭提示，正常单选仍可直接打开选项列表。
+- `multiple`、`size>1` 和无选项的控件在标签栏下方的固定提示行显示键盘提示，不在页面画面上渲染提示浮层，也不抢走预览的键盘焦点。提示仍可见时，重复点击不支持的控件会保留同一条提示，不重新触发或改变预览布局；关闭后才可再次触发。按 Esc、点击预览外或其他内容可关闭提示，正常单选仍可直接打开选项列表。
 
 ## 限制
 

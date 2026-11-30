@@ -1,21 +1,34 @@
-# Web 工具参考
+# Web 工具与 Skill
 
-插件向 Agent 注册 **43 个执行工具 + 1 个发现入口 `browser_tools`，共 44 个**。工具名即调用名，返回值统一以 `{ok:true,…}` 表示工具执行完成，失败抛类型化 `BrowserError`。
+插件为 Web 环境向 Agent 注册 **43 个执行工具 + 1 个发现入口 `browser_tools`，共 44 个**，并随插件提供专属 Skill [`ui-testing-web`](../../skills/ui-testing-web/SKILL.md)。工具名即调用名，返回值统一以 `{ok:true,…}` 表示工具执行完成，失败抛类型化 `BrowserError`。跨环境的 Tools 与 Skills 组织架构见[Tools 与 Skills 组织架构与目标环境索引](../tools.md)。
 
-> 能力分层、支持/可用/执行/通过的区别，以及证据判读统一见[能力分层文档](../capability-tiers.md#2-共同约束与选路)。`integrity` 报告采集完整性，业务结论仍需具体断言。
+> 能力分层、支持/可用/执行/通过的区别，以及证据判读统一见[能力分层接口](../developer/capability-tiers.md#2-共同约束与选路)。`integrity` 报告采集完整性，业务结论仍需具体断言。
 
-工具声明与执行由 Host 配置驱动：默认只暴露当前环境的专用 schema（Web 默认 44 个）；未启用/非当前环境的工具不会出现在模型请求中，旧调用与 GUI 旁路在执行时仍会被拒绝（`ADAPTER_DISABLED`，未注册的工具报 `unknown tool`）。`browser_state` 与 `browser_capabilities` 是**环境中立诊断**：任何环境（含被禁用）都保留，用于回答"支持什么/为什么被拒"，它们不启动目标；被禁用环境的六轴报告为 `support=supported` + `enabled=false`，不再退化成"未注册"或 `INTERNAL`。成功/失败 envelope 额外携带 `configRevision`、`environment`、`adapterId`，用于核对本次执行使用的配置版本；`browser_capabilities.adapter` 报告 adapter 契约版本、能力矩阵、P0 family 状态、六轴就绪，以及 `declaration`：`registeredTools`（当前注册面＝模型请求能看到的插件 schema）、`admittedTools`（逐 Agent 准入集合）、`isolated`（两者是否一致）。
+工具声明与执行由 Host 配置驱动：默认只暴露当前环境的专用 schema（Web 默认 44 个）；未启用/非当前环境的工具不会出现在模型请求中，旧调用与 GUI 旁路在执行时仍会被拒绝（`ADAPTER_DISABLED`，未注册的工具报 `unknown tool`）。`browser_tools`、`browser_state` 与 `browser_capabilities` 是**环境中立入口**：任何环境（含被禁用）都保留，用于发现能力组和回答"支持什么/为什么被拒"，它们不启动目标；被禁用环境的六轴报告为 `support=supported` + `enabled=false`，不再退化成"未注册"或 `INTERNAL`。另有一个不属于 `browser_*` 系列的 Host 中立工具 `environment_switch`：它让 Agent 自己查看并切换目标运行环境（与当前会话调试面板的选择器同步），在 `default` 空视图与环境被禁用时同样可用——否则 Agent 一旦落在空视图就只能等人类去设置页。切换只写配置，不启动浏览器、不加载 Web 模块链。成功/失败 envelope 额外携带 `configRevision`、`environment`、`adapterId`，用于核对本次执行使用的配置版本；`browser_capabilities.adapter` 报告 adapter 契约版本、能力矩阵、P0 family 状态、六轴就绪，以及 `declaration`：`registeredTools`（当前注册面＝模型请求能看到的插件 schema）、`admittedTools`（逐 Agent 准入集合）、`isolated`（两者是否一致）。
 
 **工具布局由设置页的面板配置作为唯一权威**：启用了哪些环境，就只注册这些环境的工具，不会额外带入其它环境的 schema。
 
 | 面板里启用 | 注册面（模型请求可见的插件工具） |
 | --- | --- |
-| 只 Web | 44 个 `browser_*`（43 个执行工具 + `browser_tools`；其中 `browser_state`/`browser_capabilities` 是两个环境无关诊断） |
+| 只 Web | 44 个 `browser_*`（43 个执行工具 + `browser_tools`；其中 `browser_tools`/`browser_state`/`browser_capabilities` 为三个环境中立入口）+ 中立的 `environment_switch` |
 | Web + fake（测试环境） | 上述 44 个 + `browser_fake_probe` = 45 |
-| 只 fake | `browser_fake_probe` + `browser_state` + `browser_capabilities` = 3 |
-| 全关 | `browser_state` + `browser_capabilities` = 2（诊断在任何环境都可用，用于回答“支持什么/为什么被拒”） |
+| 只 fake | `browser_tools` + `browser_fake_probe` + `browser_state` + `browser_capabilities` = 4 |
+| 全关 | `browser_tools` + `browser_state` + `browser_capabilities` = 3（环境中立入口在任何环境保持可用） |
+| Web + 3D（Blender） | 上述 44 个 Web 工具 + 13 个 `blender_*` 工具 = 57（各会话按当前环境与能力组通过 `when(agent)` 隔离披露） |
 
-被禁用或不允许选择的环境，其工具**根本不注册**，因此不可能出现在任何模型请求里。`when(agent)` 仍是第二道闸门（会话级执行准入与 Skill 发现都按会话解析），但**声明面以注册范围为准**：实测本机 3080 的 `request/header` 按“已注册”构建请求，`when=false` 不会移除声明，所以 `declaration.surface=host-tool-registration`、`registration=enabled-union`；两者不一致时 `isolated=false` 并给出说明。三个环境的真实请求头实测：44 → 2 → 44（关闭/重开 Web）。`browser_fake_probe` 仅在 `DSH_UI_TESTING_TEST_HOOKS=1`/`DSH_UI_TESTING_ALLOW_TEST_ENV=1` 的测试配置中注册，不属于生产 44 工具面。
+被禁用或不允许选择的环境，其工具**根本不注册**，因此不可能出现在任何模型请求里。`when(agent)` 仍是第二道闸门（会话级执行准入、按任务披露与 Skill 发现都按会话解析），但**声明面以注册范围为准**：实测本机 3080 的 `request/header` 按"已注册"构建请求，`when=false` 不会移除声明，所以 `declaration.surface=host-tool-registration`、`registration=enabled-union`；两者不一致时 `isolated=false` 并给出说明。三个环境的真实请求头实测：44 → 3 → 44（关闭/重开 Web）。`browser_fake_probe` 仅在 `DSH_UI_TESTING_TEST_HOOKS=1`/`DSH_UI_TESTING_ALLOW_TEST_ENV=1` 的测试配置中注册，不属于生产 44 工具面。
+
+## 按任务披露分组
+
+每个模型 step 默认只向 Web 会话发送 **3 个**定义：`browser_tools`、`browser_state`、`browser_capabilities`；其余 41 个工具按 5 个任务配方组激活，下一 step 生效（详见[按任务披露工具机制](../developer/tool-disclosure.md)）：
+
+| 披露组 | 工具数 | 自动依赖 | 涵盖能力 |
+| --- | ---: | --- | --- |
+| `basic` | 15 | 无 | T1 页面控制/求值/截图/输入/样式/视口(6) + P0-E 多标签(1) + P0-D 标注(1) + T2 结构化 GUI(7)（T1 两个诊断常驻、两个网络工具归 `network`） |
+| `network` | 9 | `basic` | `browser_network`、`browser_http_request` + 网络 P0 七工具 |
+| `security` | 6 | `basic` | `browser_security_scope`、`browser_cookies`、`browser_surface`、`browser_script`、`browser_findings`、`browser_biz` |
+| `vision` | 6 | `basic` | T3 静态视觉六工具 |
+| `dynamic` | 5 | `basic` | T4 动态行为五工具 |
 
 ## 总览
 
@@ -31,9 +44,22 @@
 | 网络（P0-B） | 7 | `browser_network_session` `browser_network_events` `browser_network_detail` `browser_network_trace` `browser_network_control` `browser_network_evidence` `browser_network_subscribe` |
 | 安全（security 组） | 6 | `browser_security_scope` `browser_cookies` `browser_surface` `browser_script` `browser_findings` `browser_biz` |
 
+### 环境切换（Host 中立，非 `browser_*`）
+
+`environment_switch` 由 Host 注册，不属于任何目标环境，因此不会因为 Web 被禁用或会话停在 `default` 空视图而消失。
+
+| action | 参数 | 行为 |
+| --- | --- | --- |
+| `list` | — | 返回 `current`（有效环境、已保存视图、运行实现、继承来源及 revision）、`enabledEnvironments` 和 `choices`（含 `provider`、`selectable`、拒绝原因与当前项） |
+| `select` | `environment`、可选 `expectedRevision` | 切换当前会话，成功时返回 `applied:true` 和解析后的 `current` |
+
+- `environment: "web"` 使用设置页配置的浏览器。`environment: "default"` 显式选回空视图。
+- 目标环境或运行实现关闭时返回 `ADAPTER_DISABLED`。环境或驱动尚未接入时返回 `ADAPTER_UNSUPPORTED`。拒绝在保存前发生。
+- 切换只更新选择与后续工具准入。独立的浏览器工具负责启动与连接。
+
 ## 多标签（P0-E）
 
-P0-E 的[多目标管理接口](../multi-tab.md#1-公共抽象)由各目标环境实现，当前提供 Web 工具 `browser_tabs`。它管理当前 workspace、provider 与团队根内的 primary + child 页面；写工具走调用者 workSelection（默认指向自己已拥有的页，没有自有页则未绑定），读工具优先 observationSelection，再回退 workSelection。具体约定见[Web 实现](multi-tab.md#2-具体实现web)。
+P0-E 的[多目标管理接口](../developer/multi-tab.md#1-公共抽象)由各目标环境实现，当前提供 Web 工具 `browser_tabs`。它管理当前 workspace、provider 与团队根内的 primary + child 页面；写工具走调用者 workSelection（默认指向自己已拥有的页，没有自有页则未绑定），读工具优先 observationSelection，再回退 workSelection。具体约定见[Web 实现](multi-tab.md#2-具体实现web)。
 
 | 工具 | 主要参数 | 要点 |
 | --- | --- | --- |
@@ -152,3 +178,17 @@ Source、图像处理、定位、比较、动作、基线与断言的完整说�
 | `ANNOTATION_REVISION_CONFLICT` | `expectRevision` 与当前文档 `revision` 不一致，写标注零写入并返回 `currentRevision` |
 
 完整错误列表与字段以各功能文档为准；失败时 `details` 携带结构化证据，不要把错误文本当成结论。
+
+## Web 内置 Skill（`ui-testing-web`）
+
+Web 环境的内置操作手册位于 [`skills/ui-testing-web/`](../../skills/ui-testing-web/SKILL.md)，与环境中立的 [`ui-testing-common`](../../skills/ui-testing-common/SKILL.md) 配合使用。只有当当前会话解析到 `web` 环境且设置中已启用 Web 时，Skill provider 的 `list()` / `get()` 才会暴露 `ui-testing-web`。
+
+| 分类 | 位置 | 功能与内容 |
+| --- | --- | --- |
+| **入口手册** | [`skills/ui-testing-web/SKILL.md`](../../skills/ui-testing-web/SKILL.md) | 常见用户意图到 T1–T4 / 网络 / 标注 / 多标签链路的路由、8 步标准流程、判定门禁、按组披露用法、安全组规则与错误恢复 |
+| **核心方法与判定参考** | `skills/ui-testing-web/references/core/` | 流程（`workflow.md`）、选路（`selection.md`）、回退（`fallback.md`）、验证与安全（`verification.md`、`safety.md`）、判定五元组与交叉校验（`verdict-gate.md`、`verdict-examples.md`、`reporting.md`、`report-template.md`）、页面身份门禁（`page-identity.md`）、工具路由限额（`tool-routing-and-limits.md`）、网络与动态要点（`network-and-state.md`、`dynamic-visual.md`） |
+| **分层能力参考** | `skills/ui-testing-web/references/tiers/` | `t1-programmatic.md`、`t2-structured.md`、`t3-static-visual.md`、`t4-dynamic-visual.md` |
+| **契约与平台参考** | `skills/ui-testing-web/references/contracts/`、`platforms/` | 能力/操作/证据契约（`capability.md`、`operation.md`、`evidence.md`）与 Web 平台约束（`platforms/index.md`、`platforms/web.md`） |
+| **场景手册** | `skills/ui-testing-web/references/scenarios/` | 跨层贯通配方 R1–R8（`functional.md`）、T3/T4 视觉与动态排查（`visual-motion.md`）、面板标注读取与反向绘制（`annotations.md`） |
+| **输出模板** | `skills/ui-testing-web/templates/` | `capability-note.md`、`platform.md`、`regression-case.md`、`scenario.md` |
+| **静态声明清单** | [`skills/ui-testing-web/manifests/declared-capabilities.json`](../../skills/ui-testing-web/manifests/declared-capabilities.json) | 工程能力声明基线（仅作静态对照，不代替运行态 `browser_capabilities`） |

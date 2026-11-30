@@ -28,4 +28,4 @@ dsh plugin --profile web add github:bloodarea/dsh-agent-team-ui-testing
 dsh plugin --profile web add github:bloodarea/dsh-agent-team-ui-testing#vX.Y.Z
 ```
 
-开发时可将本仓库链接或复制进 profile。代码和文档改动的生效方式见[验证与贡献](verification.md#改动如何生效)。
+开发时可将本仓库链接或复制进 profile。代码和文档改动的生效方式见[开发者验证与构建](developer/verification.md#改动如何生效)。

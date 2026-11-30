@@ -98,7 +98,7 @@ browser_wait_for { text:"已保存" }
 
 - 语义来源是主框架的无障碍树；跨 iframe 定位不在范围内。
 - 快照树是压缩投影：`nodeCount` 与 `digest` 会随构建变化，跨版本差异不算回归。
-- 需要呈现或过程证据时，按[选路表](../capability-tiers.md#22-选路与回退)补充观察。
+- 需要呈现或过程证据时，按[选路表](../developer/capability-tiers.md#22-选路与回退)补充观察。
 - 面板的「选择元素」见 [选元素加入聊天框](element-picker.md)：在预览中悬浮框选页面元素，点击把节点信息追加到聊天框；主帧与同进程嵌套 frame 都能命中（T2 自身的 ref/selector 仍只覆盖主文档）。
 
 <a id="web-chrome-t3"></a>

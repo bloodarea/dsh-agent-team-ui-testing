@@ -56,6 +56,16 @@ tests/                 验收套件与确定性靶机
 
 Web 专用模块（帧源、采集、T3 视觉、基线、P0 网络）与 Web 三面 adapter 在首次真正需要时才加载/创建；Web 被禁用时既不加载这些模块，也不创建 adapter、不启动 Chromium。
 
+这条惰性链的失败原因必须可分辨，不能都读成「Web 未启用」：
+
+| 情形 | 错误码 | 判据 |
+| --- | --- | --- |
+| 环境未启用 | `ADAPTER_DISABLED` | 配置层判定，工具面/adapter 在派发前给出 |
+| 模块链从未被要求加载 | `ADAPTER_DISABLED` | `details.reason=module-chain-not-initialized` |
+| 模块文件缺失或加载失败 | `DEPENDENCY_MISSING` | `details.reason=module-load-failed`，`details.failedModules` 列出具体模块，`details.failures` 带原始错误 |
+
+`browser_capabilities()` 顶层 `modules` 报告这条链的真实状态：`state` 为 `loaded`/`failed`/`not-initialized`，`failures` 给出逐模块原因。加载失败时 `namespaces` 保持为空，不会出现「部分模块可用」的假就绪。发布包若漏文件，诊断会直接指出缺哪个模块，而不是让后续构造帧源时报「当前进程未启用 Web 环境」。`package.json` 的 `files` 白名单是这条链的唯一发布契约，因此有专门的发布包回归测试在真实 tarball 上校验。
+
 ## 运行时模型
 
 ```text

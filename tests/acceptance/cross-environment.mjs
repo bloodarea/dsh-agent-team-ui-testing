@@ -139,7 +139,10 @@ async function main() {
     const readinessEnvs = initial.json && initial.json.readiness ? initial.json.readiness.environments : [];
     const envById = new Map((Array.isArray(readinessEnvs) ? readinessEnvs : []).map((entry) => [entry.id, entry]));
     const webEntry = envById.get('web');
-    const plannedIds = [...envById.keys()].filter((id) => id !== 'web' && id !== 'fake');
+    const plannedIds = [...envById.keys()].filter((id) => {
+      const entry = envById.get(id);
+      return entry && entry.support === 'planned';
+    });
     check('A13 readiness exposes web support=supported',
       Boolean(webEntry) && webEntry.support === 'supported',
       'web.support=supported',

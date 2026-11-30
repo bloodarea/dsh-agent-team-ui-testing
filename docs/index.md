@@ -1,34 +1,36 @@
 # 公开文档
 
-从目标环境索引进入具体配置和操作指南。目前支持 Web 调试与测试，以及 Linux 和 Windows 上的 Blender 纯视口与 Agent 工具面。
+本插件让 DeepSeekHarness（DSH）里的 AI 助手能够直接**看界面、点按钮、查网络、做对比**，并在调试面板里和你实时协作。目前支持 **Web（浏览器网页）**，以及 Linux 和 Windows 上的 **3D（Blender 视口与建模工具）**。
 
-## 目标环境
+## 新手入门与日常使用
 
-| 文档 | 内容 |
+如果你是第一次使用，按下面顺序看就够了：
+
+| 主题 | 你能在这里了解什么 |
 | --- | --- |
-| [目标环境定义与配置入口](target-environments.md) | 目标环境、目标、执行端、宿主平台及接入状态 |
-| [Web 目标环境文档](web/index.md) | 浏览器配置、实操教程、能力、工具、运行时实现与验收 |
-| [3D 目标环境文档](three-d/index.md) | 视口、工程加载、工作区实例、参考图、时间轴、原生浮窗与运行时配置 |
-| [Blender Agent 工具与 Skill](three-d/blender-agent.md) | 13 个 `blender_*` 工具、分组披露、写入前置、受控 op、错误码与 Director Skill |
+| [快速开始](getting-started.md) | 怎样安装插件并完成第一次启用 |
+| [支持哪些目标环境](target-environments.md) | Web、3D 和其余规划中环境的区别与开关含义 |
+| [环境设置与诊断](settings.md) | 在设置页开启环境、切换浏览器、检查连接是否正常 |
+| [调试面板怎么用](debug-panel.md) | 怎样打开调试面板、切换视图、画标注和截图。Web 的消息位置见[提示与状态](web/debug-panel.md#提示与状态) |
+| [Blender 工程选择和预览](three-d/debug-panel.md#工程选择和重载) | 在当前工作区浏览 `.blend` 工程，查看按需生成的预览 |
+| [插件能帮你测什么（能力概览）](capability-tiers.md) | 从查接口、点按钮到对比截图、录屏分析的四类能力 |
+| [Tools 与 Skills 概览](tools.md) | 插件提供哪些工具和操作手册，Agent 如何切换当前会话的目标环境 |
+| [多标签与多目标管理](multi-tab.md) | 同时打开多个网页或目标时，你和 AI 怎样互不干扰 |
+| [诊断提示语对照](diagnose-reason-codes.md) | 诊断窗口出现提示语时的含义说明 |
+| [如何验证与反馈问题](verification.md) | 如何确认插件工作正常，遇到问题时该附带什么信息 |
 
-## 公共接口与机制
+## 按目标环境查看
 
-| 文档 | 内容 |
-| --- | --- |
-| [快速开始](getting-started.md) | 插件安装及环境上手入口 |
-| [环境设置](settings.md) | 环境启用、配置保存及诊断流程 |
-| [架构](architecture.md) | 公共职责、模块与执行链路 |
-| [客户端开发](verification.md#客户端开发) | 客户端源码目录、构建及发布检查 |
-| [适配器接口与接入](adapters.md) | TargetAdapter、CapabilityAdapter、P0Provider 与接入步骤 |
-| [能力分层与接口](capability-tiers.md) | T1–T4 定义、证据要求及 P0 家族 |
-| [工具准入与参考索引](tools.md) | 工具准入和各环境工具参考 |
-| [工具参数声明与模型网关兼容性](tool-parameter-schemas.md) | 对象根节点、多动作参数、执行校验与网关回归验证 |
-| [调试面板公共视图接口](debug-panel.md) | 公共外壳、环境正文、标注映射和空白画布 |
-| [图像采集与交付](capture-p0.md) | P0-A 采集与证据接口 |
-| [网络采集与证据](network-p0.md) | P0-B 事件、会话与证据接口 |
-| [显示空间、画布与标注](viewport-control.md) | P0-C/D 的几何与标注文档接口 |
-| [多目标管理](multi-tab.md) | P0-E 多目标管理接口和公共标签栏 |
-| [诊断状态码](diagnose-reason-codes.md) | 公共诊断页使用的机器码与界面术语 |
-| [验证与贡献](verification.md) | 公共验证、报告判读和提交要求 |
+根据你要调试的应用类型，进入对应目录查看详细教程和可用工具：
 
-环境专用实现放在 `docs/<环境 id>/`，并从对应公共主题及目标环境索引进入。公开文档记录当前行为、可复现用法和已知限制。内置 Web Agent 操作手册随 [ui-testing-web Skill](../skills/ui-testing-web/SKILL.md) 分发。
+| 目标环境 | 目录入口 | 常用直达 |
+| --- | --- | --- |
+| **Web（网页与浏览器）** | [Web 使用指南总览](web/index.md) | [新手图文教程](web/tutorial.md) · [Web 工具与 Skill](web/tools.md) · [浏览器配置](web/browser-runtime.md) |
+| **3D（Blender）** | [3D 使用指南总览](three-d/index.md) | [Blender 调试视图](three-d/debug-panel.md) · [13 工具 / 15 op / 10 模块 kit / 12 Skill 条目](three-d/blender-agent.md) · [Blender 安装与十模块 kit](three-d/blender-runtime.md) · [外置 AI 资产 Skill 安装与选配](three-d/external-ai-assets.md) · [白盒参考分析](three-d/reference-analysis.md) · [安全资产载入](three-d/assets.md) · [参数速查](tool-parameter-schemas.md#blender-参数参考) |
+| **测试夹具（仅供开发自测）** | [测试夹具（fake）工具与 Skill](fake/tools.md) | 仅在开启测试开关时使用，非真实软件平台 |
+
+## 开发者与技术文档
+
+如果你需要了解底层架构、接口签名、按任务披露规则、客户端构建或编写新适配器，请进入技术文档子目录：
+
+- **[开发者与技术文档索引](developer/index.md)**（包含[系统架构](developer/architecture.md)、[适配器接入](developer/adapters.md)、[Tools 与 Skills 实现机制](developer/tools-and-skills.md)、[按任务披露机制](developer/tool-disclosure.md)、[工具参数 Schema](developer/tool-parameter-schemas.md)、[面板接口](developer/debug-panel.md)、[客户端构建与验证](developer/verification.md)等）

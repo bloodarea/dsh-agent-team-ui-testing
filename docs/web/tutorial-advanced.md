@@ -108,8 +108,8 @@ browser_screenshot { "includeAnnotations": true, "out": "output/capture/annotate
 | --- | --- |
 | 浏览器路径、有头模式、profile 或厂商身份 | [Web 目标环境配置](browser-runtime.md) |
 | 环境开关、执行端选择、诊断结果与配置冲突 | [环境设置（settings.md）](../settings.md)、[诊断状态码（diagnose-reason-codes.md）](../diagnose-reason-codes.md) |
-| 客户端或 Host 代码改动未生效 | [改动如何生效（verification.md）](../verification.md#改动如何生效) |
-| 选择测试套件、判读未运行项和报告 | [Web 验证](verification.md)、[公共报告判读](../verification.md#判读结果) |
-| 理解模块或新增目标环境 | [架构（architecture.md）](../architecture.md)、[适配器接口（adapters.md）](../adapters.md) |
+| 客户端或 Host 代码改动未生效 | [改动如何生效](../developer/verification.md#改动如何生效) |
+| 选择测试套件、判读未运行项和报告 | [Web 验证](verification.md)、[公共报告判读](../developer/verification.md#判读结果) |
+| 理解模块或新增目标环境 | [架构概览](../architecture.md)、[适配器接口与接入指南](../developer/adapters.md) |
 
 验证至少写清目标与前置条件、实际动作、预期结果、实际观察和证据位置。演示页通过只说明这条练习路径可用，不代表其他业务流程或平台也已通过。

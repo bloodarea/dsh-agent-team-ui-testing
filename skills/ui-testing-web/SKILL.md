@@ -7,7 +7,7 @@ description: 调试与测试已授权 Web 页面的默认入口——下列常�
 
 ## 何时使用
 
-用于已授权 HTTP(S) 网页的调试、UI 测试、元素定位与交互、计算样式、网络元数据、截图和运行态诊断。**T1 = 程序化接口**（导航/JS/输入/网络/CSSOM/截图/独立 HTTP）；**T2 = 结构化 GUI**（AX 语义快照 + ref 定位 + 可信输入 + 节点状态 + 条件等待）；**T3 = 静态视觉**（对有限张静态 PNG 做裁剪/缩放/预处理/标注/确定性识别/坐标输入/像素差异/受管基线/回归与缺陷用例；无 VLM、无 OCR、无语义命名，不主动读 DOM）；**网络 P0 = 网络调试引擎**（HTTP/HTTPS 请求响应与头/体、WebSocket/SSE、iframe/OOPIF/Worker 采集，统一时间轴、分析与聚合、业务步骤链路、拦截/限速/断连/重放/Mock、JSONL+HAR 证据与多 Agent 独立订阅）；**T4 = 动态行为**（真实 screencast/截图循环帧序列、时间轴、七类运动分析、WAAPI 控制与恢复、六向动态事件关联；帧证据带 sourceTimestamp/encoded+rgba 双 hash/dropped-evicted 计数，关联区分 explicit/redirect/initiator（confirmed-causal）与 observed/temporal（默认过滤））。宿主 OS 支持 Linux / macOS / Windows；尚未定义或实现的目标环境是桌面应用、Android、TUI、HarmonyOS、小程序、游戏与 3D。
+用于已授权 HTTP(S) 网页的调试、UI 测试、元素定位与交互、计算样式、网络元数据、截图和运行态诊断。**T1 = 程序化接口**（导航/JS/输入/网络/CSSOM/截图/独立 HTTP）；**T2 = 结构化 GUI**（AX 语义快照 + ref 定位 + 可信输入 + 节点状态 + 条件等待）；**T3 = 静态视觉**（对有限张静态 PNG 做裁剪/缩放/预处理/标注/确定性识别/坐标输入/像素差异/受管基线/回归与缺陷用例；无 VLM、无 OCR、无语义命名，不主动读 DOM）；**网络 P0 = 网络调试引擎**（HTTP/HTTPS 请求响应与头/体、WebSocket/SSE、iframe/OOPIF/Worker 采集，统一时间轴、分析与聚合、业务步骤链路、拦截/限速/断连/重放/Mock、JSONL+HAR 证据与多 Agent 独立订阅）；**T4 = 动态行为**（真实 screencast/截图循环帧序列、时间轴、七类运动分析、WAAPI 控制与恢复、六向动态事件关联；帧证据带 sourceTimestamp/encoded+rgba 双 hash/dropped-evicted 计数，关联区分 explicit/redirect/initiator（confirmed-causal）与 observed/temporal（默认过滤））。宿主 OS 支持 Linux / macOS / Windows；3D（Blender）由 `blender-director` Skill 负责，尚未定义或实现的目标环境是桌面应用、Android、TUI、HarmonyOS、小程序与游戏。
 
 ### 常见表述 → 命中哪条链路（先对号，再动手）
 
@@ -30,7 +30,7 @@ description: 调试与测试已授权 Web 页面的默认入口——下列常�
 
 ## 事实来源与边界
 
-运行时是无头 Chromium + CDP，加上 Host 侧独立 HTTP(S) 客户端；Host 实现入口为 `index.js`，网络纯逻辑在 `network-p0.js`。**执行工具面 43 个**：T1 10 个（含共享视口 `browser_viewport`）+ P0-E 1 个（`browser_tabs`）+ P0-D 1 个（`browser_annotation`）+ T2 7 个（`browser_snapshot`、`browser_click`、`browser_type`、`browser_scroll`、`browser_fill_form`、`browser_node_state`、`browser_wait_for`）+ T3 6 个（`browser_vision_image`、`browser_vision_find`、`browser_vision_compare`、`browser_vision_act`、`browser_vision_baseline`、`browser_vision_check`）+ 网络 P0 7 个（`browser_network_session`、`browser_network_events`、`browser_network_detail`、`browser_network_trace`、`browser_network_control`、`browser_network_evidence`、`browser_network_subscribe`）+ T4 5 个（`browser_dynamic_session`、`browser_motion_observe`、`browser_motion_analyze`、`browser_motion_control`、`browser_dynamic_correlate`）。共享视口的权威契约是 `docs/viewport-control.md`（§3 数据模型、§4 Host 应用/兼容、§5 面板坐标映射与滚轮、§6 截图比例、§7 工具/schema/错误/limits、§8 验收）；T2 的权威接口契约是本仓库 [能力分层与接口 · Chrome T2](../../docs/capability-tiers.md#web-chrome-t2)（工具表、Ref、动作/表单/等待、证据与错误）；T3 的权威契约是 [能力分层与接口 · Chrome T3](../../docs/capability-tiers.md#web-chrome-t3)（工具表、坐标/证据/错误、算法、识别、act、缺陷与基线/回归）；网络 P0 的权威契约是 `docs/network-p0.md`（§2 七工具、§4 事件 schema/配额/完整性、§5 分析、§6 链路、§7 控制、§8 证据/安全/隔离、§9 靶机、§10 验收 C1–C52、§13 R1 裁决）。共享视口、T2、T3 与网络 P0 的可用性以运行态为准，不以文档推断。
+运行时是无头 Chromium + CDP，加上 Host 侧独立 HTTP(S) 客户端；Host 实现入口为 `index.js`，网络纯逻辑在 `network-p0.js`。**执行工具面 43 个**：T1 10 个（含共享视口 `browser_viewport`）+ P0-E 1 个（`browser_tabs`）+ P0-D 1 个（`browser_annotation`）+ T2 7 个（`browser_snapshot`、`browser_click`、`browser_type`、`browser_scroll`、`browser_fill_form`、`browser_node_state`、`browser_wait_for`）+ T3 6 个（`browser_vision_image`、`browser_vision_find`、`browser_vision_compare`、`browser_vision_act`、`browser_vision_baseline`、`browser_vision_check`）+ 网络 P0 7 个（`browser_network_session`、`browser_network_events`、`browser_network_detail`、`browser_network_trace`、`browser_network_control`、`browser_network_evidence`、`browser_network_subscribe`）+ T4 5 个（`browser_dynamic_session`、`browser_motion_observe`、`browser_motion_analyze`、`browser_motion_control`、`browser_dynamic_correlate`）+ 安全组 6 个（`browser_security_scope`、`browser_cookies`、`browser_surface`、`browser_script`、`browser_findings`、`browser_biz`）。共享视口的权威契约是 `docs/viewport-control.md`（§3 数据模型、§4 Host 应用/兼容、§5 面板坐标映射与滚轮、§6 截图比例、§7 工具/schema/错误/limits、§8 验收）；T2 的权威接口契约是本仓库 [Web 能力实现 · Chrome T2](../../docs/web/capability-tiers.md#web-chrome-t2)（工具表、Ref、动作/表单/等待、证据与错误）；T3 的权威契约是 [Web 能力实现 · Chrome T3](../../docs/web/capability-tiers.md#web-chrome-t3)（工具表、坐标/证据/错误、算法、识别、act、缺陷与基线/回归）；网络 P0 的权威契约是 `docs/network-p0.md`（§2 七工具、§4 事件 schema/配额/完整性、§5 分析、§6 链路、§7 控制、§8 证据/安全/隔离、§9 靶机、§10 验收 C1–C52、§13 R1 裁决）。共享视口、T2、T3 与网络 P0 的可用性以运行态为准，不以文档推断。
 
 - **实现范围**：T1–T4、网络 P0、P0-E 与 P0-D 共 43 个执行工具均已注册，另有一个发现入口 `browser_tools`；默认只披露发现与诊断，按任务激活分组；T4 的 44 条门槛中 12 条通过、20 条部分通过、12 条未运行，未运行项不得写成通过。
 - **工程状态与运行态分开**：静态文档、manifest 与台账只记录工程状态，不构成可用性证明；是否可用以注册表与 `browser_capabilities` 为准。
@@ -72,10 +72,10 @@ description: 调试与测试已授权 Web 页面的默认入口——下列常�
 | 组 | 本组工具 | 自动依赖 | 选择后请求内插件定义数 |
 | --- | --- | --- | --- |
 | `basic` | 导航/JS/截图/输入/样式/视口/标签/标注 + T2 七工具 | 无 | 18 |
-| `network` | `browser_network`、`browser_http_request` + 网络 P0 七工具 | `basic` | 28 |
+| `network` | `browser_network`、`browser_http_request` + 网络 P0 七工具 | `basic` | 27 |
 | `security` | `browser_security_scope`、`browser_cookies`、`browser_surface`、`browser_script`、`browser_findings`、`browser_biz` | `basic` | 24（仅 basic+security） |
-| `vision` | T3 六工具 | `basic` | 25（仅 basic+vision） |
-| `dynamic` | T4 五工具 | `basic` | 24（仅 basic+dynamic） |
+| `vision` | T3 六工具 | `basic` | 24（仅 basic+vision） |
+| `dynamic` | T4 五工具 | `basic` | 23（仅 basic+dynamic） |
 
 - 选择**累加**到显式 `reset`；跨任务阶段不要逐步 reset。一次可给多组：`browser_tools {"action":"activate","groups":["network","dynamic"]}`。
 - 纯视觉动态任务只选 `dynamic`；**纯网络动态视图、视觉与网络关联**再同时选 `network`。
@@ -397,7 +397,7 @@ browser_http_request {
 - 网络与状态：`references/core/network-and-state.md`（SSE/多视图不变量/409 三方核对）；动态视觉与采样：`references/core/dynamic-visual.md`（三层分离 + 采样真实性 + WebGL 假设树）
 - 报告与覆盖声明：`references/core/reporting.md`；字段模板：`references/core/report-template.md`；合成正反例：`references/core/verdict-examples.md`
 - T1：`references/tiers/t1-programmatic.md`；T2：`references/tiers/t2-structured.md`
-- T3：`references/tiers/t3-static-visual.md`（已实现摘要，权威契约 [能力分层与接口 · Chrome T3](../../docs/capability-tiers.md#web-chrome-t3)）；T4：`references/tiers/t4-dynamic-visual.md`（已实现摘要与用法，权威契约 [能力分层与接口 · Chrome T4](../../docs/capability-tiers.md#web-chrome-t4)）
+- T3：`references/tiers/t3-static-visual.md`（已实现摘要，权威契约 [Web 能力实现 · Chrome T3](../../docs/web/capability-tiers.md#web-chrome-t3)）；T4：`references/tiers/t4-dynamic-visual.md`（已实现摘要与用法，权威契约 [Web 能力实现 · Chrome T4](../../docs/web/capability-tiers.md#web-chrome-t4)）
 - 网络 P0：权威契约 `docs/network-p0.md`；能力三态与限额见 `references/contracts/capability.md` 的 network 段
 - 平台：`references/platforms/index.md`、`references/platforms/web.md`
 - 契约：`references/contracts/capability.md`、`references/contracts/operation.md`、`references/contracts/evidence.md`
