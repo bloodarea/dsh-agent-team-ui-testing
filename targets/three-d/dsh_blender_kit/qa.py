@@ -3,6 +3,8 @@
 from math import isfinite
 from numbers import Real
 
+import numpy as np
+
 from ._context import positive
 
 
@@ -293,3 +295,414 @@ def check_connectivity(parts, links, tolerance=0.02):
             "connected": connected, "componentCount": len(components),
             "floatingParts": sorted(name for name, neighbors in graph.items() if not neighbors),
             "linkResults": results}
+
+
+def bvh_intersection_report(mesh_a, mesh_b, *, frames=None, tolerance_mm=0.0,
+                            use_evaluated=True, max_intersecting_pairs=0,
+                            min_signed_distance_mm=None, max_negative_vertices=None):
+    """Assertable world-space mesh-pair metrics, independent of AABB relations.
+
+    A is the reference body; B is the query garment. Returns all collision
+    metrics plus ``ok`` and ``checks``. ``passed`` retains the collision
+    primitive's strict zero-pair semantics; ``ok`` evaluates the caller's bounds.
+    Default minimum gap is -tolerance_mm. For MASK skin use zero pairs; a shell
+    bending check may set minimum to -2.0 mm. Deep SELF collision is a separate
+    measurement; this function does not claim to prove cape self-clearance.
+    Open reference surfaces carry a warning: signed normals are local only.
+    """
+    from .cloth_collision import bvh_between_meshes
+
+    for value, name in ((max_intersecting_pairs, "max_intersecting_pairs"),
+                        (max_negative_vertices, "max_negative_vertices")):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
+            raise ValueError(name + " must be a non-negative integer")
+    if max_intersecting_pairs is None:
+        raise ValueError("max_intersecting_pairs must be a non-negative integer")
+    if min_signed_distance_mm is not None:
+        min_signed_distance_mm = float(min_signed_distance_mm)
+        if not isfinite(min_signed_distance_mm):
+            raise ValueError("min_signed_distance_mm must be finite")
+    result = bvh_between_meshes(mesh_a, mesh_b, frames=frames,
+                               tolerance_mm=tolerance_mm, use_evaluated=use_evaluated)
+    minimum = -result["toleranceMm"] if min_signed_distance_mm is None else min_signed_distance_mm
+    checks = {"intersectingPairs": result["intersectingPairs"] <= max_intersecting_pairs,
+              "minSignedDistanceMm": result["minSignedDistanceMm"] >= minimum}
+    if max_negative_vertices is not None:
+        checks["negativeVertices"] = result["negativeVertices"] <= max_negative_vertices
+    return {**result, "ok": all(checks.values()), "checks": checks,
+            "thresholds": {"maxIntersectingPairs": max_intersecting_pairs,
+                           "minSignedDistanceMm": minimum,
+                           "maxNegativeVertices": max_negative_vertices}}
+
+
+# Bounded, streaming self QA: no N-by-N pair matrix or silent partial reports.
+_SELF_MAX_TRIANGLES = 100_000
+_SELF_MAX_VERTICES = 300_000
+_SELF_MAX_BVH_VISITS = 250_000
+_SELF_MAX_CANDIDATES = 250_000
+_SELF_MAX_NARROW_PHASE = 50_000
+
+
+def _self_nonnegative(value, name):
+    try:
+        result = float(value)
+    except (ValueError, TypeError, OverflowError) as error:
+        raise ValueError(name + " must be finite and non-negative") from error
+    if isinstance(value, (bool, np.bool_)) or not isfinite(result) or result < 0:
+        raise ValueError(name + " must be finite and non-negative")
+    return result
+
+
+def _self_aabb_pairs(low, high, epsilon):
+    """Stream unique unordered triangle candidates from a median AABB tree."""
+    centers = (low + high) * 0.5
+
+    def build(ids):
+        lo, hi = low[ids].min(axis=0), high[ids].max(axis=0)
+        if len(ids) <= 8:
+            return lo, hi, ids, None, None, len(ids)
+        axis = int(np.argmax(np.ptp(centers[ids], axis=0)))
+        middle = len(ids) // 2
+        ids = ids[np.argpartition(centers[ids, axis], middle)]
+        return lo, hi, None, build(ids[:middle]), build(ids[middle:]), len(ids)
+
+    root = build(np.arange(len(low)))
+    stack = [(root, root)]
+    visits = 0
+    while stack:
+        visits += 1
+        if visits > _SELF_MAX_BVH_VISITS:
+            raise RuntimeError("self-collision BVH traversal budget exceeded (%d)" % _SELF_MAX_BVH_VISITS)
+        a, b = stack.pop()
+        if np.any(a[0] > b[1] + epsilon) or np.any(b[0] > a[1] + epsilon):
+            continue
+        if a[2] is not None and b[2] is not None:
+            for i in a[2]:
+                matches = b[2][np.all(low[b[2]] <= high[i] + epsilon, axis=1)
+                               & np.all(high[b[2]] >= low[i] - epsilon, axis=1)]
+                for j in matches:
+                    if a is b and i >= j:
+                        continue
+                    yield (int(i), int(j)) if i < j else (int(j), int(i))
+        elif a is b:
+            stack.extend(((a[3], a[3]), (a[3], a[4]), (a[4], a[4])))
+        elif a[2] is None and (b[2] is not None or a[5] >= b[5]):
+            stack.extend(((a[3], b), (a[4], b)))
+        else:
+            stack.extend(((a, b[3]), (a, b[4])))
+
+
+def _self_triangle_depth(a, b, edges_a, edges_b, normal_a, normal_b, epsilon):
+    """SAT minimum translation distance in metres; None means disjoint.
+
+    The facet normals of the triangles' Minkowski difference are their face
+    normals and edge cross products. In-plane edge normals also separate
+    coplanar triangles. Projected interval *escape displacement* is used, not
+    interval intersection length (the latter is always zero on a face normal).
+    """
+    axes = np.concatenate((np.array((normal_a, normal_b)),
+                           np.cross(edges_a[:, None, :], edges_b[None, :, :]).reshape(-1, 3),
+                           np.cross(normal_a, edges_a), np.cross(normal_b, edges_b)))
+    lengths = np.linalg.norm(axes, axis=1)
+    axes = axes[lengths > 1e-12] / lengths[lengths > 1e-12, None]
+    # Center before projection to reduce cancellation for translated objects.
+    origin = a[0] * 0.5 + b[0] * 0.5
+    pa, pb = (a - origin) @ axes.T, (b - origin) @ axes.T
+    escape = np.minimum(pa.max(axis=0) - pb.min(axis=0),
+                        pb.max(axis=0) - pa.min(axis=0))
+    if np.any(escape < -epsilon):
+        return None
+    depth = float(escape.min())
+    return depth if depth > epsilon else 0.0
+
+
+def _self_topology_warnings(triangles):
+    """Inspect edge incidence and vertex fans without quadratic fan expansion."""
+    edges, incident = {}, {}
+    for index, face in enumerate(triangles):
+        for vertex in face:
+            incident.setdefault(int(vertex), set()).add(index)
+        for u, v in zip(face, np.roll(face, -1)):
+            edges.setdefault(tuple(sorted((int(u), int(v)))), []).append(index)
+    boundary = sum(len(linked) == 1 for linked in edges.values())
+    nonmanifold = sum(len(linked) > 2 for linked in edges.values())
+    # Triangle links around each vertex; each manifold edge contributes once.
+    fans = {vertex: {} for vertex in incident}
+    for (u, v), linked in edges.items():
+        if len(linked) == 2:
+            for vertex in (u, v):
+                a, b = linked
+                fans[vertex].setdefault(a, []).append(b)
+                fans[vertex].setdefault(b, []).append(a)
+    bad_fans = 0
+    for vertex, linked in incident.items():
+        remaining = set(linked)
+        stack = [remaining.pop()]
+        while stack:
+            for other in fans[vertex].get(stack.pop(), ()):
+                if other in remaining:
+                    remaining.remove(other)
+                    stack.append(other)
+        bad_fans += bool(remaining)
+    warnings = []
+    if boundary:
+        warnings.append("Open shell: %d boundary edges; depth is local triangle separation, not solid-inside depth" % boundary)
+    if nonmanifold or bad_fans:
+        warnings.append("Non-manifold topology: %d edges with >2 faces; %d disconnected vertex fans" % (nonmanifold, bad_fans))
+    return warnings
+
+
+def self_intersection_report(vertices, faces, *, polygon_ids=None,
+                             tolerance_mm=0.0, deep_threshold_mm=2.0):
+    """Pure NumPy self-collision core for world-metre vertices and triangles.
+
+    ``faces`` must be a non-empty integer (T,3) triangulation; optional integer
+    ``polygon_ids`` groups its triangles into original polygons. Polygon vertex
+    sets are the union of ALL constituent triangle indices. Nonadjacent means
+    different polygon IDs with disjoint vertex-index sets; shared edges AND
+    shared vertices are excluded, including contacts within a vertex fan.
+    Second-order neighbors with no shared vertex remain eligible: a 180-degree
+    fold can make them really cross. Equal coordinates with different vertex
+    IDs do not imply adjacency. Intersections within an excluded polygon pair
+    (even away from its shared vertex) are deliberately outside this metric.
+
+    Depth is the minimum rigid translation separating two FINITE triangles,
+    computed from normalized SAT axes, independent of winding. It is not a
+    face-center gap or a sampled-vertex signed distance. Coplanar or tangential
+    contacts have zero depth. A polygon-pair depth is the MAXIMUM of its local
+    intersecting triangle-pair depths, never a minimum across the whole sheet.
+    ``deepPenetratingPairs`` counts unique original polygon pairs containing a
+    local triangle pair deeper than the threshold; ``localTriangleDeepPairs``
+    reports the triangle count. ``maxLocalTrianglePenetrationMm`` is the explicit
+    local-depth field, aliased as ``maxPenetrationMm`` for the report interface.
+    BOTH use POSITIVE penetration, the OPPOSITE sign of the negative penetration
+    in ``bvh_intersection_report.minSignedDistanceMm``. No intersection => 0.
+
+    The 2.0 mm default comes from contract section 5.4: cape deep SELF crossings
+    (>2.0 mm) must be zero; micron-scale shallow crease contacts alone do not
+    fail ``ok``. ``checks``/``ok`` assert deepPenetratingPairs==0; ``passed`` is
+    the stricter zero-selfIntersectingPairs condition. tolerance_mm classifies
+    the diagnostic ``aboveTolerancePairs`` only: it does not inflate geometry,
+    change the deep threshold, or erase an intersection. Strict comparisons
+    allow only the reported numerical epsilon, not a user-supplied slack.
+
+    This measures LOCAL PAIR-LEVEL translational penetration, NOT whole-cape
+    displacement, overlap volume, a globally deepest inside point, or cloth
+    thickness. It depends on triangulation: finely tessellated sheets that have
+    crossed by centimetres may have only shallow local pairs. Zero deep pairs
+    certifies THIS local criterion only, not global untangling/self-clearance.
+    It does not detect topology tears, excluded adjacent-face foldovers, or
+    collisions between unsampled animation frames, and does not replace visual
+    judgment. Non-manifold/open shells and adjacency limits are warned about.
+
+    A median AABB tree streams candidates, then SAT handles eligible pairs.
+    Typical build/traversal is O(T log T + K), memory O(V + T + P), where K is
+    the visited candidate pairs and P the stored intersecting polygon pairs.
+    Dense overlap has O(T**2) worst-case work: even 10,000 coincident faces is
+    unacceptable. Hard limits per sample: 300,000 vertices, 100,000 triangles,
+    250,000 BVH node-pair visits, 250,000 AABB candidate pairs and 50,000
+    nonadjacent SAT tests. The visit budget also limits work when many node
+    bounds overlap but individual triangle boxes do not. Exceeding ANY budget
+    raises RuntimeError, never a truncated/false-pass report. Large sparse
+    meshes are allowed; a dense ~700-face mesh can exceed the work budget.
+    """
+    tolerance_mm = _self_nonnegative(tolerance_mm, "tolerance_mm")
+    deep_threshold_mm = _self_nonnegative(deep_threshold_mm, "deep_threshold_mm")
+    try:
+        vertex_count = len(vertices)
+    except TypeError as error:
+        raise ValueError("requires a finite vertex array") from error
+    if vertex_count > _SELF_MAX_VERTICES:
+        raise RuntimeError("self-collision vertex budget exceeded (%d)" % _SELF_MAX_VERTICES)
+    try:
+        vertices = np.asarray(vertices, dtype=float)
+        faces = np.asarray(faces)
+    except (ValueError, TypeError, OverflowError) as error:
+        raise ValueError("requires finite vertices and integer triangle faces") from error
+    if (vertices.ndim != 2 or vertices.shape[1] != 3 or not len(vertices)
+            or not np.isfinite(vertices).all() or faces.ndim != 2
+            or faces.shape[1] != 3 or not len(faces)
+            or faces.dtype.kind not in "iu" or faces.min() < 0 or faces.max() >= len(vertices)):
+        raise ValueError("requires finite vertices and non-empty valid integer triangles")
+    if len(faces) > _SELF_MAX_TRIANGLES:
+        raise RuntimeError("self-collision triangle budget exceeded (%d)" % _SELF_MAX_TRIANGLES)
+    if polygon_ids is None:
+        polygon_ids = np.arange(len(faces))
+    else:
+        polygon_ids = np.asarray(polygon_ids)
+        if (polygon_ids.shape != (len(faces),) or polygon_ids.dtype.kind not in "iu"
+                or polygon_ids.min() < 0):
+            raise ValueError("polygon_ids must be non-negative integers, one per triangle")
+    # The entire original polygon defines adjacency, not just a tessellated ear.
+    polygon_vertices = {}
+    for index, face in zip(polygon_ids, faces):
+        polygon_vertices.setdefault(int(index), set()).update(map(int, face))
+    points = vertices - vertices[0]
+    triangles = points[faces]
+    edges = np.roll(triangles, -1, axis=1) - triangles
+    lengths = np.linalg.norm(edges, axis=2)
+    normals = np.cross(edges[:, 0], -edges[:, 2])
+    areas = np.linalg.norm(normals, axis=1)
+    scale = float(np.ptp(points, axis=0).max())
+    epsilon = max(1e-12, float(scale * np.finfo(float).eps * 64))
+    if (np.any(lengths <= epsilon)
+            or np.any(areas <= epsilon * lengths.max(axis=1))):
+        raise ValueError("self-collision mesh contains degenerate or numerically unresolved triangles")
+    edges /= lengths[:, :, None]
+    normals /= areas[:, None]
+    warnings = _self_topology_warnings(faces)
+    warnings.extend([
+        "Adjacency excludes whole polygon pairs sharing ANY vertex index; adjacent foldovers are not measured; second-order disjoint pairs are tested",
+        "Depth is local triangle-pair SAT translation and tessellation-dependent; zero deep pairs does not prove globally untangled cloth",
+    ])
+    depths = {}
+    candidates = narrow = triangle_pairs = triangle_deep = 0
+    low, high = triangles.min(axis=1), triangles.max(axis=1)
+    for i, j in _self_aabb_pairs(low, high, epsilon):
+        candidates += 1
+        if candidates > _SELF_MAX_CANDIDATES:
+            raise RuntimeError("self-collision AABB candidate budget exceeded (%d)" % _SELF_MAX_CANDIDATES)
+        p, q = int(polygon_ids[i]), int(polygon_ids[j])
+        if p == q or not polygon_vertices[p].isdisjoint(polygon_vertices[q]):
+            continue
+        narrow += 1
+        if narrow > _SELF_MAX_NARROW_PHASE:
+            raise RuntimeError("self-collision SAT test budget exceeded (%d)" % _SELF_MAX_NARROW_PHASE)
+        depth = _self_triangle_depth(triangles[i], triangles[j], edges[i], edges[j],
+                                     normals[i], normals[j], epsilon)
+        if depth is None:
+            continue
+        triangle_pairs += 1
+        depth_mm = depth * 1000.0
+        triangle_deep += depth_mm > deep_threshold_mm + epsilon * 1000
+        key = (min(p, q), max(p, q))
+        depths[key] = max(depths.get(key, 0.0), depth_mm)
+    maximum = max(depths.values(), default=0.0)
+    deep = sum(value > deep_threshold_mm + epsilon * 1000 for value in depths.values())
+    checks = {"deepPenetratingPairs": deep == 0}
+    return {"selfIntersectingPairs": len(depths), "deepPenetratingPairs": deep,
+            "maxPenetrationMm": maximum, "maxLocalTrianglePenetrationMm": maximum,
+            "localTriangleIntersectingPairs": triangle_pairs,
+            "localTriangleDeepPairs": int(triangle_deep),
+            "aboveTolerancePairs": sum(value > tolerance_mm + epsilon * 1000 for value in depths.values()),
+            "toleranceMm": tolerance_mm, "deepThresholdMm": deep_threshold_mm,
+            "numericalEpsilonMm": epsilon * 1000,
+            "passed": not depths, "ok": all(checks.values()), "checks": checks,
+            "depthScope": "local-triangle-pair-sat; polygon-pair-max",
+            "depthSign": "positive-penetration (opposite of signed mesh-pair gap)",
+            "warnings": warnings,
+            "stats": {"triangles": len(faces), "polygons": len(polygon_vertices),
+                      "aabbCandidatePairs": candidates, "narrowPhasePairs": narrow}}
+
+
+def bvh_self_intersection_report(mesh_obj, *, frames=None, tolerance_mm=0.0,
+                                 deep_threshold_mm=2.0, use_evaluated=True):
+    """Assert cape deep SELF collisions using evaluated world-space triangles.
+
+    Contract section 5.4's separate SELF requirement is covered by
+    ``bvh_self_intersection_report``; ``bvh_intersection_report`` still measures
+    body/garment collisions only. Nonadjacent = DIFFERENT original polygons
+    whose vertex-index sets are disjoint. Shared edge OR shared vertex excludes
+    the entire pair to remove natural face-fan contacts. Second-order disjoint
+    neighbors are NOT excluded: 180-degree folds can make them truly cross.
+    Duplicate coordinates do not weld topology; adjacency is by vertex INDEX.
+
+    Depth is LOCAL PAIR-LEVEL SAT minimum translation separating two finite
+    triangles, not centroid distance or a sampled deepest vertex. Polygon pairs
+    are deduplicated; their depth is the MAX local triangle depth, not whole
+    sheet depth. ``deepPenetratingPairs`` counts polygon pairs containing a
+    triangle pair deeper than deep_threshold_mm. ``localTriangleDeepPairs`` and
+    ``maxLocalTrianglePenetrationMm`` explicitly expose the local measurement.
+    ``maxPenetrationMm`` aliases the latter: POSITIVE means penetration, the
+    OPPOSITE sign of ``bvh_intersection_report.minSignedDistanceMm``. Contact is
+    zero. This winding-independent metric avoids arbitrary vertex sampling.
+
+    deep_threshold_mm=2.0 comes from contract section 5.4: cape self deep
+    crossings >2.0 mm must be zero; micron-scale shallow crease contacts alone
+    do not fail ``ok``. checks/ok assert deepPenetratingPairs==0; passed retains
+    strict zero-pair semantics. tolerance_mm only classifies aboveTolerancePairs
+    and never changes the deep threshold or geometric intersection counts.
+
+    LIMIT: this is tessellation-dependent LOCAL translation, NOT global sheet
+    intrusion depth/volume or thickness. Fine triangles may report <2 mm after
+    a sheet crossed by centimetres. A pass certifies the stated local pair
+    criterion only. It measures neither tears nor excluded adjacent foldovers,
+    and cannot replace visual judgment or prove global untangling. Open shells,
+    non-manifold fans, and adjacency limitations produce warnings. See the pure
+    ``self_intersection_report`` core for the precise numerical definition.
+
+    Pure NumPy BVH (AABB median tree) streams candidates, then exact SAT tests:
+    typical O(T log T + K) work, O(V + T + P) memory, worst-case O(T**2) work
+    for dense overlap. Per-frame budgets: 300,000 vertices, 100,000 triangles,
+    250,000 BVH node-pair visits, 250,000 AABB candidates and 50,000 SAT tests.
+    Exceeding ANY budget raises RuntimeError; no silently incomplete pass.
+    A sparse 10,000-face mesh can be practical; coincident 10,000-face meshes
+    cannot. The node-visit limit also bounds pathological BVH traversal.
+
+    frames=None samples current frame/subframe; otherwise 1..250 integer frames
+    are sampled and each count/depth aggregates by MAX, checks by ALL. This is
+    not swept/continuous collision detection. Frame AND subframe are restored
+    on failure. Evaluated meshes use to_mesh()/to_mesh_clear() in finally;
+    evaluation failures propagate without fallback. World coordinates are
+    metres, independent of scene.unit_settings.scale_length.
+    """
+    tolerance_mm = _self_nonnegative(tolerance_mm, "tolerance_mm")
+    deep_threshold_mm = _self_nonnegative(deep_threshold_mm, "deep_threshold_mm")
+    if getattr(mesh_obj, "type", None) != "MESH":
+        raise ValueError("requires a mesh object")
+    if not isinstance(use_evaluated, bool):
+        raise ValueError("use_evaluated must be bool")
+    if frames is not None:
+        frames = list(frames)
+        if (not frames or len(frames) > 250
+                or any(isinstance(f, bool) or not isinstance(f, int) for f in frames)):
+            raise ValueError("frames must contain 1..250 integer frames")
+    import bpy
+
+    scene = bpy.context.scene
+    original, subframe = scene.frame_current, scene.frame_subframe
+    samples = []
+    try:
+        for frame in frames if frames is not None else [original]:
+            if frames is not None:
+                scene.frame_set(frame)
+            bpy.context.view_layer.update()
+            graph = bpy.context.evaluated_depsgraph_get() if use_evaluated else None
+            owner = mesh_obj.evaluated_get(graph) if use_evaluated else mesh_obj
+            mesh = owner.to_mesh() if use_evaluated else owner.data
+            try:
+                if len(mesh.vertices) > _SELF_MAX_VERTICES:
+                    raise RuntimeError("self-collision vertex budget exceeded (%d)" % _SELF_MAX_VERTICES)
+                mesh.calc_loop_triangles()
+                if len(mesh.loop_triangles) > _SELF_MAX_TRIANGLES:
+                    raise RuntimeError("self-collision triangle budget exceeded (%d)" % _SELF_MAX_TRIANGLES)
+                vertices = [tuple(owner.matrix_world @ vertex.co) for vertex in mesh.vertices]
+                triangles = [tuple(face.vertices) for face in mesh.loop_triangles]
+                ids = [face.polygon_index for face in mesh.loop_triangles]
+                sample = self_intersection_report(vertices, triangles, polygon_ids=ids,
+                                                   tolerance_mm=tolerance_mm,
+                                                   deep_threshold_mm=deep_threshold_mm)
+            finally:
+                if use_evaluated:
+                    owner.to_mesh_clear()
+            sample.update(frame=frame, subframe=scene.frame_subframe,
+                          use_evaluated=use_evaluated)
+            samples.append(sample)
+    finally:
+        if frames is not None:
+            scene.frame_set(original, subframe=subframe)
+            bpy.context.view_layer.update()
+    result = {key: max(sample[key] for sample in samples) for key in (
+        "selfIntersectingPairs", "deepPenetratingPairs", "maxPenetrationMm",
+        "maxLocalTrianglePenetrationMm", "localTriangleIntersectingPairs",
+        "localTriangleDeepPairs", "aboveTolerancePairs", "numericalEpsilonMm")}
+    checks = {"deepPenetratingPairs": all(sample["checks"]["deepPenetratingPairs"] for sample in samples)}
+    return {**result, "mesh": mesh_obj.name, "frames": samples,
+            "toleranceMm": tolerance_mm, "deepThresholdMm": deep_threshold_mm,
+            "use_evaluated": use_evaluated,
+            "passed": all(sample["passed"] for sample in samples),
+            "ok": all(checks.values()), "checks": checks,
+            "thresholds": {"maxDeepPenetratingPairs": 0, "deepThresholdMm": deep_threshold_mm},
+            "depthScope": "local-triangle-pair-sat; polygon-pair-max",
+            "depthSign": "positive-penetration (opposite of signed mesh-pair gap)",
+            "warnings": sorted({warning for sample in samples for warning in sample["warnings"]})}

@@ -162,7 +162,9 @@ def _cape_grid(centre_x, shoulder_z, back_y, *, shoulder_width, length,
 
     vertices = []
     for row in range(rows):
-        t = row / (rows - 1)
+        # Concentrate samples around the pin/free transition rather than adding
+        # a horizontal hinge with the same large rest-length as the hem cells.
+        t = (row / (rows - 1)) ** 1.35
         width = shoulder_width * (1.0 + 0.10 * t)
         sag = length * (0.015 + 0.12 * softness) * t ** 1.35
         hem_bow = length * 0.018 * softness * t * t
@@ -171,9 +173,10 @@ def _cape_grid(centre_x, shoulder_z, back_y, *, shoulder_width, length,
             nx = 2.0 * u - 1.0
             # Folds vanish at the shoulder seam and at the side edges, avoiding
             # a serrated silhouette while retaining visible back-surface depth.
+            # Fixed column phase makes ridges run down gravity, without a
+            # diagonal/central phase inversion that can shade as a dark seam.
             fold = (length * 0.012 * softness * (1.0 - nx * nx)
-                    * (0.25 + 0.75 * t) * sin(
-                        2.0 * pi * (2.25 * u + 0.15 * t)))
+                    * t * t * (3.0 - 2.0 * t) * sin(4.0 * pi * u))
             edge_drape = length * 0.010 * softness * (1.0 - nx * nx) * t
             x = centre_x + nx * width
             z = shoulder_z - length * t - hem_bow * (1.0 - 0.55 * abs(nx))
@@ -273,8 +276,35 @@ def _fit_cape_top_edge(body_obj, vertices, columns, shoulder_z, back_y, clearanc
     return vertices
 
 
+def _fit_cape_release_band(body_obj, vertices, columns, rows, shoulder_z, back_y,
+                           clearance):
+    """Fit three UNPINNED rows too, then fade the last correction with C1 ease.
+
+    This changes the initial surface at the pin/free boundary, rather than
+    relying on pin stiffness to pull embedded free rows out of the collider.
+    The final hem is always untouched. Small grids retain the legacy seam fit.
+    """
+    if rows < 8:
+        return vertices
+    original = list(vertices)
+    fit_rows = min(7, rows - 1)
+    fitted = _fit_cape_top_edge(body_obj, list(vertices), columns, shoulder_z,
+                                back_y, clearance, fit_rows=fit_rows)
+    fade_rows = min(4, rows - fit_rows - 1)
+    for column in range(columns):
+        last = (fit_rows - 1) * columns + column
+        delta = tuple(fitted[last][axis] - original[last][axis] for axis in range(3))
+        for step in range(1, fade_rows + 1):
+            s = step / (fade_rows + 1)
+            weight = 1.0 - s * s * (3.0 - 2.0 * s)
+            index = (fit_rows - 1 + step) * columns + column
+            fitted[index] = tuple(original[index][axis] + delta[axis] * weight
+                                  for axis in range(3))
+    return fitted
+
+
 def create_cape(body_obj, *, shoulder_width=None, length=None, thickness=0.006,
-                softness=0.65, mass=0.35, columns=17, rows=25,
+                softness=0.65, mass=0.35, columns=17, rows=41,
                 settle_frames=24, max_ms=10_000, clearance=0.004,
                 name="Cape"):
     """Create an independent, thick, pinned and simulated free-hanging cape.
@@ -283,11 +313,15 @@ def create_cape(body_obj, *, shoulder_width=None, length=None, thickness=0.006,
     just behind its upper back, with a continuous fold field rather than a box
     primitive.  If ``body_obj`` has an ARMATURE modifier, the same rig is added
     before CLOTH so the shoulder seam follows bone motion while the cloth keeps
-    its own gravity/inertia.  ``PIN_Collar`` holds the top row at full weight,
-    then releases the next three rows gradually.  These rows are ray-fitted to
-    the back before simulation so partial pins do not retain an embedded rest
-    shape.  The hem stays free even on small grids.  Solidify closes the open
-    grid boundary and gives the requested thickness.
+    its own gravity/inertia. ``PIN_Collar`` retains the 1/.75/.5/.25 release
+    weights; three additional UNPINNED rows are fitted to the back, followed by
+    a smooth fade into the free surface. The default 41 rows concentrate samples
+    near this transition. Fixed column-phase folds provide a longitudinal rest
+    guide. Fitting includes half the Solidify thickness in its clearance budget.
+    The hem stays free even on small grids. Solidify closes the open boundary.
+    These are geometric/solver changes, not a guarantee of a visual result:
+    horizontal roll, central dark seam and target-frame collisions still require
+    evaluated BVH and rendered inspection in Blender.
 
     ``shoulder_width`` and ``length`` are world metres.  ``softness`` is 0..1,
     ``mass`` is kilograms, and ``settle_frames`` is bounded by
@@ -321,8 +355,12 @@ def create_cape(body_obj, *, shoulder_width=None, length=None, thickness=0.006,
                                  length=params["length"], softness=params["softness"],
                                  columns=params["columns"], rows=params["rows"],
                                  clearance=clearance)
+    vertices = _fit_cape_release_band(body_obj, vertices, params["columns"],
+                                       params["rows"], shoulder_z, back_y,
+                                       clearance + params["thickness"] * 0.5)
     vertices = _fit_cape_top_edge(body_obj, vertices, params["columns"],
-                                  shoulder_z, back_y, clearance,
+                                  shoulder_z, back_y,
+                                  clearance + params["thickness"] * 0.5,
                                   fit_rows=min(4, params["rows"] - 1))
     mesh = bpy.data.meshes.new(name + "Mesh")
     obj = None
@@ -365,6 +403,7 @@ def create_cape(body_obj, *, shoulder_width=None, length=None, thickness=0.006,
         cloth = setup_cloth_with_pin(obj, "PIN_Collar", 35_000.0 * (0.4 + params["softness"]))
         settings = cloth.settings
         for attribute, value in (
+                ("quality", 12), ("bending_model", "ANGULAR"),
                 ("mass", params["mass"]),
                 ("air_damping", 2.0),
                 ("tension_stiffness", 12.0 + 28.0 * (1.0 - params["softness"])),
