@@ -42,6 +42,7 @@ REJECTED = (["import " + name for name in BAD_IMPORTS]
                "async def worker(): pass",
                "import dsh_blender_kit._context",
                "import dsh_blender_kit.lookdev_evil",
+               "import dsh_blender_kit.mesh_asset_evil",
                "bpy.ops.text.run_script()",
                "bpy.ops.console.history_append(text='arbitrary source')",
                "bpy.ops.console.execute()",
@@ -61,6 +62,10 @@ REJECTED = (["import " + name for name in BAD_IMPORTS]
                "bpy.context.preferences.edit.undo_steps = 0",
                "bpy.context.preferences.edit.undo_memory_limit = 1"])
 ADMITTED = [
+    "import dsh_blender_kit.mesh_asset",
+    "import dsh_blender_kit.human_rig_motion",
+    "import dsh_blender_kit.scene_spatial_ref",
+    "import dsh_blender_kit.cloth_collision",
     "import dsh_blender_kit.lookdev",
     "import dsh_blender_kit.gn",
     "import bpy\nobj = bpy.data.objects.get('Cube')",

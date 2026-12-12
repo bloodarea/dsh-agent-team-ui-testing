@@ -282,7 +282,7 @@ const KIT_FUNCTIONS = { ...KIT_IMPLEMENTED };
 for (const [module, names] of Object.entries(KIT_CONTRACT_V6)) {
   KIT_FUNCTIONS[module] = [...new Set([...(KIT_FUNCTIONS[module] ?? []), ...names])];
 }
-// Recipes the manuals must keep teaching: the V5 modelling core plus V6/V7 additions.
+// Recipes the manuals must keep teaching: modelling core plus V6/V7/V8 additions.
 const KIT_MUST_DOCUMENT = [
   'kit.geo.make_box', 'kit.geo.make_cylinder', 'kit.geo.make_sphere', 'kit.geo.make_torus',
   'kit.geo.lathe_profile', 'kit.geo.loft_sections', 'kit.geo.sweep_tube',
@@ -299,6 +299,14 @@ const KIT_MUST_DOCUMENT = [
   'kit.lookdev.frame_camera', 'kit.lookdev.setup_lighting', 'kit.lookdev.clean_world_bg',
   'kit.character.build_organic_base', 'kit.character.create_garment_shell',
   'kit.material.pbr_ceramic', 'kit.material.pbr_stone', 'kit.physics.create_cape',
+  'kit.mesh_asset.normalize_external_mesh', 'kit.mesh_asset.remesh_decimate',
+  'kit.mesh_asset.smart_uv_rebuild', 'kit.mesh_asset.bake_maps', 'kit.mesh_asset.project_views_bake',
+  'kit.human_rig_motion.parse_smplh_npz', 'kit.human_rig_motion.build_armature_from_motion',
+  'kit.human_rig_motion.align_mesh_to_rig',
+  'kit.scene_spatial_ref.apply_intrinsics_to_camera', 'kit.scene_spatial_ref.build_ground_from_depth',
+  'kit.scene_spatial_ref.build_anchor_proxy_boxes',
+  'kit.cloth_collision.build_occluded_vertex_group', 'kit.cloth_collision.apply_mask_modifier',
+  'kit.cloth_collision.transfer_weights_corrective_smooth', 'kit.cloth_collision.bvh_between_meshes',
 ];
 // Exact Python parameter declarations, mirrored from the shipped top-level functions.
 const KIT_SIGNATURES = {
@@ -314,10 +322,35 @@ const KIT_SIGNATURES = {
   'kit.lookdev.clean_world_bg': 'color=(0.14, 0.14, 0.16), strength=0.6',
   'kit.character.build_organic_base': "height=1.75, proportions=None, *, name='CharacterBody', collection=None,\n                       eye_offset_ratio=-.15",
   'kit.character.create_garment_shell': "body_obj, *, z_min=None, z_max=None, clearance=0.008, thickness=0.01, name='Garment'",
-  'kit.physics.create_cape': 'body_obj, *, shoulder_width=None, length=None, thickness=0.006,\n                softness=0.65, mass=0.35, columns=17, rows=25,\n                settle_frames=24, max_ms=10_000, clearance=0.004,\n                name="Cape"',
+  'kit.physics.create_cape': 'body_obj, *, shoulder_width=None, length=None, thickness=0.006,\n                softness=0.65, mass=0.35, columns=17, rows=41,\n                settle_frames=24, max_ms=10_000, clearance=0.004,\n                name="Cape"',
   'kit.material.pbr_ceramic': 'name="Ceramic", base_color=(0.46, 0.67, 0.64), roughness=0.2,\n                *, glaze=0.85, glaze_scale=7.0, micro_detail=0.12',
   'kit.material.pbr_stone': 'name="Stone", base_color=(0.32, 0.30, 0.26), roughness=0.78,\n              *, weathering=0.55, pore_scale=95.0, bump_strength=0.35',
+  'kit.mesh_asset.normalize_external_mesh': 'objs, *, target_height_m=None, up_axis="Y", forward_axis="-Y", recalc_normals=True, merge_doubles=1e-5, drop_loose=True',
+  'kit.mesh_asset.remesh_decimate': 'obj, *, target_faces=None, voxel_size=None, method="DECIMATE", preserve_uv=False',
+  'kit.mesh_asset.smart_uv_rebuild': 'obj, *, angle_limit=66.0, island_margin=0.02, uv_name="UVMap"',
+  'kit.mesh_asset.bake_maps': 'high_objs, low_obj, *, channels=("BASE_COLOR", "NORMAL", "ROUGHNESS", "AO"), size=1024, samples=16, margin_px=8',
+  'kit.mesh_asset.project_views_bake': 'obj, views, *, size=1024, blend_mode="FRONT_FIRST", camera_gap_m=2.0',
+  'kit.human_rig_motion.parse_smplh_npz': 'path, *, model="smplh"',
+  'kit.human_rig_motion.build_armature_from_motion': 'motion, *, fps=30, name="MotionRig", bone_scale=1.0, collection=None',
+  'kit.human_rig_motion.align_mesh_to_rig': 'mesh_objs, armature_obj, *, bind=True, height_normalize=True, clearance=0.002',
+  'kit.scene_spatial_ref.apply_intrinsics_to_camera': 'intrinsics_norm, *, width=None, height=None, camera=None, position=None, rotation=None, scale_factor=1.0, name="SpatialRefCamera"',
+  'kit.scene_spatial_ref.build_ground_from_depth': 'depth, *, intrinsics_norm, scale_factor=1.0, patch_size=16, name="GroundPlane"',
+  'kit.scene_spatial_ref.build_anchor_proxy_boxes': 'anchors, *, scale_factor=1.0, collection=None, prefix="Anchor"',
+  'kit.cloth_collision.build_occluded_vertex_group': 'body_obj, garment_obj, *, name="Occluded", offset_m=0.002',
+  'kit.cloth_collision.apply_mask_modifier': 'body_obj, group_name="Occluded", *, invert=True',
+  'kit.cloth_collision.transfer_weights_corrective_smooth': 'garment_obj, body_obj, *, transfer_data_type="VGROUP_WEIGHTS", smooth_factor=0.5, smooth_repeat=3',
+  'kit.cloth_collision.bvh_between_meshes': 'mesh_a, mesh_b, *, frames=None, tolerance_mm=0.0, use_evaluated=True',
 };
+
+// Read the frozen inspect.signature strings rather than maintaining a second V8 inventory.
+// Fail closed below if the authority's structure changes or a function is omitted here.
+const KIT_FROZEN_V8 = {};
+const v8Contract = readFileSync(join(KIT_ROOT, 'tests/test_kit_contract_v8.py'), 'utf8');
+for (const [, module, functions] of v8Contract.matchAll(/^    "(\w+)": \{\r?\n([\s\S]*?)^    \},/gm)) {
+  for (const [, fn, signature] of functions.matchAll(/^        "(\w+)": "(\(.+\))",\r?$/gm)) {
+    KIT_FROZEN_V8[`kit.${module}.${fn}`] = signature;
+  }
+}
 
 function kitReferenceErrors(text) {
   return [...text.matchAll(/\bkit\.(\w+)\.(\w+)/g)]
@@ -421,7 +454,12 @@ test('manual kit function references close over the public API and preserve docu
   const signatureSeen = new Set();
   for (const entry of catalog.entries) {
     const text = readFileSync(join(resourceBase, entry.path), 'utf8');
-    assert.deepEqual(kitReferenceErrors(text), [], entry.path);
+    const invalidReferences = kitReferenceErrors(text);
+    const diagnostics = invalidReferences.map((reference) => {
+      const line = text.slice(0, text.indexOf(reference)).split('\n').length;
+      return `${entry.path}:${line}: unknown kit reference ${reference}`;
+    });
+    assert.deepEqual(invalidReferences, [], diagnostics.join('\n') || entry.path);
     for (const [reference] of text.matchAll(/\bkit\.\w+\.\w+/g)) seen.add(reference);
     for (const [reference, args] of kitCalls(text)) {
       if (!Object.hasOwn(KIT_SIGNATURES, reference)) continue;
@@ -442,6 +480,43 @@ test('manual kit function references close over the public API and preserve docu
   assert.equal(kitCallMatches(KIT_SIGNATURES['kit.lookdev.frame_camera'], 'targets, mood="studio"'), false);
 });
 
+test('V8 frozen inventory covers all 15 continuation interfaces without omissions', () => {
+  const references = Object.keys(KIT_FROZEN_V8).sort();
+  assert.equal(references.length, 15, 'frozen V8 contract must yield all 15 interfaces');
+  const modules = ['mesh_asset', 'human_rig_motion', 'scene_spatial_ref', 'cloth_collision'];
+  const exported = modules.flatMap((module) => {
+    const source = readFileSync(join(KIT_ROOT, `${module}.py`), 'utf8');
+    const declaration = /^__all__\s*=\s*\[([\s\S]*?)\]/m.exec(source);
+    assert.ok(declaration, `${module} must declare its frozen public exports`);
+    return [...declaration[1].matchAll(/["']([a-z]\w*)["']/g)].map(([, fn]) => {
+      assert.ok(KIT_IMPLEMENTED[module]?.includes(fn), `${module}.${fn} export must be implemented`);
+      return `kit.${module}.${fn}`;
+    });
+  }).sort();
+  assert.deepEqual(references, exported, 'every public V8 export must be covered by the frozen contract');
+  for (const reference of references) {
+    assert.equal(KIT_MUST_DOCUMENT.filter((item) => item === reference).length, 1, `${reference} must be mandatory exactly once`);
+    assert.ok(Object.hasOwn(KIT_SIGNATURES, reference), `${reference} must have an exact source signature guard`);
+  }
+});
+
+for (const [reference, signature] of Object.entries(KIT_FROZEN_V8)) {
+  test(`V8 mandatory manual call and frozen signature: ${reference}`, () => {
+    const entry = catalog.entries.find((item) => item.id === 'model-editing');
+    assert.ok(entry, 'model-editing must remain a catalog-scanned resource');
+    const text = readFileSync(join(resourceBase, entry.path), 'utf8');
+    const fn = reference.split('.').at(-1);
+    const line = text.slice(0, text.indexOf(`${fn}${signature}`)).split('\n').length;
+    const location = `${entry.path}:${line}`;
+    assert.ok(text.includes(`${fn}${signature}`), `${location}: frozen declaration missing for ${reference}${signature}`);
+    const calls = kitCalls(text).filter(([called]) => called === reference);
+    assert.ok(calls.length > 0, `${location}: missing required reference ${reference} in a concrete call`);
+    for (const [, args] of calls) {
+      assert.ok(kitCallMatches(KIT_SIGNATURES[reference], args), `${location}: invalid arguments for ${reference}(${args})`);
+    }
+  });
+}
+
 test('character workflow preserves eye anchors and recommended globe radius', () => {
   const character = readFileSync(join(resourceBase, 'workflows/character.md'), 'utf8');
   for (const marker of ['eye.L', 'eye.R', 'kit.eye_radius']) {
@@ -450,12 +525,41 @@ test('character workflow preserves eye anchors and recommended globe radius', ()
 });
 
 test('cape recipe preserves the free-hanging API and upper-edge collision warning', () => {
-  const garment = readFileSync(join(resourceBase, 'references/lookdev-and-garment.md'), 'utf8');
-  for (const marker of [
+  const relativePath = 'references/lookdev-and-garment.md';
+  const location = `skills/blender-director/${relativePath}`;
+  const garment = readFileSync(join(resourceBase, relativePath), 'utf8');
+  const defaultRows = /\brows=(\d+)/.exec(KIT_SIGNATURES['kit.physics.create_cape'])?.[1];
+  assert.equal(defaultRows, '41', 'cape safety contract must retain the shipped rows default');
+  const markers = [
     '自由垂坠件（披风）', 'kit.physics.create_cape', 'create_garment_shell', '贴身衣壳',
     '半宽', 'PIN_Collar', 'kit.simulation_truncated', 'use_even_offset=False',
-    '12 对 BVH 相交', '78–92mm', '当前无参数可消除', '自行建模', '布料模拟', 'signed distance',
-  ]) assert.ok(garment.includes(marker), `cape recipe must document ${marker}`);
+    '1 / 0.75 / 0.5 / 0.25', '三行额外未 pin', `默认 ${defaultRows} 行`, `rows=${defaultRows}`,
+    `rows=cape_spec.get('rows', ${defaultRows})`, '尚未在真机验证',
+    '横向卷边', '中央暗缝', '真实 BVH 相交', '自行建模', '布料模拟', 'signed distance',
+    '顶点 signed distance 全正不能排除面相交',
+    '不能把增加 `clearance`、改锚到颈部或缩窄披风当作已验证的修复',
+  ];
+  const assertSafety = (text) => {
+    const start = text.indexOf('## 自由垂坠件（披风）');
+    const end = text.indexOf('\n## ', start + 1);
+    const cape = text.slice(start, end < 0 ? undefined : end);
+    for (const marker of markers) {
+      assert.ok(cape.includes(marker), `${location}: cape recipe must document ${marker}`);
+    }
+    assert.doesNotMatch(cape, /12 对 BVH 相交|78–92mm|当前无参数可消除/,
+      `${location}: obsolete cape outcomes must not replace current validation boundaries`);
+  };
+  assertSafety(garment);
+  for (const marker of markers) {
+    assert.throws(() => assertSafety(garment.replaceAll(marker, '')),
+      { message: `${location}: cape recipe must document ${marker}` },
+      `removing cape safety marker must be rejected: ${marker}`);
+  }
+  for (const stale of ['12 对 BVH 相交', '78–92mm', '当前无参数可消除']) {
+    assert.throws(() => assertSafety(garment.replace('### 上缘折痕与交付边界', `### 上缘折痕与交付边界\n${stale}`)),
+      { message: `${location}: obsolete cape outcomes must not replace current validation boundaries` },
+      `reintroducing obsolete cape outcome must be rejected: ${stale}`);
+  }
   const calls = kitCalls(garment).filter(([reference]) => reference === 'kit.physics.create_cape');
   assert.ok(calls.length > 0, 'cape recipe must include a concrete create_cape call');
   for (const [reference, args] of calls) assert.ok(kitCallMatches(KIT_SIGNATURES[reference], args), 'cape recipe must match the shipped signature');

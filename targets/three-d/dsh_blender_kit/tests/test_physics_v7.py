@@ -235,5 +235,61 @@ class CapeHelperTests(unittest.TestCase):
                 self.assertEqual(cape.modifiers[0].settings.vertex_group_mass, "PIN_Collar")
 
 
+class CapeTransitionV8Tests(unittest.TestCase):
+    _create_cape = CapeHelperTests._create_cape
+
+    def test_top_transition_has_smaller_rest_steps_and_monotone_gravity_guide(self):
+        vertices, _ = physics._cape_grid(0, 1.4, .2, shoulder_width=.8,
+                                         length=.9, softness=0, columns=9, rows=41)
+        z = [vertices[row * 9 + 4][2] for row in range(41)]
+        drops = [a - b for a, b in zip(z, z[1:])]
+        self.assertTrue(all(step > 0 for step in drops))
+        self.assertLess(drops[3], .9 / 24)  # V7 uniform first-free rest step.
+        self.assertLess(drops[0], drops[-1])
+        self.assertAlmostEqual(z[0] - z[-1], .9)
+
+    def test_fold_phase_stays_in_columns_and_top_has_no_scalloped_fold(self):
+        from math import sin, pi
+        vertices, _ = physics._cape_grid(0, 1.4, .2, shoulder_width=.8,
+                                         length=.9, softness=.8, columns=17, rows=25)
+        self.assertEqual(len({round(p[1], 12) for p in vertices[:17]}), 1)
+        for row in (1, 5, 12, 24):
+            t = (row / 24) ** 1.35
+            for column in range(17):
+                u, nx = column / 16, 2 * column / 16 - 1
+                baseline = (.2 + .004 + .9 * (.015 + .12 * .8) * t ** 1.35
+                            + .9 * .010 * .8 * (1 - nx * nx) * t)
+                expected = .9 * .012 * .8 * (1 - nx * nx) * t * t * (3 - 2 * t) * sin(4 * pi * u)
+                self.assertAlmostEqual(vertices[row * 17 + column][1] - baseline, expected)
+
+    def test_release_fit_includes_three_unpinned_rows_and_fades_before_hem(self):
+        original = [(column, .2, 1.4 - row * .02) for row in range(14) for column in range(3)]
+
+        def ray_fit(body, points, columns, shoulder_z, back_y, clearance, fit_rows):
+            for index in range(fit_rows * columns):
+                x, y, z = points[index]
+                points[index] = (x, y + .03, z)
+            return points
+        with patch.object(physics, '_fit_cape_top_edge', side_effect=ray_fit) as fit:
+            result = physics._fit_cape_release_band(None, original, 3, 14, 1.4, .2, .007)
+        self.assertEqual(fit.call_args.kwargs['fit_rows'], 7)
+        for row in (4, 5, 6):
+            self.assertAlmostEqual(result[row * 3][1], .23)
+        self.assertGreater(result[7 * 3][1], result[8 * 3][1])
+        self.assertGreater(result[8 * 3][1], result[9 * 3][1])
+        self.assertEqual(result[-3:], original[-3:])
+        self.assertEqual(original[0][1], .2)  # Caller input is not mutated.
+
+    def test_creation_retains_pin_contract_and_includes_shell_clearance(self):
+        cape, _, fit = self._create_cape(rows=25)
+        self.assertEqual([call.kwargs['fit_rows'] for call in fit.call_args_list], [7, 4])
+        self.assertAlmostEqual(fit.call_args.args[5], .004 + .006 / 2)
+        self.assertEqual(cape.modifiers[0].settings.quality, 12)
+        self.assertEqual(cape.modifiers[0].settings.bending_model, 'ANGULAR')
+        weights = cape.vertex_groups.get('PIN_Collar').weights
+        self.assertEqual(len(weights), 20)
+        self.assertNotIn(20, weights)  # The added fitted release rows are free.
+
+
 if __name__ == "__main__":
     unittest.main()

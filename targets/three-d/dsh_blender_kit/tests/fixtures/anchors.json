@@ -1,0 +1,41 @@
+{
+  "scale_factor": 1.0,
+  "anchors": [
+    {
+      "name": "floor_patch",
+      "center": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "size": [
+        2.0,
+        2.0,
+        0.05
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "wall_marker",
+      "center": [
+        0.0,
+        1.0,
+        1.0
+      ],
+      "size": [
+        1.0,
+        0.05,
+        2.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}

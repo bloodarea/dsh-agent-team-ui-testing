@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0",
+  "assets": [
+    {
+      "kind": "mesh_asset",
+      "source_model": "fixture-generator",
+      "format": "glb",
+      "path": "multi_part_sample.glb",
+      "target_height_m": 1.0,
+      "parts": [
+        "BodyPart",
+        "AccessoryPart"
+      ]
+    },
+    {
+      "kind": "human_rig_motion",
+      "source_model": "flowhmr-0.46b",
+      "format": "smplh",
+      "npz_path": "smplh_sample.npz",
+      "fps": 30,
+      "num_frames": 8
+    },
+    {
+      "kind": "scene_spatial_ref",
+      "depth_path": "depth_sample.npy",
+      "intrinsics_norm_path": "intrinsics_norm.json",
+      "anchors_path": "anchors.json",
+      "scale_factor": 1.0,
+      "width": 64,
+      "height": 48
+    },
+    {
+      "kind": "image_ref_layers",
+      "views": {
+        "front": "ref_front.png",
+        "side": "ref_side.png",
+        "back": "ref_back.png"
+      },
+      "layers": [
+        {
+          "name": "subject",
+          "path": "ref_subject_layer.png",
+          "has_alpha": true
+        }
+      ],
+      "width": 8,
+      "height": 8
+    }
+  ]
+}

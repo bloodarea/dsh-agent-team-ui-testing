@@ -154,9 +154,13 @@ class PublicContracts(unittest.TestCase):
             if isinstance(node, ast.ImportFrom):
                 self.assertNotIn(node.module, ('bpy', 'bmesh', 'mathutils'))
 
-    def test_exact_ten_module_allowlist(self):
-        self.assertEqual(len(_KIT_MODULES), 10)
+    def test_exact_fourteen_module_allowlist(self):
+        self.assertEqual(len(_KIT_MODULES), 14)
         self.assertIn('lookdev', _KIT_MODULES)
+        self.assertIn('mesh_asset', _KIT_MODULES)
+        self.assertIn('human_rig_motion', _KIT_MODULES)
+        self.assertIn('scene_spatial_ref', _KIT_MODULES)
+        self.assertIn('cloth_collision', _KIT_MODULES)
 
     def test_lookdev_admitted(self):
         for source in ('import dsh_blender_kit.lookdev',
