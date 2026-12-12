@@ -7,6 +7,7 @@
         registerElementReferenceSource(ctx);
         // 发送后的用户消息里，同样的元素块折叠成紧凑 chip（模型文本不变）。
         registerUserTextElementReference(ctx);
+        registerChatWebLinks(ctx);
 
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID }, DebugView));
 
@@ -69,6 +70,8 @@
               kind: KIND,
               multiple: true,
               priority: 'builtin',
+              patterns: [CHAT_LINK_ADDRESS],
+              canOpen: (address) => address === CHAT_LINK_ADDRESS,
               title: () => TITLE,
               guide: [{ id: ID, order: 30, title: () => TITLE, description: () => '响应式预览网页并检查布局', icon: IconBrowser }],
             });

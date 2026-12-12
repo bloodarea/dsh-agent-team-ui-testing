@@ -82,8 +82,9 @@ test('占位样式必须在面板自己的样式表里（放错表就不会生�
 });
 
 test('无头/有头切换与 DevTools 由环境能力表决定，外壳不写环境 id', () => {
-  assert.ok(clientSource.includes('const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true } };'),
+  assert.match(clientSource, /const ENV_FEATURES = \{ web: \{[^}]*devtools: true[^}]*displayMode: true[^}]*noticeBar: true[^}]*chatNavigation: true/u,
     '缺少环境能力表');
+  assert.ok(clientSource.includes("envHasFeature(env, 'chatNavigation')"), '会话链接导航没有跟随环境能力');
   assert.ok(clientSource.includes("envHasFeature(env, 'displayMode') && envViewSupported && h('div', {"),
     '运行模式切换没有跟随环境能力');
   assert.ok(clientSource.includes("if (!envHasFeature(env, 'devtools') || !running || devtools.available !== true) {"),

@@ -1,5 +1,7 @@
       // The root owns row placement: the provider supplies tabs, the view supplies toolbar/body,
       // and a view-less environment falls back to the公共空白画布 (`renderOr`).
+      const chatNavigationWaiting = useChatWebNavigation(props.chatNavigation, seatSessionId,
+        visible && ready && envHasFeature(env, 'chatNavigation') && !identity.paused && !annotOn && !busy, submit);
       const envViewRows = viewRegistry.renderOr(env, shellNoViewRows);
       return h('div', {
         className: 'utb',

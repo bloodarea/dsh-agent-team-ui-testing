@@ -16,6 +16,7 @@ const sources = [
   'shared/host.js',
   'shared/view-defaults.js',
   'web/element-references.js',
+  'web/chat-links.js',
   'annotations/publisher.js',
   'shared/geometry.js',
   'shared/panel-styles.js',

@@ -106,7 +106,9 @@
       // An older shell without tab visibility data is conservatively treated as visible.
       const visible = !tab || tab.visible !== false;
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : '';
-      return h(DebugViewBody, Object.assign({}, props, { seatSessionId: sessionId, visible, capture: null, liveCapture: '' }));
+      return h(DebugViewBody, Object.assign({}, props, {
+        seatSessionId: sessionId, visible, capture: null, liveCapture: '', chatNavigation: tab?.navigation,
+      }));
     }
 
     function SessionDebugViewStatic(props) {
