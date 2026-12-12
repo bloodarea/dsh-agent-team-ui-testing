@@ -620,6 +620,35 @@ try {
     harnesses.push(rejectedHarness);
     const rejected = await rejectedHarness.request({ method: 'GET', path: '/plugins/ui-testing/state', headers: scopeHeaders({ sid: 'sid-a' }) });
     check('requestRejection=401 → scoped 401', rejected.statusCode === 401, rejected.statusCode);
+
+    // DSH 0.3.0 moved admission into the WebServer: `connection.requestRejection` is gone and
+    // `connection.browserPeer` is only the trusted in-process peer, so the panel is authorised
+    // solely by the PeerScope the host hands the route handler. These three cases are the ones the
+    // new host produces (owner GUI / other authenticated caller / host that admits nothing).
+    const peerHarness = (name, peer) => createHarness({
+      name, peer, connection: createFakeConnectionService({ legacy: false }), sessions, workspaceRegistry, sessionPersistence,
+    });
+
+    const ownerPeerHarness = await peerHarness('peer-owner', { id: 'peer-gui-owner', principal: { kind: 'owner' } });
+    harnesses.push(ownerPeerHarness);
+    const ownerConfig = await ownerPeerHarness.request({ method: 'GET', path: '/plugins/ui-testing/config' });
+    const ownerState = await ownerPeerHarness.request({ method: 'GET', path: '/plugins/ui-testing/state', headers: scopeHeaders({ sid: 'sid-a' }) });
+    check('0.3.0 宿主：无 requestRejection 时由 owner Peer 放行（/config 与 scoped /state 均 200）',
+      ownerConfig.statusCode === 200 && ownerState.statusCode === 200,
+      { config: ownerConfig.statusCode, state: ownerState.statusCode, configBody: ownerConfig.json?.code ?? null });
+
+    const strangerPeerHarness = await peerHarness('peer-stranger', { id: 'peer-stranger', principal: { kind: 'other' } });
+    harnesses.push(strangerPeerHarness);
+    const strangerConfig = await strangerPeerHarness.request({ method: 'GET', path: '/plugins/ui-testing/config' });
+    const strangerState = await strangerPeerHarness.request({ method: 'GET', path: '/plugins/ui-testing/state', headers: scopeHeaders({ sid: 'sid-a' }) });
+    check('0.3.0 宿主：非 owner Peer → 403 拒绝（/config 与 scoped /state 一致）',
+      strangerConfig.statusCode === 403 && strangerState.statusCode === 403,
+      { config: strangerConfig.statusCode, state: strangerState.statusCode, body: strangerState.json });
+
+    const peerlessHarness = await peerHarness('peerless', undefined);
+    harnesses.push(peerlessHarness);
+    const peerlessConfig = await peerlessHarness.request({ method: 'GET', path: '/plugins/ui-testing/config' });
+    check('0.3.0 宿主：既无 Peer 也无 requestRejection → 401 fail closed', peerlessConfig.statusCode === 401, peerlessConfig.json);
   }
 
   /* --------------------------------------------------------------------------------- 9 tools */

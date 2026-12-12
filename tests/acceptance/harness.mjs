@@ -299,7 +299,7 @@ export async function pathExists(target) {
 
 /** Create the fake Cordis context surface used by index.js. */
 export function createFakeCordisContext({
-  connection, attachments, sessions, sessionPersistence, workspaceRegistry, agents, agentTeams,
+  connection, attachments, sessions, sessionPersistence, workspaceRegistry, agents, agentTeams, peer,
 } = {}) {
   const toolDefs = new Map();
   const toolOptions = new Map();
@@ -454,6 +454,7 @@ export function createFakeCordisContext({
     sessions, sessionPersistence, workspaceRegistry,
     agents: agents ?? undefined,
     agentTeams: agentTeams ?? undefined,
+    peer: peer ?? undefined,
     plugin: undefined,
   };
   return ctx;
@@ -471,7 +472,7 @@ function findHttpHandler(ctx, pathname) {
  * Minimal fake IncomingMessage/ServerResponse pair. The plugin's readJson() attaches its
  * listeners synchronously when the handler starts, so emitting the body on next tick works.
  */
-export function callHttpHandler(ctx, { method = 'GET', path = '/', body, rawBody, headers = {} } = {}) {
+export function callHttpHandler(ctx, { method = 'GET', path = '/', body, rawBody, headers = {}, peer } = {}) {
   const entry = findHttpHandler(ctx, path.split('?')[0]);
   if (!entry) return Promise.reject(new Error(`no HTTP handler registered for ${path}`));
   const req = new EventEmitter();
@@ -495,7 +496,8 @@ export function callHttpHandler(ctx, { method = 'GET', path = '/', body, rawBody
       this.finished = true;
     },
   };
-  const handlerPromise = entry.handler(req, res);
+  // A host that admits the request itself (0.3.0+) passes the Peer as the third argument.
+  const handlerPromise = entry.handler(req, res, peer);
   process.nextTick(() => {
     if (rawBody !== undefined || body !== undefined) {
       const payload = rawBody !== undefined ? rawBody : JSON.stringify(body);
@@ -597,6 +599,9 @@ export async function createHarness({
   // Omitting them is the real "host without those services" case and must keep working through the
   // standalone degradation, so nothing here changes the behaviour of existing callers.
   services = undefined,
+  // 0.3.0-shaped hosts admit the request themselves and hand the handler a PeerScope; supplying one
+  // here makes every `request()`/upgrade behave like that host. Omitted = the 0.2.x contract.
+  peer = undefined,
 } = {}) {
   const workspaceDir = defaultWorkspaceDirectory();
   // Isolate authoritative config per harness: never read/write the user's DSH_HOME. The plugin
@@ -622,6 +627,7 @@ export async function createHarness({
     sessionPersistence: sessionPersistence ?? createFakeSessionPersistenceService(),
     agents: services?.agents,
     agentTeams: services?.agentTeams,
+    peer,
   });
   // The plugin returns { registry } for the fake-ctx acceptance surface (Cordis ignores it).
   ctx.__internal.plugin = apply(ctx);
@@ -655,7 +661,7 @@ export async function createHarness({
     }
   };
 
-  const request = (options) => callHttpHandler(ctx, options);
+  const request = (options) => callHttpHandler(ctx, { peer: ctx.__internal.peer, ...options });
 
   // Per-step admission as the real ToolsService would evaluate it: every `when` receives the
   // agent context and a cancelled-free signal. A throwing condition is reported as rejected.
@@ -756,19 +762,20 @@ export async function createHarness({
  * Node 22 native WebSocket client, binary frame parsing and upgrade-handler socket-stub probing.
  * ---------------------------------------------------------------------------------------------- */
 
-/** Fake `connection` service with a mutable requestRejection result (401 / 403 / undefined). */
-export function createFakeConnectionService({ rejection, admit, browserPeer } = {}) {
+/** Fake `connection` service with a mutable requestRejection result (401 / 403 / undefined).
+ *
+ * `legacy: false` builds the DSH 0.3.0 shape: no `requestRejection` at all, admission done by the
+ * caller and delivered as a PeerScope. Use it together with `createHarness({ peer })` to prove the
+ * plugin still admits the panel there.
+ */
+export function createFakeConnectionService({ rejection, admit, browserPeer, legacy = true } = {}) {
   let current = rejection;
   const calls = [];
   const admits = [];
-  return {
+  const service = {
     calls,
     admits,
     browserPeer,
-    requestRejection(request) {
-      calls.push(request);
-      return typeof current === 'function' ? current(request) : current;
-    },
     admit(request) {
       admits.push(request);
       return typeof admit === 'function' ? admit(request) : admit;
@@ -778,6 +785,13 @@ export function createFakeConnectionService({ rejection, admit, browserPeer } = 
     setAdmit(value) { this.admit = (request) => { admits.push(request); return typeof value === 'function' ? value(request) : value; }; },
     setBrowserPeer(value) { this.browserPeer = value; },
   };
+  if (legacy !== false) {
+    service.requestRejection = (request) => {
+      calls.push(request);
+      return typeof current === 'function' ? current(request) : current;
+    };
+  }
+  return service;
 }
 
 /**
@@ -788,7 +802,7 @@ export function createFakeConnectionService({ rejection, admit, browserPeer } = 
  *
  * @returns { url, wsUrl, port, close } — wsUrl is the ws:// base (no path).
  */
-export async function startPluginHttpServer(harness, { host = '127.0.0.1', port = 0 } = {}) {
+export async function startPluginHttpServer(harness, { host = '127.0.0.1', port = 0, peer } = {}) {
   const { createServer } = await import('node:http');
   const httpHandlers = harness.ctx.__internal.httpHandlers;
   const upgradeHandlers = harness.ctx.__internal.upgradeHandlers;
@@ -817,7 +831,7 @@ export async function startPluginHttpServer(harness, { host = '127.0.0.1', port 
       res.end(JSON.stringify({ ok: false, error: 'no route for ' + pathname }));
       return;
     }
-    Promise.resolve(entry.handler(req, res)).catch((error) => {
+    Promise.resolve(entry.handler(req, res, peer)).catch((error) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: String((error && error.message) || error) }));
@@ -843,7 +857,7 @@ export async function startPluginHttpServer(harness, { host = '127.0.0.1', port 
       try { socket.destroy(); } catch { /* ignore */ }
       return;
     }
-    Promise.resolve(entry.handler(req, socket, head)).catch(() => {
+    Promise.resolve(entry.handler(req, socket, head, peer)).catch(() => {
       try { socket.destroy(); } catch { /* ignore */ }
     });
   });

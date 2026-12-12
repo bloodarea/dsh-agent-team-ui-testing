@@ -882,8 +882,27 @@ export function apply(ctx) {
   const connectionService = () => {
     try { return typeof ctx.get === 'function' ? ctx.get('connection') : undefined; } catch { return undefined; }
   };
-  /** Historical raw-UI gate (unscoped / legacy protocol only): fail closed on any doubt. */
-  const requestRejection = (req) => {
+  /**
+   * What a Peer the host already admitted implies for this plugin's own gate.
+   *
+   * DSH 0.3.0 moved admission into the WebServer: it checks Host/Origin and the credential before
+   * dispatch and hands the route handler the admitted `PeerScope` (third HTTP argument, fourth
+   * upgrade argument). `connection.requestRejection` is gone in that release, and
+   * `connection.browserPeer` stopped being the GUI page's network identity — it is now the trusted
+   * in-process Peer — so the old `peer.id === browserPeer.id` comparison could never match a real
+   * panel request.
+   *
+   * `null` means "this host handed us no Peer" (the 0.2.x contract): the caller then keeps using the
+   * legacy gate, so one plugin build serves both hosts.
+   */
+  const peerRejection = (peer) => {
+    if (!peer || typeof peer !== 'object') return null;
+    // `principal` is the only authenticating fact a Peer carries, and `owner` is the human's own
+    // GUI; anything else is a different authenticated caller and gets the same answer as before.
+    return peer.principal && peer.principal.kind === 'owner' ? 0 : 403;
+  };
+  /** Historical raw-UI gate (0.2.x hosts and unscoped legacy protocol only): fail closed on any doubt. */
+  const legacyRequestRejection = (req) => {
     const connection = connectionService();
     if (!connection || typeof connection.requestRejection !== 'function') return 401;
     let rejection;
@@ -891,7 +910,16 @@ export function apply(ctx) {
     if (rejection === undefined || rejection === null || rejection === false) return 0;
     return rejection === 403 ? 403 : 401;
   };
-  const uiRejection = requestRejection;
+  /**
+   * Per-request admission with the historical `requestRejection(req)` shape, so the Web routes, the
+   * control plane and the diagnose module keep their seam while the answer now comes from the Peer
+   * whenever the host supplied one.
+   */
+  const admissionFor = (peer) => (req) => {
+    const byPeer = peerRejection(peer);
+    return byPeer === null ? legacyRequestRejection(req) : byPeer;
+  };
+  const uiRejection = legacyRequestRejection;
 
   /**
    * Strict owner-only gate for every scoped request (HTTP and WS).
@@ -901,8 +929,15 @@ export function apply(ctx) {
    * must be admitted *and* its peer must be the browser's own peer. Missing connection service,
    * missing `admit`, a thrown admission or an unresolvable peer fails closed (401/503); a
    * different peer is 403. Legacy unscoped requests keep the old requestRejection-only gate.
+   *
+   * Hosts that admit the request themselves (0.3.0+) hand the handler a `PeerScope`; that answer wins
+   * and the connection-service path above is only the 0.2.x fallback.
    */
-  const scopeAuthorization = (req) => {
+  const scopeAuthorization = (req, peer) => {
+    // 0.3.0+: the WebServer already admitted this request and told us who it speaks for. There is
+    // nothing left to compare — a non-owner Peer is refused, an owner Peer is the human's own GUI.
+    const byPeer = peerRejection(peer);
+    if (byPeer !== null) return byPeer;
     const connection = connectionService();
     if (!connection || typeof connection.requestRejection !== 'function') return 401;
     let rejection;
@@ -939,7 +974,7 @@ export function apply(ctx) {
     log,
     registry,
     BrowserError,
-    authenticate: (req) => scopeAuthorization(req),
+    authenticate: (req, peer) => scopeAuthorization(req, peer),
     parseScope: parseScopeQuery,
     statusFor: scopeHttpStatus,
     resolveScopeRequest: (scopeRequest) => resolveScopeRequest(ctx, registry, scopeRequest),
@@ -1011,7 +1046,10 @@ export function apply(ctx) {
     },
   });
 
-  const handle = async (req, res) => {
+  const handle = async (req, res, peer) => {
+    // The host decides admission before dispatch when it can (0.3.0+ passes the admitted Peer in);
+    // the bound gate keeps the historical `requestRejection(req)` seam for every callee below.
+    const requestRejection = admissionFor(peer);
     // No eager Web-module resolution here (A14 / plan §2): config, readiness and the diagnostics
     // control plane must answer on a host that never loads the Web dependency chain. The page
     // routes resolve it themselves on first use, and so does every tool dispatch.

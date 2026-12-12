@@ -450,7 +450,7 @@ export function createFramePusher(source, options = {}) {
  * `{ runtime, scope, entry }`; it must not start Chromium (cold entries are fine).
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {{log?: Function, path?: string, authenticate?: (req) => number,
+ * @param {{log?: Function, path?: string, authenticate?: (req, peer) => number,
  *          parseScope?: (url: string) => object, statusFor?: (error: any) => number,
  *          resolve: (scopeRequest: object) => Promise<{runtime: object, scope?: object, entry?: object}>,
  *          onConnect?: (runtime: object, entry?: object) => void}} options
@@ -493,8 +493,14 @@ export function attachFramePush(ctx, options = {}) {
     return pusher;
   }
 
-  /** Legacy unscoped upgrades keep the historical requestRejection / loopback gate. */
-  function legacyAuth(req) {
+  /**
+   * Legacy unscoped upgrades keep the historical requestRejection / loopback gate, unless the host
+   * admitted the socket itself (0.3.0+ passes the upgrade's Peer as the fourth argument).
+   */
+  function legacyAuth(req, peer) {
+    if (peer && typeof peer === 'object') {
+      return peer.principal && peer.principal.kind === 'owner' ? 0 : 403;
+    }
     let connection;
     try { connection = typeof ctx.get === 'function' ? ctx.get('connection') : undefined; } catch { connection = undefined; }
     let rejection;
@@ -507,7 +513,7 @@ export function attachFramePush(ctx, options = {}) {
     return rejection === 403 ? 403 : 401;
   }
 
-  async function handleUpgrade(req, socket, head) {
+  async function handleUpgrade(req, socket, head, peer) {
     if (disposed) { reject(socket, 503, 'Service Unavailable'); return; }
     const headers = req.headers || {};
     if (String(headers.upgrade || '').toLowerCase() !== 'websocket' || !String(headers.connection || '').toLowerCase().includes('upgrade')) {
@@ -536,8 +542,8 @@ export function attachFramePush(ctx, options = {}) {
         });
       } catch { scoped = true; }
       let status;
-      if (scoped) status = typeof options.authenticate === 'function' ? options.authenticate(req) : 503;
-      else status = legacyAuth(req);
+      if (scoped) status = typeof options.authenticate === 'function' ? options.authenticate(req, peer) : 503;
+      else status = legacyAuth(req, peer);
       if (status) {
         counters.rejected += 1;
         reject(socket, status, status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : 'Service Unavailable');

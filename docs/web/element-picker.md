@@ -89,7 +89,7 @@ outerHTML: 截断 <显示>/<原始> 码点（末尾 …，完整文本未取得�
 
 ## Host 接口
 
-`POST /plugins/ui-testing/element`（认证 scoped GUI，legacy 客户端仍受既有 `requestRejection` 闸）：
+`POST /plugins/ui-testing/element`（认证 scoped GUI；宿主把准入做在 WebServer 层时按它交来的 Peer 判定，0.2.x 宿主仍受既有 `requestRejection` 闸）：
 
 ```json
 { "x": 300, "y": 322, "detail": false }
