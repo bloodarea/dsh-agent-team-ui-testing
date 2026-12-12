@@ -332,7 +332,7 @@ window.__ModuleLoader__.load({
     }
     const ID = 'ui-testing-browser';
     /** 面板构建标识：刷新后用它确认浏览器里跑的是哪一份 client.js（排查「改了没生效」）。 */
-    const CLIENT_BUILD = '2026-11-30-web-notice-bar';
+    const CLIENT_BUILD = '2026-12-06-evidence-delivery';
     const KIND = 'debug-view';
     const TITLE = '调试视图';
     // 目标环境清单**不在这里**：id 与显示名都来自 Host 的 `GET /config` 响应里的 `catalog`
@@ -1283,6 +1283,108 @@ window.__ModuleLoader__.load({
     }
     /* ---- end pick pure helpers ---- */
     /** P0-D annotation layer: SVG namespace for the imperative draft node. */
+    const CHAT_LINK_ADDRESS = 'dsh-resource://ui-testing/chat-link';
+
+    function chatWebUrl(href) {
+      if (typeof href !== 'string' || !/^https?:\/\//i.test(href)) return null;
+      try {
+        const url = new URL(href);
+        if (url.origin === window.location.origin || url.username || url.password) return null;
+        return url.href;
+      } catch { return null; }
+    }
+
+    function registerChatWebLinks(ctx) {
+      if (typeof ctx.inject !== 'function') return;
+      ctx.inject(['sidebarRight', 'sidebarRightTabs'], (sub) => {
+        const sidebar = sub.sidebarRight;
+        if (typeof sub.effect !== 'function' || typeof sidebar?.mounted?.subscribe !== 'function'
+            || typeof sidebar.openResource !== 'function') return;
+
+        sub.effect(() => {
+          let sessionId;
+          let webReady = false;
+          let request = null;
+
+          function refresh() {
+            const current = sidebar.mounted.getSnapshot();
+            if (current !== sessionId) {
+              sessionId = current;
+              webReady = false;
+              request?.abort();
+              request = null;
+            }
+            if (!current || request || document.visibilityState === 'hidden') return;
+            const controller = new AbortController();
+            request = controller;
+            getHostConfig(scopeSnapshot('session', current, '', false), 'panel', controller.signal)
+              .then(({ resolved }) => {
+                if (request !== controller) return;
+                webReady = resolved?.source?.sessionId === current && resolved.environment === 'web';
+              }, () => {
+                if (request === controller) webReady = false;
+              }).finally(() => {
+                if (request === controller) request = null;
+              });
+          }
+
+          function onConfigChanged() {
+            webReady = false;
+            request?.abort();
+            request = null;
+            refresh();
+          }
+
+          // The Host renders HTTP(S) Markdown links as anchors. Scope the listener to the
+          // main conversation and leave modifier clicks, file buttons and other panels alone.
+          function onClick(event) {
+            if (!webReady || !sessionId || sessionId !== sidebar.mounted.getSnapshot()
+                || !event.isTrusted || event.defaultPrevented || event.button !== 0
+                || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const anchor = event.target?.closest?.('a[href]');
+            if (!anchor?.closest('[data-chat-flow]') || anchor.closest('[data-sidebar-right-session]')
+                || anchor.hasAttribute('download')) return;
+            const url = chatWebUrl(anchor.getAttribute('href'));
+            if (!url) return;
+            try {
+              sidebar.openResource(CHAT_LINK_ADDRESS, { kind: KIND, params: { url, sessionId } });
+            } catch { return; }
+            event.preventDefault();
+            event.stopPropagation();
+          }
+
+          const unsubscribe = sidebar.mounted.subscribe(refresh);
+          const timer = window.setInterval(refresh, 1000);
+          hostConfigBus.listeners.add(onConfigChanged);
+          document.addEventListener('visibilitychange', refresh);
+          document.addEventListener('click', onClick, true);
+          refresh();
+          return () => {
+            request?.abort();
+            request = null;
+            unsubscribe();
+            window.clearInterval(timer);
+            hostConfigBus.listeners.delete(onConfigChanged);
+            document.removeEventListener('visibilitychange', refresh);
+            document.removeEventListener('click', onClick, true);
+          };
+        }, 'ui-testing: open chat Web links');
+      });
+    }
+
+    const openedChatNavigations = new WeakSet();
+    function useChatWebNavigation(navigation, sessionId, canNavigate, submit) {
+      const submitRef = React.useRef(submit);
+      submitRef.current = submit;
+      const url = navigation?.address === CHAT_LINK_ADDRESS && navigation.revision > 0
+        && navigation.params?.sessionId === sessionId ? chatWebUrl(navigation.params.url) : null;
+      React.useEffect(() => {
+        if (!canNavigate || !url || openedChatNavigations.has(navigation)) return;
+        openedChatNavigations.add(navigation);
+        submitRef.current(undefined, url);
+      }, [navigation, url, canNavigate]);
+      return Boolean(!canNavigate && url && !openedChatNavigations.has(navigation));
+    }
     const SVG_NS = 'http://www.w3.org/2000/svg';
     /** P0-D annotation defaults (docs/viewport-control.md). */
     const ANNOT_DEFAULT = Object.freeze({ tool: 'rect', color: '#ff3b30', width: 3, fill: false, stroke: true });
@@ -2031,6 +2133,23 @@ window.__ModuleLoader__.load({
 .utb-noview-text { display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 18px; }
 .utb-noview-text strong { font-size: 13px; color: var(--dsw-alias-label-primary); }
 .utb-noview-text p { margin: 0; color: var(--dsw-alias-label-tertiary); }
+
+/* 私网网段访问许可模态框（docs/web/browser-runtime.md）：原生 <dialog> + showModal()，与
+   Blender 工程选择器同一套观感。宽度跟着内容走，长网段名换行而不是撑破面板。 */
+.utb-consent-dialog { width: min(440px, calc(100vw - 32px)); max-width: none; margin: auto; padding: 16px 18px 14px; border: 1px solid var(--dsw-alias-border-l2, #515151); border-radius: 9px; color: var(--dsw-alias-label-primary, #eee); background: var(--dsw-alias-bg-base, #242424); font: 13px/1.5 system-ui, sans-serif; box-shadow: 0 20px 70px #0008; }
+.utb-consent-dialog::backdrop { background: #0008; }
+.utb-consent-dialog h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.utb-consent-dialog p { margin: 0 0 8px; color: var(--dsw-alias-label-secondary, #bbb); overflow-wrap: anywhere; }
+.utb-consent-range { color: var(--dsw-alias-label-primary, #eee); font-variant-numeric: tabular-nums; }
+.utb-consent-hard { color: var(--dsw-alias-label-tertiary, #999); }
+.utb-consent-url { margin-bottom: 14px; font-size: 12px; color: var(--dsw-alias-label-tertiary, #999); }
+.utb-consent-inherit { display: flex; align-items: center; gap: 7px; margin: 2px 0 12px; color: var(--dsw-alias-label-secondary, #bbb); cursor: pointer; }
+.utb-consent-inherit input { margin: 0; accent-color: var(--dsw-alias-brand-primary, #6399ed); }
+.utb-consent-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.utb-consent-actions button { min-width: 76px; padding: 6px 12px; border: 1px solid var(--dsw-alias-border-l1, #444); border-radius: 5px; background: var(--dsw-alias-bg-layer-2, #303030); color: inherit; font: inherit; cursor: pointer; }
+.utb-consent-actions button:hover { background: var(--dsw-alias-bg-layer-3, #454545); }
+.utb-consent-actions button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #6399ed); outline-offset: -2px; }
+.utb-consent-accept { border-color: var(--dsw-alias-brand-primary, #6399ed); }
 
 `;
     function IconBrowser({ size = 16 }) {
@@ -2811,7 +2930,9 @@ window.__ModuleLoader__.load({
       // An older shell without tab visibility data is conservatively treated as visible.
       const visible = !tab || tab.visible !== false;
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : '';
-      return h(DebugViewBody, Object.assign({}, props, { seatSessionId: sessionId, visible, capture: null, liveCapture: '' }));
+      return h(DebugViewBody, Object.assign({}, props, {
+        seatSessionId: sessionId, visible, capture: null, liveCapture: '', chatNavigation: tab?.navigation,
+      }));
     }
 
     function SessionDebugViewStatic(props) {
@@ -3964,6 +4085,13 @@ window.__ModuleLoader__.load({
       const inputQueueRef = React.useRef(Promise.resolve());
       const [inputNotice, setInputNotice] = React.useState('');
       const [tabNotice, setTabNotice] = React.useState('');
+      /**
+       * 私网网段访问许可（docs/web/browser-runtime.md）。地址栏导航被私网规则拦住时，Host 不再
+       * 只丢一行红字，而是返回它命中的网段与「哪些可以问人」。这里存这次询问的内容：
+       * { url, address, ranges, rangesText, hard }。null = 没有待决询问。
+       * 只有用户明确同意才把 ranges 交给 Host，由 Runtime 记住到该 Web 实例结束。
+       */
+      const [consentPrompt, setConsentPrompt] = React.useState(null);
       const [tabOpening, setTabOpening] = React.useState(false);
       // The tab group list is cached in a ref (it must survive a transient remote=null): a local
       // prune after a Host-confirmed close needs its own render bump.
@@ -4022,7 +4150,7 @@ window.__ModuleLoader__.load({
        * 组件顶部提前声明（函数声明会提升，`webTabsProvider` 可以在这里被引用）。
        */
       const ENV_TABS = { web: webTabsProvider };
-      const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true } };
+      const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true, chatNavigation: true } };
       const envHasTabs = (id) => typeof ENV_TABS[id] === 'function';
       const envHasFeature = (id, name) => Boolean(ENV_FEATURES[id] && ENV_FEATURES[id][name] === true);
       /**
@@ -9841,7 +9969,12 @@ window.__ModuleLoader__.load({
         syncDraft();
       }
 
-      function submit(event, overrideAddress) {
+      /**
+       * `submit` is also the retry entry for a consented navigation: `allowRanges` carries the
+       * range ids a human just approved, and is empty on every normal submit (so the Host sees no
+       * consent field at all). It is threaded through to the `navigate` call only.
+       */
+      function submit(event, overrideAddress, allowRanges, inheritConsent) {
         if (event) event.preventDefault();
         if (annotRef.current.on) return; // annotation mode: local navigation is disabled
         if (pendingRef.current.active) return;
@@ -9873,6 +10006,8 @@ window.__ModuleLoader__.load({
         setPending(true);
         setDraft(parsed.href);
         setError('');
+        // A consent retry must not leave a stale prompt on screen while the granted navigation runs.
+        if (allowRanges && allowRanges.length) setConsentPrompt(null);
         setActivity('正在加载 ' + parsed.host);
         requestGenerationRef.current += 1;
         const generation = requestGenerationRef.current;
@@ -9905,7 +10040,11 @@ window.__ModuleLoader__.load({
             if (sharedView) return null;
             return callHost('viewport', { width: pageSize.w, height: pageSize.h }, { scope: scopeNow, signal });
           })
-          .then(() => callHost('navigate', { url: parsed.href }, { scope: scopeNow, signal }))
+          .then(() => callHost('navigate', allowRanges
+            ? (typeof inheritConsent === 'boolean'
+              ? { url: parsed.href, allowRanges, inheritConsent }
+              : { url: parsed.href, allowRanges })
+            : { url: parsed.href }, { scope: scopeNow, signal }))
           .then((payload) => {
             // A newer action superseded this submit: its response must not touch loading/error.
             if (generation !== requestGenerationRef.current) return;
@@ -9918,6 +10057,27 @@ window.__ModuleLoader__.load({
             if (err && err.name === 'AbortError') return;
             pendingRef.current = { active: false };
             setPending(false);
+            // A blocked private range is a QUESTION, not a failure: the Host answered with the
+            // exact ranges it refused and which of them a human may grant. Keep the draft, drop
+            // the inline error, and raise the consent prompt instead of a silent red line.
+            const details = err && err.payload && err.payload.details;
+            const consentable = details && Array.isArray(details.consentable) ? details.consentable : [];
+            if (consentable.length) {
+              dirtyRef.current = false;
+              setError('');
+              setConsentPrompt({
+                url: parsed.href,
+                address: source,
+                ranges: consentable,
+                rangesText: Array.isArray(details.rangesText) && details.rangesText.length
+                  ? details.rangesText : consentable,
+                // A mixed answer (public + blocked) or an extra hard range is still refused if the
+                // human says yes, so the prompt must say what will remain blocked.
+                hard: Array.isArray(details.ranges)
+                  ? details.ranges.filter((range) => !consentable.includes(range)) : [],
+              });
+              return;
+            }
             dirtyRef.current = true; // keep the failed input until edit / Escape / blur
             setError((err && err.message) || '运行时不可用');
           });
@@ -10574,6 +10734,8 @@ window.__ModuleLoader__.load({
           notice = { text: error, className: 'utb-address-error' };
         } else if (selectPop?.reason) {
           notice = { text: '该下拉不支持浮层，请用键盘 ↑↓ + Enter', attrs: { 'data-utb-select-unsupported': selectPop.reason } };
+        } else if (chatNavigationWaiting) {
+          notice = { text: annotOn ? '退出标注模式后打开聊天链接' : '等待调试视图就绪后打开聊天链接' };
         } else if (tabNotice) {
           notice = { text: tabNotice };
         } else if (syncMessage) {
@@ -10602,6 +10764,93 @@ window.__ModuleLoader__.load({
           'data-utb-tab-notice': 'true', 'data-utb-tab-notice-state': notice ? 'text' : 'empty',
           ...notice?.attrs,
         }, h('span', { className: 'utb-tab-note-text', title: notice?.text }, notice?.text ?? ''), action);
+      }
+
+      /**
+       * 私网网段访问许可（docs/web/browser-runtime.md）。地址栏导航被私网规则拦住时不再静默失败，
+       * 而是弹出这个模态框问人。原生 <dialog> + showModal()，与 Blender 工程选择器同一套做法：
+       * 焦点被困在框内、Esc 视为取消、返回焦点到地址栏。
+       *
+       * 同意 = 把这次命中的网段交给 Host，由该 Web 实例记住到它结束；只放行被问到的那些网段，
+       * 不是「打开私网开关」。拒绝 = 关掉框，什么都不写。
+       */
+      function consentDialog() {
+        if (!consentPrompt) return null;
+        const labelId = 'utb-consent-title';
+        const close = () => setConsentPrompt(null);
+        const decline = () => close();
+        const accept = (inheritChoice) => {
+          const ranges = consentPrompt.ranges;
+          const address = consentPrompt.address;
+          close();
+          // Retry through the normal submit path so ensure/viewport/scope handling is identical.
+          // The Host writes the grant (and the inheritance policy) before it navigates. The
+          // checkbox answer arrives from the component, which owns that input.
+          submit(undefined, address, ranges, inheritChoice === true);
+        };
+        // `showModal()` is what makes this a modal (backdrop + focus trap + Esc). React cannot set
+        // it declaratively, so it is opened in a layout effect keyed to the prompt, and closed on
+        // cleanup; the node is unmounted when `consentPrompt` clears.
+        return h(ConsentDialog, { labelId, prompt: consentPrompt, onAccept: accept, onDecline: decline });
+      }
+
+      /**
+       * One native <dialog> bound to the current consent prompt. Kept as its own component so
+       * `showModal()` runs against the mounted node (a bare `h('dialog')` in an array would open
+       * before React attached it).
+       */
+      function ConsentDialog({ labelId, prompt, onAccept, onDecline }) {
+        const dialogRef = React.useRef(null);
+        // The component owns the checkbox ref and hands the value to `onAccept`, so the dialog and
+        // its approval are one self-contained unit: no outer ref has to be written or read back.
+        const inheritRef = React.useRef(null);
+        React.useLayoutEffect(() => {
+          const node = dialogRef.current;
+          if (!node || typeof node.showModal !== 'function') return undefined;
+          node.showModal();
+          return () => { if (typeof node.close === 'function' && node.open) node.close(); };
+        }, []);
+        const inheritId = labelId + '-inherit';
+        return h('dialog', {
+          ref: dialogRef,
+          className: 'utb-consent-dialog',
+          'aria-labelledby': labelId,
+          'data-utb-consent-dialog': 'true',
+          'data-utb-consent-ranges': prompt.ranges.join(','),
+          onCancel: (event) => { event.preventDefault(); onDecline(); },
+        }, h('h2', { id: labelId }, '这个地址在默认禁止的网段里'),
+        h('p', null, '你要打开的地址属于私网段：'),
+        h('p', { className: 'utb-consent-range' }, prompt.rangesText.join('、')),
+        h('p', null, '允许后，本标签页关闭前都可以访问这些网段。'),
+        prompt.hard && prompt.hard.length
+          ? h('p', { className: 'utb-consent-hard' }, '另外，' + prompt.hard.join('、')
+            + ' 属于始终禁止的网段，即使允许也不能访问，导航仍会被拒绝。')
+          : null,
+        // The human's call, not the code's: inheriting is convenient, not inheriting is strict.
+        // Unchecked by default, and the answer travels with this approval only.
+        //
+        // The wording states exactly what the code does, because each part is a distinct fact:
+        //   * "之后再打开" — the copy happens ONCE, when a child Runtime is constructed
+        //     (`inheritConsentFrom`); a child that already exists is never retro-fitted.
+        //   * "从本页" — only children born from THIS runtime inherit; sibling tabs do not.
+        //   * "本次授权" — the ranges approved in this very answer, not every private range.
+        //   * "本页关闭后失效" — the policy and the grants live on this runtime; closing it
+        //     destroys both. Nothing is written to config or to a later instance.
+        h('label', { className: 'utb-consent-inherit', htmlFor: inheritId },
+          h('input', { ref: inheritRef, type: 'checkbox', id: inheritId, 'data-utb-consent-inherit': 'true' }),
+          '本页之后再打开的子标签页/弹窗继承本次授权（本页关闭后失效）'),
+        h('p', { className: 'utb-consent-url' }, prompt.url),
+        h('div', { className: 'utb-consent-actions' },
+          h('button', { type: 'button', className: 'utb-consent-decline', onClick: onDecline }, '不允许'),
+          h('button', {
+            type: 'button',
+            className: 'utb-consent-accept',
+            // The checkbox answer is read here, at the moment of approval, and passed up. An
+            // unticked box still sends an explicit `false`: absent would mean "no opinion".
+            onClick: () => onAccept(inheritRef.current ? inheritRef.current.checked === true : false),
+            autoFocus: true,
+          }, '允许访问'),
+        ));
       }
 
       function webViewBody() {
@@ -10997,6 +11246,7 @@ h('div', { className: 'utb-bar' },
             : h('div', { className: 'utb-empty' },
               h('strong', null, '预览网页'),
               '在上方输入 HTTP 或 HTTPS 网址。页面由内嵌的无头浏览器渲染，不会抢占桌面焦点；尺寸模式可模拟 393 × 852 等移动视口。')),
+        consentDialog(),
         ];
       }
       const envOption = envOptions.find((item) => item.id === env) ?? { id: env, label: env, short: env };
@@ -11758,6 +12008,8 @@ h('div', { className: 'utb-bar' },
       }
       // The root owns row placement: the provider supplies tabs, the view supplies toolbar/body,
       // and a view-less environment falls back to the公共空白画布 (`renderOr`).
+      const chatNavigationWaiting = useChatWebNavigation(props.chatNavigation, seatSessionId,
+        visible && ready && envHasFeature(env, 'chatNavigation') && !identity.paused && !annotOn && !busy, submit);
       const envViewRows = viewRegistry.renderOr(env, shellNoViewRows);
       return h('div', {
         className: 'utb',
@@ -14012,6 +14264,7 @@ h('div', { className: 'utb-bar' },
         registerElementReferenceSource(ctx);
         // 发送后的用户消息里，同样的元素块折叠成紧凑 chip（模型文本不变）。
         registerUserTextElementReference(ctx);
+        registerChatWebLinks(ctx);
 
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID }, DebugView));
 
@@ -14074,6 +14327,8 @@ h('div', { className: 'utb-bar' },
               kind: KIND,
               multiple: true,
               priority: 'builtin',
+              patterns: [CHAT_LINK_ADDRESS],
+              canOpen: (address) => address === CHAT_LINK_ADDRESS,
               title: () => TITLE,
               guide: [{ id: ID, order: 30, title: () => TITLE, description: () => '响应式预览网页并检查布局', icon: IconBrowser }],
             });
