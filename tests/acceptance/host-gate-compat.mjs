@@ -24,6 +24,9 @@ function check(label, ok, evidence) {
 }
 
 const CONFIG = '/plugins/ui-testing/config';
+// The debug panel reads its own scoped snapshot (settings page uses the legacy/unscoped view), and
+// the scoped gate is a separate branch: it must be covered explicitly or the panel stays broken.
+const SCOPED = { 'x-ui-testing-scope-version': '1', 'x-ui-testing-session-id': 'sid-a' };
 const OWNER = { id: 'peer-gui-owner', principal: { kind: 'owner' } };
 const STRANGER = { id: 'peer-stranger', principal: { kind: 'other' } };
 
@@ -76,6 +79,32 @@ const legacyDenied = await withHarness(
 check('0.2.x：requestRejection=401 仍被拒（旧契约没退步）',
   legacyDenied.statusCode === 401,
   { status: legacyDenied.statusCode, body: legacyDenied.json });
+
+/* The panel's own read is scoped, and the scoped gate is a separate branch in index.js: a Peer fix
+ * that only covers the legacy gate leaves exactly the symptom this scenario exists for. */
+const scopedOwner = await withHarness(
+  { name: 'compat-scoped-owner', connection: createFakeConnectionService({ legacy: false }), peer: OWNER },
+  (harness) => harness.request({ method: 'GET', path: CONFIG, headers: SCOPED }),
+);
+check('0.3.0：scoped（面板路径）owner Peer 放行 /config',
+  scopedOwner.statusCode === 200,
+  { status: scopedOwner.statusCode, body: scopedOwner.json });
+
+const scopedStranger = await withHarness(
+  { name: 'compat-scoped-stranger', connection: createFakeConnectionService({ legacy: false }), peer: STRANGER },
+  (harness) => harness.request({ method: 'GET', path: CONFIG, headers: SCOPED }),
+);
+check('0.3.0：scoped 非 owner Peer → 403 拒绝',
+  scopedStranger.statusCode === 403,
+  { status: scopedStranger.statusCode, body: scopedStranger.json });
+
+const scopedPeerless = await withHarness(
+  { name: 'compat-scoped-peerless', connection: createFakeConnectionService({ legacy: false }) },
+  (harness) => harness.request({ method: 'GET', path: CONFIG, headers: SCOPED }),
+);
+check('0.3.0：scoped 既无 Peer 也无 requestRejection → 401 fail closed',
+  scopedPeerless.statusCode === 401,
+  { status: scopedPeerless.statusCode, body: scopedPeerless.json });
 
 const failed = results.filter((item) => !item.ok);
 console.log('\nhost-gate-compat: ' + (results.length - failed.length) + '/' + results.length + ' PASS');

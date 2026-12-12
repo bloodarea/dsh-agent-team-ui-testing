@@ -1102,7 +1102,7 @@ export function apply(ctx) {
           return value !== undefined && value !== '';
         });
       if (scoped) {
-        const status = scopeAuthorization(req);
+        const status = scopeAuthorization(req, peer);
         if (status) { scopeAuthError(res, status); return; }
       }
       const blenderProjects = action === '/blender/projects' && req.method === 'GET';
