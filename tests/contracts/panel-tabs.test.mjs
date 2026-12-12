@@ -121,6 +121,9 @@ test('Web 消息共用一条固定提示行，保留重试和 DevTools 链接', 
     h, hostConfig: { state: {} }, envNotice: '', error: '', selectPop: null, tabNotice: '',
     syncNotice: null, annotOn: false, annotShotNotice: '', pickStatus: null, pickOn: false,
     latestPopupNotice: null, devtoolsNotice: null, POPUP_REASON_TEXT: { busy: 'Agent 正在操作' },
+    // Supplied by the panel layout once the chat-link navigation is armed; false is the idle case
+    // this suite is about (the loading hint has its own coverage).
+    chatNavigationWaiting: false,
     retrySync: () => { retries += 1; }, setDevtoolsNotice() {}, ...state,
   })();
   const empty = renderNotice({});

@@ -135,7 +135,9 @@ test('下拉挂在地址栏内部右侧，条目点击走导航，转在标签�
 });
 
 test('「转到」走与回车完全相同的提交路径', () => {
-  assert.ok(/function submit\(event, overrideAddress\) \{/u.test(clientSource), 'submit 要支持指定地址');
+  // The panel's submit grew the consent retry arguments (`allowRanges`, `inheritConsent`); the
+  // contract here is only that an explicit address can be passed, not the exact arity.
+  assert.ok(/function submit\(event, overrideAddress[,)]/u.test(clientSource), 'submit 要支持指定地址');
   assert.ok(clientSource.includes("const source = typeof overrideAddress === 'string' ? overrideAddress : draft;"),
     '没有指定地址时必须回落到地址栏草稿（= 回车语义）');
   assert.ok(clientSource.includes("button('转到', h(IconGo, null), () => submit(undefined), annotOn || busy"),
