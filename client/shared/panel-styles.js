@@ -299,4 +299,21 @@
 .utb-noview-text strong { font-size: 13px; color: var(--dsw-alias-label-primary); }
 .utb-noview-text p { margin: 0; color: var(--dsw-alias-label-tertiary); }
 
+/* 私网网段访问许可模态框（docs/web/browser-runtime.md）：原生 <dialog> + showModal()，与
+   Blender 工程选择器同一套观感。宽度跟着内容走，长网段名换行而不是撑破面板。 */
+.utb-consent-dialog { width: min(440px, calc(100vw - 32px)); max-width: none; margin: auto; padding: 16px 18px 14px; border: 1px solid var(--dsw-alias-border-l2, #515151); border-radius: 9px; color: var(--dsw-alias-label-primary, #eee); background: var(--dsw-alias-bg-base, #242424); font: 13px/1.5 system-ui, sans-serif; box-shadow: 0 20px 70px #0008; }
+.utb-consent-dialog::backdrop { background: #0008; }
+.utb-consent-dialog h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.utb-consent-dialog p { margin: 0 0 8px; color: var(--dsw-alias-label-secondary, #bbb); overflow-wrap: anywhere; }
+.utb-consent-range { color: var(--dsw-alias-label-primary, #eee); font-variant-numeric: tabular-nums; }
+.utb-consent-hard { color: var(--dsw-alias-label-tertiary, #999); }
+.utb-consent-url { margin-bottom: 14px; font-size: 12px; color: var(--dsw-alias-label-tertiary, #999); }
+.utb-consent-inherit { display: flex; align-items: center; gap: 7px; margin: 2px 0 12px; color: var(--dsw-alias-label-secondary, #bbb); cursor: pointer; }
+.utb-consent-inherit input { margin: 0; accent-color: var(--dsw-alias-brand-primary, #6399ed); }
+.utb-consent-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.utb-consent-actions button { min-width: 76px; padding: 6px 12px; border: 1px solid var(--dsw-alias-border-l1, #444); border-radius: 5px; background: var(--dsw-alias-bg-layer-2, #303030); color: inherit; font: inherit; cursor: pointer; }
+.utb-consent-actions button:hover { background: var(--dsw-alias-bg-layer-3, #454545); }
+.utb-consent-actions button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #6399ed); outline-offset: -2px; }
+.utb-consent-accept { border-color: var(--dsw-alias-brand-primary, #6399ed); }
+
 `;

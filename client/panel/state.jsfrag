@@ -47,6 +47,13 @@
       const inputQueueRef = React.useRef(Promise.resolve());
       const [inputNotice, setInputNotice] = React.useState('');
       const [tabNotice, setTabNotice] = React.useState('');
+      /**
+       * 私网网段访问许可（docs/web/browser-runtime.md）。地址栏导航被私网规则拦住时，Host 不再
+       * 只丢一行红字，而是返回它命中的网段与「哪些可以问人」。这里存这次询问的内容：
+       * { url, address, ranges, rangesText, hard }。null = 没有待决询问。
+       * 只有用户明确同意才把 ranges 交给 Host，由 Runtime 记住到该 Web 实例结束。
+       */
+      const [consentPrompt, setConsentPrompt] = React.useState(null);
       const [tabOpening, setTabOpening] = React.useState(false);
       // The tab group list is cached in a ref (it must survive a transient remote=null): a local
       // prune after a Host-confirmed close needs its own render bump.
@@ -105,7 +112,7 @@
        * 组件顶部提前声明（函数声明会提升，`webTabsProvider` 可以在这里被引用）。
        */
       const ENV_TABS = { web: webTabsProvider };
-      const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true } };
+      const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true, chatNavigation: true } };
       const envHasTabs = (id) => typeof ENV_TABS[id] === 'function';
       const envHasFeature = (id, name) => Boolean(ENV_FEATURES[id] && ENV_FEATURES[id][name] === true);
       /**

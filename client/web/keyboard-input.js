@@ -304,7 +304,12 @@
         syncDraft();
       }
 
-      function submit(event, overrideAddress) {
+      /**
+       * `submit` is also the retry entry for a consented navigation: `allowRanges` carries the
+       * range ids a human just approved, and is empty on every normal submit (so the Host sees no
+       * consent field at all). It is threaded through to the `navigate` call only.
+       */
+      function submit(event, overrideAddress, allowRanges, inheritConsent) {
         if (event) event.preventDefault();
         if (annotRef.current.on) return; // annotation mode: local navigation is disabled
         if (pendingRef.current.active) return;
@@ -336,6 +341,8 @@
         setPending(true);
         setDraft(parsed.href);
         setError('');
+        // A consent retry must not leave a stale prompt on screen while the granted navigation runs.
+        if (allowRanges && allowRanges.length) setConsentPrompt(null);
         setActivity('正在加载 ' + parsed.host);
         requestGenerationRef.current += 1;
         const generation = requestGenerationRef.current;
@@ -368,7 +375,11 @@
             if (sharedView) return null;
             return callHost('viewport', { width: pageSize.w, height: pageSize.h }, { scope: scopeNow, signal });
           })
-          .then(() => callHost('navigate', { url: parsed.href }, { scope: scopeNow, signal }))
+          .then(() => callHost('navigate', allowRanges
+            ? (typeof inheritConsent === 'boolean'
+              ? { url: parsed.href, allowRanges, inheritConsent }
+              : { url: parsed.href, allowRanges })
+            : { url: parsed.href }, { scope: scopeNow, signal }))
           .then((payload) => {
             // A newer action superseded this submit: its response must not touch loading/error.
             if (generation !== requestGenerationRef.current) return;
@@ -381,6 +392,27 @@
             if (err && err.name === 'AbortError') return;
             pendingRef.current = { active: false };
             setPending(false);
+            // A blocked private range is a QUESTION, not a failure: the Host answered with the
+            // exact ranges it refused and which of them a human may grant. Keep the draft, drop
+            // the inline error, and raise the consent prompt instead of a silent red line.
+            const details = err && err.payload && err.payload.details;
+            const consentable = details && Array.isArray(details.consentable) ? details.consentable : [];
+            if (consentable.length) {
+              dirtyRef.current = false;
+              setError('');
+              setConsentPrompt({
+                url: parsed.href,
+                address: source,
+                ranges: consentable,
+                rangesText: Array.isArray(details.rangesText) && details.rangesText.length
+                  ? details.rangesText : consentable,
+                // A mixed answer (public + blocked) or an extra hard range is still refused if the
+                // human says yes, so the prompt must say what will remain blocked.
+                hard: Array.isArray(details.ranges)
+                  ? details.ranges.filter((range) => !consentable.includes(range)) : [],
+              });
+              return;
+            }
             dirtyRef.current = true; // keep the failed input until edit / Escape / blur
             setError((err && err.message) || '运行时不可用');
           });

@@ -26,7 +26,8 @@ import net from 'node:net';
 import { performance } from 'node:perf_hooks';
 
 import {
-  abortable, asBrowserError, BrowserError, Cdp, checkAbort, redactText, redactUrl, validateTarget,
+  abortable, asBrowserError, BLOCKED_RANGES, blockedRange, BrowserError, Cdp, checkAbort, redactText,
+  redactUrl, validateTarget,
 } from '../../browser-safety.js';
 import { classifySelectWrite, normalizeSelectProjection, selectProbeDeclaration, selectWriteExpression } from '../../select-control.js';
 import { WEB_PROVIDER_REASONS } from '../../core/contracts.js';
@@ -3207,7 +3208,7 @@ export class BrowserHost {
       // HTTP(S) page within a bounded settle window, otherwise it is blocked as before.
       let blankFirst = false;
       if (url) {
-        try { await validateTarget(url, { origins: [...parent.origins] }); }
+        try { await validateTarget(url, { origins: [...parent.origins], allowedRanges: child.allowedPrivateRanges }); }
         catch {
           reason = 'target-forbidden';
           this.#blockPopup(browserCdp, targetId, sessionId, { parentEntry, reason, openEventId });
@@ -3233,6 +3234,7 @@ export class BrowserHost {
         host: this, origins: parent.origins, scope: parent.scope, registry: parent.registry,
         kind: 'popup', parentRuntimeId: parent.runtimeId, viewId, parentKey: parentEntry.key,
         openEventId, sourcePanelId: null, createdBy: 'gui', inheritView: parent.view,
+        inheritConsentFrom: parent,
       });
       entry = parent.registry.addPopupEntry({
         parentEntry, runtime: child, viewId, openEventId, sourcePanelId: null,
@@ -3264,7 +3266,7 @@ export class BrowserHost {
       }
       // Validate the document the child actually landed on (not only the declared intent): a
       // blank-first window may redirect anywhere after resume.
-      try { await validateTarget(firstDocument, { origins: [...parent.origins] }); }
+      try { await validateTarget(firstDocument, { origins: [...parent.origins], allowedRanges: child.allowedPrivateRanges }); }
       catch {
         reason = 'target-forbidden';
         throw new BrowserError('POPUP_UNSUPPORTED', 'popup 的首个文档不在允许范围');
@@ -5320,6 +5322,29 @@ export class Runtime {
     this.ownsHost = !options.host;
     this.host = options.host || new BrowserHost(log);
     this.origins = options.origins || new Set();
+    /**
+     * Private address ranges this human has explicitly allowed for the LIFETIME OF THIS WEB
+     * INSTANCE (one Runtime = one workspace page instance). Empty by default, so the initial
+     * posture is unchanged.
+     *
+     * This is deliberately instance state and not a config entry: a grant covers "the whole time
+     * this instance runs" and evaporates when the runtime is closed, so a later instance never
+     * inherits a decision made about a different page. Only `BLOCKED_RANGES` entries whose kind is
+     * `private` may enter this set — `allowPrivateRange` refuses everything else, and
+     * `validateTarget` re-checks the kind on every dispatch, so a stale entry cannot widen access.
+     */
+    this.allowedPrivateRanges = new Set();
+    /**
+     * Whether a child tab/popup opened FROM this runtime starts with a copy of this runtime's
+     * private-range grants (default false = each page is asked about and grants on its own).
+     *
+     * Both settings are legitimate and neither is a safe default to impose: inheriting is
+     * convenient ("I already decided this for this work"), not inheriting is strict ("an
+     * approval is about the page I was looking at"). The human picks it on the consent dialog,
+     * so this is per-runtime state set by `setInheritConsent` and merely read when a child is
+     * constructed — it never changes an existing child after the fact.
+     */
+    this.inheritConsentToChildren = false;
     this.cdp = undefined;
     /** { targetId, generation } of this runtime's own page target (undefined when cold). */
     this.page = undefined;
@@ -5531,6 +5556,10 @@ export class Runtime {
       assertionSchemaUnavailable: null,
     };
     this.viewerTtlMs = Number.isFinite(options.viewerTtlMs) ? options.viewerTtlMs : VIEWER_TTL_MS;
+    // A child page born from a parent that the human allowed to inherit starts with the parent's
+    // private-range grants. Done here (not at each construction site) so both the panel-opened tab
+    // and the page-initiated popup take the same path, and so no call site can forget it.
+    if (options.inheritConsentFrom) this.inheritConsentFrom(options.inheritConsentFrom);
   }
 
   // Read-only forwarding for shared hosts: the process/profile belong to the BrowserHost, not to
@@ -6940,7 +6969,9 @@ export class Runtime {
 
     if (decision.action === 'guard') {
       try {
-        await validateTarget(request.url, { origins: [...this.origins] });
+        await validateTarget(request.url, {
+          origins: [...this.origins], allowedRanges: this.allowedPrivateRanges,
+        });
         await terminate('Fetch.continueRequest', {});
       } catch (error) {
         this.navigationError = new BrowserError('NAV_FAILED', error.message, { url: redactUrl(request.url) });
@@ -8288,8 +8319,74 @@ export class Runtime {
     return this.clientMetrics;
   }
 
+  /**
+   * Ask this Web instance to accept one or more blocked PRIVATE address ranges for the rest of its
+   * lifetime (the human answered a consent prompt about exactly these ranges).
+   *
+   * Contract:
+   *   * only `BLOCKED_RANGES` entries with kind `private` are accepted — a hard range
+   *     (metadata/link-local, unspecified, multicast) is refused here as well, so a caller cannot
+   *     manufacture consent for something the policy never intended to be optional;
+   *   * unknown ids are refused rather than silently dropped, so a typo cannot look like success;
+   *   * the grant is instance state: `close()` discards the Runtime and with it the grant.
+   *
+   * Returns the accepted ranges (the caller echoes them back to the panel) plus the full grant set.
+   */
+  allowPrivateRanges(ranges) {
+    const requested = Array.isArray(ranges) ? ranges : [];
+    const accepted = [];
+    const refused = [];
+    for (const range of requested) {
+      const entry = BLOCKED_RANGES[range];
+      if (!entry || entry.kind !== 'private') { refused.push(String(range)); continue; }
+      this.allowedPrivateRanges.add(range);
+      accepted.push(range);
+    }
+    if (!accepted.length) {
+      throw new BrowserError('INVALID_ARGUMENT', '没有可授权的私网网段', { ranges: requested, refused });
+    }
+    return { accepted, refused, allowedPrivateRanges: [...this.allowedPrivateRanges] };
+  }
+
+  /** Ranges this instance may currently reach that are otherwise blocked (for the panel read-out). */
+  allowedPrivateRangeList() {
+    return [...this.allowedPrivateRanges];
+  }
+
+  /**
+   * Record the human's choice about inheritance (see `inheritConsentToChildren`).
+   *
+   * Calling this with `true` before any grant exists is allowed: the flag is a *policy* for future
+   * children, and an empty parent simply has nothing to pass on. The panel sends it together with
+   * the grant answer so one round trip both records the decision and performs the retry.
+   */
+  setInheritConsent(inherit) {
+    this.inheritConsentToChildren = inherit === true;
+    return { inheritConsentToChildren: this.inheritConsentToChildren };
+  }
+
+  /**
+   * Copy a parent runtime's grant set into a freshly constructed child, honouring the parent's
+   * inheritance policy. Called by the registry right after a child Runtime exists, so a child that
+   * was born *after* the human asked for inheritance never re-prompts for the same range.
+   *
+   * Only private ranges can travel (the sets are already private-only by construction). A parent
+   * that never opted in passes nothing, which is the default posture.
+   */
+  inheritConsentFrom(parent) {
+    if (!parent || parent.inheritConsentToChildren !== true) return [];
+    const inherited = [];
+    for (const range of parent.allowedPrivateRanges || []) {
+      this.allowedPrivateRanges.add(range);
+      inherited.push(range);
+    }
+    return inherited;
+  }
+
   async navigate(url, signal) {
-    const target = await validateTarget(url, { origins: [...this.origins], signal });
+    const target = await validateTarget(url, {
+      origins: [...this.origins], signal, allowedRanges: this.allowedPrivateRanges,
+    });
     // FR-01 scope gate: the Agent's own navigation is *exploratory* (passive) — inside the
     // allowlist it is exactly what passive mode permits; the check still counts against the
     // budget and refuses out-of-scope origins/paths with 0 side effects. An unconfigured scope
@@ -8321,7 +8418,9 @@ export class Runtime {
       if (this.url.startsWith('chrome-error://')) throw new BrowserError('NAV_FAILED', '页面进入错误页', { url: redactUrl(target) });
       // Page.navigate returns at commit, not at load completion. Fetch interception also checks
       // subsequent Document redirects and link/history navigations before dispatch.
-      try { await validateTarget(this.url, { origins: [...this.origins], signal }); }
+      try {
+        await validateTarget(this.url, { origins: [...this.origins], signal, allowedRanges: this.allowedPrivateRanges });
+      }
       catch (error) {
         await this.send('Page.navigate', { url: 'about:blank' }, signal);
         throw new BrowserError('NAV_FAILED', error.message, { url: redactUrl(target) });
@@ -8401,7 +8500,7 @@ export class Runtime {
     if (!cdp || cdp.closed) throw new BrowserError('TARGET_NOT_FOUND', '浏览器未运行');
     if (this.url && this.url !== 'about:blank') {
       // The current URL comes from the browser itself, but it is still checked before re-requesting.
-      await validateTarget(this.url, { origins: [...this.origins], signal });
+      await validateTarget(this.url, { origins: [...this.origins], signal, allowedRanges: this.allowedPrivateRanges });
     }
     this.navigationError = undefined;
     this.metadataGeneration += 1;
@@ -8441,7 +8540,7 @@ export class Runtime {
     const entry = entries[target];
     // The only non-HTTP(S) target that may be restored is the browser's own initial blank page.
     if (String(entry.url) !== 'about:blank') {
-      await validateTarget(String(entry.url), { origins: [...this.origins], signal });
+      await validateTarget(String(entry.url), { origins: [...this.origins], signal, allowedRanges: this.allowedPrivateRanges });
     }
     this.navigationError = undefined;
     this.metadataGeneration += 1;
@@ -14449,7 +14548,7 @@ export class Runtime {
     const url = this.url;
     if (!url || url === 'about:blank' || url.startsWith('chrome-error://')) return false;
     try {
-      await validateTarget(url, { origins: [...this.origins], signal });
+      await validateTarget(url, { origins: [...this.origins], signal, allowedRanges: this.allowedPrivateRanges });
     } catch { return false; }
     const waitCommit = async (navigate, expectUrl) => {
       const waiter = this.#commitWaiter(
@@ -16585,6 +16684,7 @@ export class RuntimeRegistry {
       host: this.browserHost(), origins: this.origins, scope: primary.scope, registry: this,
       kind: 'popup', parentRuntimeId: primary.runtime.runtimeId, viewId, parentKey: primary.key,
       openEventId: null, sourcePanelId: null, createdBy: source, inheritView: primary.runtime.view,
+      inheritConsentFrom: primary.runtime,
     });
     // Who owns a page the *panel* opened? The session the panel is showing, not the panel's own
     // synthetic actor: the panel is a view of that session's domain, and a tab opened from it must

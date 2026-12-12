@@ -22,6 +22,8 @@
           notice = { text: error, className: 'utb-address-error' };
         } else if (selectPop?.reason) {
           notice = { text: '该下拉不支持浮层，请用键盘 ↑↓ + Enter', attrs: { 'data-utb-select-unsupported': selectPop.reason } };
+        } else if (chatNavigationWaiting) {
+          notice = { text: annotOn ? '退出标注模式后打开聊天链接' : '等待调试视图就绪后打开聊天链接' };
         } else if (tabNotice) {
           notice = { text: tabNotice };
         } else if (syncMessage) {
@@ -50,6 +52,93 @@
           'data-utb-tab-notice': 'true', 'data-utb-tab-notice-state': notice ? 'text' : 'empty',
           ...notice?.attrs,
         }, h('span', { className: 'utb-tab-note-text', title: notice?.text }, notice?.text ?? ''), action);
+      }
+
+      /**
+       * 私网网段访问许可（docs/web/browser-runtime.md）。地址栏导航被私网规则拦住时不再静默失败，
+       * 而是弹出这个模态框问人。原生 <dialog> + showModal()，与 Blender 工程选择器同一套做法：
+       * 焦点被困在框内、Esc 视为取消、返回焦点到地址栏。
+       *
+       * 同意 = 把这次命中的网段交给 Host，由该 Web 实例记住到它结束；只放行被问到的那些网段，
+       * 不是「打开私网开关」。拒绝 = 关掉框，什么都不写。
+       */
+      function consentDialog() {
+        if (!consentPrompt) return null;
+        const labelId = 'utb-consent-title';
+        const close = () => setConsentPrompt(null);
+        const decline = () => close();
+        const accept = (inheritChoice) => {
+          const ranges = consentPrompt.ranges;
+          const address = consentPrompt.address;
+          close();
+          // Retry through the normal submit path so ensure/viewport/scope handling is identical.
+          // The Host writes the grant (and the inheritance policy) before it navigates. The
+          // checkbox answer arrives from the component, which owns that input.
+          submit(undefined, address, ranges, inheritChoice === true);
+        };
+        // `showModal()` is what makes this a modal (backdrop + focus trap + Esc). React cannot set
+        // it declaratively, so it is opened in a layout effect keyed to the prompt, and closed on
+        // cleanup; the node is unmounted when `consentPrompt` clears.
+        return h(ConsentDialog, { labelId, prompt: consentPrompt, onAccept: accept, onDecline: decline });
+      }
+
+      /**
+       * One native <dialog> bound to the current consent prompt. Kept as its own component so
+       * `showModal()` runs against the mounted node (a bare `h('dialog')` in an array would open
+       * before React attached it).
+       */
+      function ConsentDialog({ labelId, prompt, onAccept, onDecline }) {
+        const dialogRef = React.useRef(null);
+        // The component owns the checkbox ref and hands the value to `onAccept`, so the dialog and
+        // its approval are one self-contained unit: no outer ref has to be written or read back.
+        const inheritRef = React.useRef(null);
+        React.useLayoutEffect(() => {
+          const node = dialogRef.current;
+          if (!node || typeof node.showModal !== 'function') return undefined;
+          node.showModal();
+          return () => { if (typeof node.close === 'function' && node.open) node.close(); };
+        }, []);
+        const inheritId = labelId + '-inherit';
+        return h('dialog', {
+          ref: dialogRef,
+          className: 'utb-consent-dialog',
+          'aria-labelledby': labelId,
+          'data-utb-consent-dialog': 'true',
+          'data-utb-consent-ranges': prompt.ranges.join(','),
+          onCancel: (event) => { event.preventDefault(); onDecline(); },
+        }, h('h2', { id: labelId }, '这个地址在默认禁止的网段里'),
+        h('p', null, '你要打开的地址属于私网段：'),
+        h('p', { className: 'utb-consent-range' }, prompt.rangesText.join('、')),
+        h('p', null, '允许后，本标签页关闭前都可以访问这些网段。'),
+        prompt.hard && prompt.hard.length
+          ? h('p', { className: 'utb-consent-hard' }, '另外，' + prompt.hard.join('、')
+            + ' 属于始终禁止的网段，即使允许也不能访问，导航仍会被拒绝。')
+          : null,
+        // The human's call, not the code's: inheriting is convenient, not inheriting is strict.
+        // Unchecked by default, and the answer travels with this approval only.
+        //
+        // The wording states exactly what the code does, because each part is a distinct fact:
+        //   * "之后再打开" — the copy happens ONCE, when a child Runtime is constructed
+        //     (`inheritConsentFrom`); a child that already exists is never retro-fitted.
+        //   * "从本页" — only children born from THIS runtime inherit; sibling tabs do not.
+        //   * "本次授权" — the ranges approved in this very answer, not every private range.
+        //   * "本页关闭后失效" — the policy and the grants live on this runtime; closing it
+        //     destroys both. Nothing is written to config or to a later instance.
+        h('label', { className: 'utb-consent-inherit', htmlFor: inheritId },
+          h('input', { ref: inheritRef, type: 'checkbox', id: inheritId, 'data-utb-consent-inherit': 'true' }),
+          '本页之后再打开的子标签页/弹窗继承本次授权（本页关闭后失效）'),
+        h('p', { className: 'utb-consent-url' }, prompt.url),
+        h('div', { className: 'utb-consent-actions' },
+          h('button', { type: 'button', className: 'utb-consent-decline', onClick: onDecline }, '不允许'),
+          h('button', {
+            type: 'button',
+            className: 'utb-consent-accept',
+            // The checkbox answer is read here, at the moment of approval, and passed up. An
+            // unticked box still sends an explicit `false`: absent would mean "no opinion".
+            onClick: () => onAccept(inheritRef.current ? inheritRef.current.checked === true : false),
+            autoFocus: true,
+          }, '允许访问'),
+        ));
       }
 
       function webViewBody() {
@@ -445,6 +534,7 @@ h('div', { className: 'utb-bar' },
             : h('div', { className: 'utb-empty' },
               h('strong', null, '预览网页'),
               '在上方输入 HTTP 或 HTTPS 网址。页面由内嵌的无头浏览器渲染，不会抢占桌面焦点；尺寸模式可模拟 393 × 852 等移动视口。')),
+        consentDialog(),
         ];
       }
       const envOption = envOptions.find((item) => item.id === env) ?? { id: env, label: env, short: env };

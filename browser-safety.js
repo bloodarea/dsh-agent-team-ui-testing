@@ -212,8 +212,41 @@ export function redactUrl(raw) {
 export function redactText(value) {
   return String(value).replace(/https?:\/\/[^\s<>"']+/gi, (url) => redactUrl(url));
 }
-function blockedAddress(address, allowPrivate) {
-  let value = address.toLowerCase().replace(/^\[|\]$/g, '');
+/**
+ * Names for the address ranges `blockedRange` can refuse. They are the vocabulary the panel uses
+ * to ask a human, so each one names a single range a person can decide about on its own: "allow
+ * 192.168/16" is a decision; "allow these two unrelated addresses" is not.
+ *
+ * `hard` ranges are refused unconditionally: they reach things that are never a testing target
+ * (the cloud metadata endpoint, the unspecified address, multicast) or that would make the check
+ * itself ambiguous. No consent can turn them on.
+ *
+ * `private` ranges are the RFC1918 / ULA blocks: legitimate test targets on a LAN, and therefore
+ * the only ranges a human may opt into for the lifetime of one Web instance.
+ */
+export const BLOCKED_RANGES = Object.freeze({
+  'ipv4-unspecified': { kind: 'hard', text: '0.0.0.0/8（未指定地址）' },
+  'ipv4-link-local': { kind: 'hard', text: '169.254.0.0/16（链路本地 / 云元数据端点）' },
+  'ipv4-multicast': { kind: 'hard', text: '224.0.0.0/4 及以上（组播与保留地址）' },
+  'ipv4-unresolved': { kind: 'hard', text: '无法识别的地址' },
+  'ipv6-unspecified': { kind: 'hard', text: '::（未指定地址）' },
+  'ipv6-multicast': { kind: 'hard', text: 'ff00::/8（IPv6 组播）' },
+  'ipv6-link-local': { kind: 'hard', text: 'fe80::/10（IPv6 链路本地）' },
+  private10: { kind: 'private', text: '10.0.0.0/8（RFC1918 私网）' },
+  private172: { kind: 'private', text: '172.16.0.0/12（RFC1918 私网）' },
+  private192: { kind: 'private', text: '192.168.0.0/16（RFC1918 私网）' },
+  'ipv6-ula': { kind: 'private', text: 'fc00::/7（IPv6 唯一本地地址）' },
+});
+
+/**
+ * Which BLOCKED_RANGES entry refuses this literal address, or null when it is fine.
+ *
+ * Split out of the old `blockedAddress(address, allowPrivate)` boolean because the refusal is no
+ * longer silent: the Host has to report *which* range matched so the panel can ask about exactly
+ * that range. One implementation, so the boolean view and the reported range cannot drift.
+ */
+export function blockedRange(address) {
+  let value = String(address).toLowerCase().replace(/^\[|\]$/g, '');
   if (value.startsWith('::ffff:')) {
     const tail = value.slice(7);
     if (isIP(tail) === 4) value = tail;
@@ -227,16 +260,33 @@ function blockedAddress(address, allowPrivate) {
   }
   if (isIP(value) === 4) {
     const [a, b] = value.split('.').map(Number);
-    if (a === 0 || (a === 169 && b === 254) || a >= 224) return true;
-    return !allowPrivate && (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168));
+    if (a === 0) return 'ipv4-unspecified';
+    if (a === 169 && b === 254) return 'ipv4-link-local';
+    if (a >= 224) return 'ipv4-multicast';
+    if (a === 10) return 'private10';
+    if (a === 172 && b >= 16 && b <= 31) return 'private172';
+    if (a === 192 && b === 168) return 'private192';
+    return null;
   }
   if (isIP(value) === 6) {
-    if (value === '::' || /^ff/i.test(value) || /^fe[89ab]/i.test(value)) return true;
-    return !allowPrivate && /^f[cd]/i.test(value);
+    if (value === '::') return 'ipv6-unspecified';
+    if (/^ff/i.test(value)) return 'ipv6-multicast';
+    if (/^fe[89ab]/i.test(value)) return 'ipv6-link-local';
+    if (/^f[cd]/i.test(value)) return 'ipv6-ula';
+    return null;
   }
-  return true;
+  return 'ipv4-unresolved';
 }
-export async function validateTarget(raw, { origins = [], allowPrivate = process.env.DSH_UI_TESTING_ALLOW_PRIVATE === '1', signal, resolve = lookup } = {}) {
+/**
+ * `blockedRange` as the boolean the rest of Host asks for, honouring the process-wide
+ * `allowPrivate` escape hatch (which only ever covered the private ranges).
+ */
+function blockedAddress(address, allowPrivate) {
+  const range = blockedRange(address);
+  if (!range) return false;
+  return !(allowPrivate && BLOCKED_RANGES[range].kind === 'private');
+}
+export async function validateTarget(raw, { origins = [], allowPrivate = process.env.DSH_UI_TESTING_ALLOW_PRIVATE === '1', allowedRanges = null, signal, resolve = lookup } = {}) {
   checkAbort(signal);
   let url;
   try { url = new URL(raw); } catch { throw new BrowserError('INVALID_ARGUMENT', '地址不是合法 URL'); }
@@ -256,8 +306,34 @@ export async function validateTarget(raw, { origins = [], allowPrivate = process
     if (error instanceof BrowserError) throw error;
     throw new BrowserError('NAV_FAILED', '导航域名解析失败', { url: redactUrl(raw) });
   }
-  if (!addresses.length || addresses.some(({ address }) => blockedAddress(address, allowPrivate))) {
-    throw new BrowserError('INVALID_ARGUMENT', '导航目标地址不在允许范围', { url: redactUrl(raw) });
+  // Each resolved address is judged on its own range. A name answering with several addresses is
+  // only allowed when EVERY answer is allowed: a mixed public/private answer must not slip through
+  // on the strength of its public half (the connection may land on the private one).
+  const refused = [];
+  if (!addresses.length) refused.push('ipv4-unspecified');
+  for (const { address } of addresses) {
+    const range = blockedRange(address);
+    if (!range) continue;
+    // Only the PRIVATE ranges can ever be waived. A hard range (metadata endpoint, unspecified,
+    // multicast) is refused no matter what the caller passes in — checking `kind` before honouring
+    // `allowedRanges` is what keeps a stale or forged grant from opening those.
+    if (BLOCKED_RANGES[range].kind === 'private') {
+      if (allowedRanges && allowedRanges.has(range)) continue;
+      if (allowPrivate) continue;
+    }
+    if (!refused.includes(range)) refused.push(range);
+  }
+  if (refused.length) {
+    // `ranges` is the machine-readable half of the answer; `consentable` says whether a human may
+    // even be asked. A hard range reports as non-consentable so the panel refuses outright
+    // instead of offering a button that would have no effect.
+    const consentable = refused.filter((range) => BLOCKED_RANGES[range].kind === 'private');
+    throw new BrowserError('INVALID_ARGUMENT', '导航目标地址不在允许范围', {
+      url: redactUrl(raw),
+      ranges: refused,
+      rangesText: refused.map((range) => BLOCKED_RANGES[range].text),
+      consentable,
+    });
   }
   return url.href;
 }

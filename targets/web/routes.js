@@ -250,6 +250,24 @@ export function createWebRoutes({
       // Legacy HTTP callers keep the historical no-lease path; authenticated GUI page writes
       // are the ones P0-E gates per tab.
       if (scoped) assertGuiPageWrite(entry.runtime, scopeRequest.mode === 'session' ? scopeRequest.sessionId : null);
+      // `allowRanges` is the human's answer to the consent prompt (docs/web/browser-runtime.md):
+      // the panel submits the exact range ids it was asked about, and the runtime records them for
+      // its own lifetime before the navigation is retried. It is a GUI-only write — an Agent tool
+      // call can never fabricate consent, because this route is not on the tool surface.
+      //
+      // A refused grant (a hard range, or an unknown id) must NOT abort this route: the
+      // navigation still runs and answers with the authoritative "not allowed" refusal, which
+      // carries `ranges`/`consentable`. Turning a bad grant into its own 400 here would hide that
+      // answer and make a forged attempt look like a different failure than a real block.
+      if (Array.isArray(body.allowRanges) && body.allowRanges.length) {
+        try { entry.runtime.allowPrivateRanges(body.allowRanges); } catch { /* recorded below by navigate */ }
+      }
+      // The inheritance checkbox next to the prompt: whether tabs/popups opened from THIS page
+      // start with the same private-range grants. Absent = leave the current policy untouched
+      // (the default is off; this only records an explicit human answer).
+      if (typeof body.inheritConsent === 'boolean') {
+        entry.runtime.setInheritConsent(body.inheritConsent);
+      }
       await entry.runtime.run(() => entry.runtime.navigate(String(body.url || '')));
       registry.markRecent(entry);
       sendJson(res, 200, { ok: true, state: projected(entry.runtime) });
