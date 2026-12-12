@@ -38,6 +38,7 @@ import {
 import { openPageContextMenu, applyPageContextAction } from './context-menu.js';
 import { createCrossEnvironment } from './integration/cross-environment.js';
 import { createDiagnose } from './integration/diagnose.js';
+import { createEvidenceDeliverables } from './integration/evidence-deliverables.js';
 import { createEnvironmentDirectory } from './core/environments.js';
 import { createWebEnvironmentEntry } from './targets/web/environment.js';
 import { createBlenderEnvironmentEntry } from './targets/three-d/environment.js';
@@ -1482,7 +1483,9 @@ export function apply(ctx) {
             dispatch: dispatchThroughAdapter,
           },
         });
-        return finish(outcome.value, outcome.target, outcome);
+        const result = finish(outcome.value, outcome.target, outcome);
+        offerEvidenceDelivery(exec, definition.name, result);
+        return result;
       } catch (error) {
         const classified = asBrowserError(error);
         // Safety net: a network tool must always surface a code-bearing error with a non-empty
@@ -1558,6 +1561,9 @@ export function apply(ctx) {
 
   const toolDefinitions = new Map();
   const toolDisposers = new Map();
+  const offerEvidenceDelivery = createEvidenceDeliverables(ctx, {
+    agents: () => hostService(ctx, 'agents'), rootFor: captureRootFor, log,
+  });
   ctx.effect(() => () => {
     for (const dispose of toolDisposers.values()) {
       try { dispose(); } catch { /* best effort */ }
