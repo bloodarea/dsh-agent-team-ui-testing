@@ -720,9 +720,20 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
     }
     const request = storageRequest(context, record, args, exec); let observation = null; let reason = null;
     if (args.source === 'live') {
+      const bvhAssertions = args.assertions.filter(item => item.kind === 'bvh_intersection');
       const relations = args.assertions.some(item => ['no_overlap', 'contact', 'clearance', 'assembly'].includes(item.kind));
       const ids = [...new Set(args.assertions.flatMap(item => [typeof item.subject === 'string' ? item.subject : item.subject?.stableId ?? item.subject?.name,
-        ...(['no_overlap', 'contact', 'clearance', 'assembly'].includes(item.kind) ? [item.reference] : [])]).filter(Boolean))];
+        ...(['no_overlap', 'contact', 'clearance', 'assembly', 'bvh_intersection'].includes(item.kind) ? [item.reference] : [])]).filter(Boolean))];
+      const bvhPairs = bvhAssertions.filter(item => item.reference).map(item => ({
+        meshA: typeof item.subject === 'string' ? item.subject : item.subject?.stableId ?? item.subject?.name,
+        meshB: item.reference,
+        ...(Array.isArray(item.expected?.frames) ? { frames: item.expected.frames } : {}),
+        toleranceMm: item.expected?.toleranceMm ?? 0,
+        useEvaluated: true,
+        maxIntersectingPairs: item.expected?.maxIntersectingPairs ?? 0,
+        minSignedDistanceMm: item.expected?.minSignedDistanceMm ?? 0,
+        maxNegativeVertices: item.expected?.maxNegativeVertices ?? 0,
+      })).filter(pair => pair.meshA);
       const sampleFrames = [...new Set(args.assertions.filter(item => item.kind === 'animation')
         .flatMap(item => item.expected?.sampleFrames ?? item.expected?.frames ?? []))]
         .filter(Number.isSafeInteger).slice(0, 32);
@@ -733,7 +744,9 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
       let base = null;
       for (const kind of kinds) {
         const queried = await execute('blender_scene_query', { action: 'query', live: { targetId: args.targetId ?? record.targetId, generation: args.generation ?? record.generation },
-          kind, ids, limit: 1000, ...(kind === 'full' && relations ? { relations: true } : {}), ...(kind === 'animation' && sampleFrames.length ? { sampleFrames } : {}) }, exec);
+          kind, ids, limit: 1000, ...(kind === 'full' && relations ? { relations: true } : {}),
+          ...(kind === 'full' && bvhPairs.length ? { bvhPairs } : {}),
+          ...(kind === 'animation' && sampleFrames.length ? { sampleFrames } : {}) }, exec);
         const data = queried.data ?? queried;
         rows.push(data); if (kind === 'full') base = data;
       }
@@ -797,6 +810,38 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
           } else if (typeof assertion.expected === 'boolean') status = actual === assertion.expected ? 'pass' : 'fail';
           else limitation = 'Expected relation must be boolean.';
         } else limitation = `Runtime observation has no valid ${field} evidence for subject/reference pair.`;
+      } else if (assertion.kind === 'bvh_intersection') {
+        const expected = assertion.expected && typeof assertion.expected === 'object' ? assertion.expected : {};
+        const meshA = typeof assertion.subject === 'string' ? assertion.subject : assertion.subject?.stableId ?? assertion.subject?.name;
+        const meshB = assertion.reference;
+        const reference = meshB ? selected(meshB) : null;
+        const evidence = Array.isArray(observation?.bvhIntersections)
+          ? observation.bvhIntersections.find(pair => pair.meshA === meshA && pair.meshB === meshB) : null;
+        const report = evidence?.available === true ? evidence.report : null;
+        const frames = Array.isArray(report?.frames) ? report.frames : null;
+        actual = report ? { meshA, meshB, intersectingPairs: report.intersectingPairs ?? null,
+          minSignedDistanceMm: report.minSignedDistanceMm ?? null, negativeVertices: report.negativeVertices ?? null,
+          deepPenetratingVertices: report.deepPenetratingVertices ?? null, frames, toleranceMm: report.toleranceMm ?? null,
+          use_evaluated: report.use_evaluated ?? null } : null;
+        if (!item || !reference) limitation = 'BVH subject or reference object is not present in the scene observation.';
+        else if (!Array.isArray(observation?.bvhIntersections)) limitation = 'Scene-query did not return BVH evidence.';
+        else if (!evidence) limitation = 'Scene-query returned no BVH evidence for the requested directed pair.';
+        else if (evidence.available !== true) limitation = evidence.reason ?? 'BVH evidence is unavailable.';
+        else if (!frames || (Array.isArray(expected.frames) && expected.frames.some(frame => !frames.some(sample => sample.frame === frame))))
+          limitation = 'One or more requested BVH frames were not evaluated.';
+        else {
+          const maxPairs = expected.maxIntersectingPairs ?? 0;
+          const minDistance = expected.minSignedDistanceMm ?? 0;
+          const maxNegative = expected.maxNegativeVertices ?? 0;
+          const metrics = [actual.intersectingPairs, actual.minSignedDistanceMm, actual.negativeVertices];
+          if (!Number.isInteger(maxPairs) || maxPairs < 0 || !Number.isFinite(minDistance) || !Number.isInteger(maxNegative) || maxNegative < 0
+            || !Number.isInteger(metrics[0]) || !Number.isFinite(metrics[1]) || !Number.isInteger(metrics[2])) {
+            limitation = 'BVH report or requested thresholds lack valid metric evidence.';
+          } else {
+            status = actual.intersectingPairs <= maxPairs && actual.minSignedDistanceMm >= minDistance
+              && actual.negativeVertices <= maxNegative ? 'pass' : 'fail';
+          }
+        }
       } else if (!reason && assertion.kind === 'topology' && item) {
         actual = { vertices: item.vertices, edges: item.edges, faces: item.faces, triangles: item.triangles, nonManifoldEdges: item.nonManifoldEdges, looseParts: item.looseParts, hasNormalsFlipped: item.hasNormalsFlipped, uvLayers: item.uvLayers, activeUvLayer: item.activeUvLayer };
         const expected = assertion.expected && typeof assertion.expected === 'object' ? assertion.expected : {};
@@ -932,7 +977,10 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
     const published = await artifactStore.put({ ...request, bytes: canonicalize(report), mediaType: 'application/json' });
     return { reportArtifactId: published.artifactId, status, assertions, summary: 'Structural evidence is derived from scene.query; unsupported or incomplete observations remain unknown.' };
   }
-  async function command(record, context, op, payload, exec, beforeSend = null) {
+  async function command(record, context, op, payload, exec, beforeSend = null, token = null) {
+    // The transport owns the command timeout. The coordinator is a longer fallback
+    // for lost continuations; renew per batch and honor its abort before dispatch.
+    token?.renew((exec?.deadlineMs ?? 30000) + 1000);
     const refreshed = await contextFor(exec);
     if (refreshed.workspaceKey !== context.workspaceKey || refreshed.owner !== context.owner) fail('CONFIG_STALE', 'Calling workspace or principal changed.');
     const viewport = getViewport();
@@ -942,15 +990,20 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
     const send = (operation, body) => {
       const current = viewport.status(context.workspaceKey);
       if (!current?.connection?.connected || current.connection.runtimeGeneration !== record.runtimeGeneration) fail('GENERATION_MISMATCH', 'Running workspace target changed before dispatch.');
+      if (token?.error) throw token.error;
       if (operation === op) exec?.onJobDispatch?.();
+      const signal = token ? AbortSignal.any([token.signal, ...(exec?.signal ? [exec.signal] : [])]) : exec?.signal;
       return viewport.command({ id: randomUUID(), targetId: record.targetId, generation: record.generation,
-        runtimeGeneration: record.runtimeGeneration, op: operation, payload: body, ...(exec?.deadlineMs ? { deadlineMs: exec.deadlineMs } : {}) }, exec.signal, context.workspaceKey, context.projectPath, context.workspaceRoot);
+        runtimeGeneration: record.runtimeGeneration, op: operation, payload: body, ...(exec?.deadlineMs ? { deadlineMs: exec.deadlineMs } : {}) }, signal, context.workspaceKey, context.projectPath, context.workspaceRoot);
     };
     try {
       if (op !== 'hello' && !viewport.status(context.workspaceKey).connection.hello) await send('hello', {});
       if (beforeSend) await beforeSend(refreshed);
-      return await send(op, payload);
+      const result = await send(op, payload);
+      token?.renew();
+      return result;
     } catch (error) {
+      if (token?.error) throw token.error;
       const mapped = mappedError(error);
       if (!['hello', 'scene.query', 'view.get'].includes(op) && ['BLENDER_COMMAND_FAILED', 'BLENDER_COMMAND_UNKNOWN', 'BLENDER_PROTOCOL_MISMATCH'].includes(error?.code)) mapped.details.effectState = 'unknown';
       throw mapped;
@@ -1057,7 +1110,7 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
         const token = coordinator.begin(args, context, record, 'scene');
         if (token.replay) return structuredClone(token.replay);
         try {
-          const result = await command(record, context, action === 'checkpoint' ? 'control.checkpoint' : 'control.rollback', action === 'checkpoint' ? { ...(args.label ? { label: args.label } : {}) } : { ...(args.checkpointId ? { checkpointId: args.checkpointId } : {}) }, exec);
+          const result = await command(record, context, action === 'checkpoint' ? 'control.checkpoint' : 'control.rollback', action === 'checkpoint' ? { ...(args.label ? { label: args.label } : {}) } : { ...(args.checkpointId ? { checkpointId: args.checkpointId } : {}) }, exec, null, token);
           const CONTROL_ALLOWED = ['checkpointId', 'checkpoints', 'controlRevision', 'sceneRevision', 'status', 'resource', 'humanControlState', 'paused', 'reason', 'owner', 'leaseId', 'challenge', 'expiresAt'];
           const projected = Object.fromEntries(CONTROL_ALLOWED.filter(key => result?.[key] !== undefined && result?.[key] !== null).map(key => [key, result[key]]));
           const value = envelope(name, action, { ...projected, status: action === 'checkpoint' ? 'checkpointed' : 'rolled_back', sceneRevision: record.sceneRevision }, 'committed');
@@ -1097,6 +1150,7 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
         ...(kind ? { kind } : {}), ...(args.includeUnmanaged !== undefined ? { includeUnmanaged: args.includeUnmanaged } : {}),
         ...(args.relations !== undefined ? { relations: args.relations } : {}),
         ...(args.sampleFrames !== undefined ? { sampleFrames: args.sampleFrames } : {}),
+        ...(args.bvhPairs !== undefined ? { bvhPairs: args.bvhPairs } : {}),
         ...(args.fields?.length ? { fields: args.fields } : {}),
         // Public `meshSource` is the V5 spelling; the runtime flag is the boolean `evaluated`.
         ...(args.evaluated !== undefined ? { evaluated: args.evaluated } : (args.meshSource ? { evaluated: args.meshSource === 'evaluated' } : {})),
@@ -1104,6 +1158,7 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
       let items = value.items ?? value.objects ?? [];
       if (args.fields?.length) items = items.map(item => Object.fromEntries(args.fields.filter(field => Object.hasOwn(item, field)).map(field => [field, item[field]])));
       return envelope(name, action, { sceneRevision: record.sceneRevision, items, ...(value.relations ? { relations: value.relations } : {}),
+        ...(value.bvhIntersections ? { bvhIntersections: value.bvhIntersections } : {}),
         ...Object.fromEntries(['frameCurrent', 'frameStart', 'frameEnd', 'fps', 'sampleFramesApplied', 'sampleFramesClamped']
           .filter(field => value[field] !== undefined).map(field => [field, value[field]])),
         truncated: value.truncated ?? false, nextCursor: value.nextCursor ?? null });
@@ -1166,7 +1221,7 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
         for (let offset = 0; offset < executable.length; offset += 32) {
           const batch = executable.slice(offset, offset + 32).map(({ opId, args: opArgs }) => ({ opId, args: opArgs }));
           let result;
-          try { result = await command(record, context, 'scene.apply', { ops: batch }, exec); }
+          try { result = await command(record, context, 'scene.apply', { ops: batch }, exec, null, token); }
           catch (error) {
             const committed = results.length;
             error.details = {
@@ -1211,7 +1266,7 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
         } else if (action === 'focus') { op = 'view.focus'; payload = { targets: args.targets ?? null, ...(args.padding !== undefined ? { padding: args.padding } : {}) }; }
         else if (action === 'preset') { op = 'view.preset'; payload = { preset: args.preset, ...(args.target !== undefined ? { target: args.target === 'all' || args.target === 'global' ? null : args.target } : {}) }; }
         else { op = 'view.set'; payload = { changes: args.view ?? {} }; }
-        const result = await command(record, context, op, payload, exec);
+        const result = await command(record, context, op, payload, exec, null, token);
         record.viewRevision++;
         const view = result?.view ?? result;
         const normalizedView = view && typeof view === 'object' ? { ...view, ...(view.projection ? { projection: { PERSP: 'perspective', ORTHO: 'orthographic', CAMERA: 'camera' }[view.projection] ?? view.projection } : {}) } : view;
@@ -1269,7 +1324,7 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
           };
         }
         const perform = async workerExec => {
-          const result = await command(record, context, op, payload, workerExec, beforeSend);
+          const result = await command(record, context, op, payload, workerExec, beforeSend, token);
           if (['save', 'saveAs'].includes(action) && result?.saved !== true) {
             fail('EVIDENCE_INCOMPLETE', 'Blender did not confirm that the project was saved.', { effectState: 'unknown' });
           }

@@ -215,6 +215,10 @@ class Viewport:
         return (left, top, fitted_width, fitted_height)
 
     def apply_request(self, request):
+        # Human panel frame/input path, separate from AgentRuntime.execute's command
+        # pause gate. Pausing the Agent must still allow human orbit/pan/zoom and
+        # read-only frames. Do not route this path through Agent view.set or resume
+        # the Agent temporarily to service it.
         interactive = 'input' in request
         if interactive and request['input']:
             self.agent_runtime.last_input_ts = time.monotonic()

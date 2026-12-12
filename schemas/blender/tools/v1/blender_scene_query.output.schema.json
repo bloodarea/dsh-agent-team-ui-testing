@@ -117,6 +117,15 @@
           "minItems": 0,
           "maxItems": 1000
         },
+        "bvhIntersections": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0,
+          "maxItems": 32,
+          "description": "贴身服装：只对 `MASK` 隐去被遮挡皮肤后的**未遮挡体表 vs 衣物**校验 `intersectingPairs = 0`；单层水密整体壳：校验骨驱动弯折深度穿插 `<= 2.0 mm`；自由披风：身体—披风 `intersectingPairs = 0`，且**自身深穿插（> 2.0 mm）为 0**；不把折痕微米级浅表接触当失败"
+        },
         "frameCurrent": {
           "anyOf": [
             {

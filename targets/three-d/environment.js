@@ -33,8 +33,33 @@ export function resolveBlenderDriver(snapshot) {
 /** Process-local control; tokens are independent, scoped and revoked on generation/ownership change.
  * This is not human approval and is deliberately not persisted across plugin reloads.
  */
-export function createBlenderCoordinator({ getViewport, now = Date.now } = {}) {
+export function createBlenderCoordinator({ getViewport, now = Date.now, writeTimeoutMs = 3601000, onWatchdog = () => {} } = {}) {
   const records = new Map(); const grants = new Map(); const leases = new Map(); const ledger = new Map();
+  const activeTokens = new Set();
+  function watch(token) {
+    const controller = new AbortController();
+    token.signal = controller.signal;
+    token.renew = (minimumMs = 0) => {
+      if (token.finished) { if (token.error) throw token.error; return; }
+      const timeoutMs = Math.max(writeTimeoutMs, minimumMs);
+      clearTimeout(token.timer);
+      // Above the longest admitted command/job deadline; command progress renews this
+      // fallback so a multi-batch write is not mistaken for a completed operation.
+      token.timer = setTimeout(() => {
+        const error = new AdapterError('OPERATION_TIMEOUT', 'Blender write did not finish before its watchdog deadline; effects are unknown.',
+          { details: { effectState: 'unknown', reason: 'BUSY_WATCHDOG_RECOVERED', timeoutMs, resource: token.resource, targetId: token.record.targetId } });
+        error.retryable = false;
+        finish(token, null, error);
+        controller.abort(error);
+        try { onWatchdog({ code: error.code, ...error.details }); } catch { /* Logging must not prevent release. */ }
+      }, timeoutMs);
+      token.timer.unref();
+    };
+    token.record.activeWrite = token;
+    activeTokens.add(token);
+    token.renew();
+    return token;
+  }
   const identity = context => `${context.workspaceKey}\0${context.owner}`;
   function record(context) {
     if (!context?.workspaceKey || !context?.owner) fail('AUTHORIZATION_REQUIRED', 'Proven workspace and session identity required.');
@@ -139,13 +164,16 @@ export function createBlenderCoordinator({ getViewport, now = Date.now } = {}) {
     const hasNestedLegacy = Boolean(nested) && legacyKeys.some(key => Object.hasOwn(nested, key));
     const hasLegacy = hasNestedLegacy || legacyKeys.some(key => Object.hasOwn(provided, key));
     const effective = hasNestedLegacy ? nested : provided;
+    // This coordinator admits Agent writes, including view-only writes. Pausing gives
+    // the shared viewport to the human; it must not let an Agent overwrite that view.
+    // Human panel frames use Viewport.apply_request, not begin(), and remain available.
     if (item.paused) fail('CONTROL_PAUSED', 'Blender writes are paused.', { retryable: false, effectState: 'none' });
     if (!hasLegacy) {
       if (item.busy) fail('BUSY', 'Workspace already has an active write.');
       const key = `${context.workspaceKey}\0${item.targetId}\0auto_${randomUUID()}`;
       const digest = hashJson({ owner: context.owner, resource, request });
       item.busy = true;
-      return { key, digest, record: item, automatic: true };
+      return watch({ key, digest, record: item, resource, automatic: true });
     }
     if (!effective || typeof effective !== 'object') fail('SCHEMA_INVALID', 'Write preconditions are required.', { instancePath: '/write' });
     assertGrant(effective.grantId, context, item, resource);
@@ -165,14 +193,22 @@ export function createBlenderCoordinator({ getViewport, now = Date.now } = {}) {
     if (!Number.isSafeInteger(effective[revisionName])) fail('SCHEMA_INVALID', `${revisionName} is required.`, { instancePath: `/${revisionName}` });
     if (effective[revisionName] !== revision) fail('REVISION_CONFLICT', 'Live revision changed.', { currentRevision: revision });
     if (item.busy) fail('BUSY', 'Workspace already has an active write.');
-    const token = { key, digest, record: item }; item.busy = true; ledger.set(key, { digest }); return token;
+    const token = { key, digest, record: item, resource }; item.busy = true; ledger.set(key, { digest }); return watch(token);
   }
   function finish(token, value, error) {
-    token.record.busy = false;
+    // A timed-out request may complete after a newer write started. Never let its
+    // second finish release that newer write or overwrite the unknown-effect ledger.
+    if (token.finished) return;
+    token.finished = true; token.error = error ?? null;
+    clearTimeout(token.timer); token.timer = null; activeTokens.delete(token);
+    if (token.record.activeWrite === token) { token.record.busy = false; token.record.activeWrite = null; }
     if (error && error.details?.effectState === 'none') ledger.delete(token.key);
     else ledger.set(token.key, { digest: token.digest, ...(error ? { error } : { value: structuredClone(value) }) });
   }
-  return { record, assertLive, assertGrant, control, begin, finish, dispose() { records.clear(); grants.clear(); leases.clear(); ledger.clear(); } };
+  return { record, assertLive, assertGrant, control, begin, finish, dispose() {
+    for (const token of activeTokens) { clearTimeout(token.timer); token.timer = null; token.finished = true; token.record.busy = false; token.record.activeWrite = null; }
+    activeTokens.clear(); records.clear(); grants.clear(); leases.clear(); ledger.clear();
+  } };
 }
 
 /** Inspect only proven same-workspace instances; inventory is never an authorization source. */
@@ -222,7 +258,9 @@ export function createBlenderEnvironmentEntry({
     if (binding.reason === 'ambiguous-instances') fail('TARGET_NOT_BOUND', 'Multiple running Blender instances belong to this workspace; select an unambiguous binding.', { candidates: binding.candidates, workspaceBinding: binding });
     return context ? { ...context, workspaceKey: binding.selectedWorkspaceKey ?? context.workspaceKey, workspaceBinding: binding } : null;
   };
-  const coordinator = createBlenderCoordinator({ getViewport, ...(services.now ? { now: services.now } : {}) });
+  const coordinator = createBlenderCoordinator({ getViewport, ...(services.now ? { now: services.now } : {}),
+    ...(services.writeTimeoutMs !== undefined ? { writeTimeoutMs: services.writeTimeoutMs } : {}),
+    onWatchdog: details => log('warn', 'Blender busy watchdog recovered a write with unknown effects.', details) });
   const jobStore = services.jobStore ?? createBlenderJobStore();
   const tools = createBlenderTools({ getViewport, coordinator, resolveContext, getDisclosure, ...services, jobStore }).map(tool => tool.name !== 'blender_capabilities' ? tool : {
     ...tool, async execute(args, exec = {}) {

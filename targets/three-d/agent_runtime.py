@@ -843,8 +843,47 @@ def _relations(items):
     return result
 
 
+def _bvh_intersections(pairs):
+    """Independent directed BVH pair evidence; A is the body reference and B the garment."""
+    if not pairs:
+        return []
+    result = []
+    objects = list(bpy.context.scene.objects)
+    for pair in pairs:
+        mesh_a_id, mesh_b_id = pair['meshA'], pair['meshB']
+        matches_a = [obj for obj in objects if obj.name == mesh_a_id or obj.get('dsh.stable_id') == mesh_a_id]
+        matches_b = [obj for obj in objects if obj.name == mesh_b_id or obj.get('dsh.stable_id') == mesh_b_id]
+        evidence = {'meshA': mesh_a_id, 'meshB': mesh_b_id}
+        if len(matches_a) != 1 or len(matches_b) != 1:
+            evidence.update(available=False, reason='BVH subject/reference object is missing or ambiguous.')
+            result.append(evidence)
+            continue
+        mesh_a, mesh_b = matches_a[0], matches_b[0]
+        if mesh_a.type != 'MESH' or mesh_b.type != 'MESH':
+            evidence.update(available=False, reason='BVH subject/reference must both be mesh objects.')
+            result.append(evidence)
+            continue
+        if kit is None or not hasattr(kit, 'qa') or not hasattr(kit.qa, 'bvh_intersection_report'):
+            evidence.update(available=False, reason='BVH QA capability is unavailable.')
+            result.append(evidence)
+            continue
+        try:
+            report = kit.qa.bvh_intersection_report(mesh_a, mesh_b,
+                frames=pair.get('frames'), tolerance_mm=pair.get('toleranceMm', 0.0),
+                use_evaluated=pair.get('useEvaluated', True),
+                max_intersecting_pairs=pair.get('maxIntersectingPairs', 0),
+                min_signed_distance_mm=pair.get('minSignedDistanceMm', 0.0),
+                max_negative_vertices=pair.get('maxNegativeVertices', 0))
+            evidence.update(available=True, meshAName=mesh_a.name, meshBName=mesh_b.name, report=report)
+        except Exception as error:
+            # Unavailable evaluated geometry or a failed requested frame is not a collision verdict.
+            evidence.update(available=False, reason=f'BVH evidence unavailable: {error}')
+        result.append(evidence)
+    return result
+
+
 def _query(payload):
-    _exact(payload, (), ('ids', 'limit', 'cursor', 'kind', 'evaluated', 'includeUnmanaged', 'relations', 'fields', 'sampleFrames'))
+    _exact(payload, (), ('ids', 'limit', 'cursor', 'kind', 'evaluated', 'includeUnmanaged', 'relations', 'fields', 'sampleFrames', 'bvhPairs'))
     ids, limit = payload.get('ids'), payload.get('limit', 1000)
     cursor = payload.get('cursor', '0')
     if isinstance(cursor, bool) or not isinstance(cursor, (str, int)) or not str(cursor).isdigit():
@@ -869,6 +908,25 @@ def _query(payload):
     for key in ('evaluated', 'includeUnmanaged', 'relations'):
         if key in payload and not isinstance(payload[key], bool):
             _fail('invalid query boolean')
+    bvh_pairs = payload.get('bvhPairs', [])
+    if not isinstance(bvh_pairs, list) or len(bvh_pairs) > 32:
+        _fail('invalid BVH pairs')
+    for pair in bvh_pairs:
+        _exact(pair, ('meshA', 'meshB'), ('frames', 'toleranceMm', 'useEvaluated', 'maxIntersectingPairs', 'minSignedDistanceMm', 'maxNegativeVertices'))
+        if any(not isinstance(pair.get(key), str) or not pair[key] for key in ('meshA', 'meshB')) or pair['meshA'] == pair['meshB']:
+            _fail('invalid BVH mesh pair')
+        pair_frames = pair.get('frames')
+        if pair_frames is not None and (not isinstance(pair_frames, list) or not 1 <= len(pair_frames) <= 250
+                or any(isinstance(frame, bool) or not isinstance(frame, int) or abs(frame) > 2147483647 for frame in pair_frames)):
+            _fail('invalid BVH frames')
+        _number(pair.get('toleranceMm', 0.0), 0)
+        if 'useEvaluated' in pair and not isinstance(pair['useEvaluated'], bool):
+            _fail('invalid BVH evaluated flag')
+        for key in ('maxIntersectingPairs', 'maxNegativeVertices'):
+            value = pair.get(key, 0)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                _fail('invalid BVH count threshold')
+        _number(pair.get('minSignedDistanceMm', 0.0))
     def _query_kind_matches(obj, kind):
         # kind selects eligible objects; fields remains the public field projection.
         if kind == 'mesh':
@@ -929,6 +987,8 @@ def _query(payload):
                 item['animationSamples'] = samples
     if payload.get('relations') and kind in {'scene', 'full'}:
         result['relations'] = _relations(result['objects'])
+    if bvh_pairs:
+        result['bvhIntersections'] = _bvh_intersections(bvh_pairs)
     if fields:
         result['objects'] = [{field: item[field] for field in fields if field in item} for item in result['objects']]
     if kind in {'nodes', 'animation', 'physics', 'material'}:

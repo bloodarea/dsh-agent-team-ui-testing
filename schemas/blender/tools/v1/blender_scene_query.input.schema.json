@@ -87,6 +87,57 @@
           "minItems": 1,
           "maxItems": 32,
           "description": "帧值会被 clamp 到场景时间轴，实际采样帧见输出 sampleFramesApplied"
+        },
+        "bvhPairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "meshA": {
+                "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+              },
+              "meshB": {
+                "$ref": "urn:dsh:blender:common:1#/$defs/objectSelector"
+              },
+              "frames": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 1,
+                "maxItems": 250
+              },
+              "toleranceMm": {
+                "type": "number",
+                "minimum": 0
+              },
+              "useEvaluated": {
+                "type": "boolean"
+              },
+              "maxIntersectingPairs": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 0
+              },
+              "minSignedDistanceMm": {
+                "type": "number",
+                "default": 0
+              },
+              "maxNegativeVertices": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 0
+              }
+            },
+            "required": [
+              "meshA",
+              "meshB"
+            ],
+            "additionalProperties": false,
+            "description": "贴身服装：只对 `MASK` 隐去被遮挡皮肤后的**未遮挡体表 vs 衣物**校验 `intersectingPairs = 0`；单层水密整体壳：校验骨驱动弯折深度穿插 `<= 2.0 mm`；自由披风：身体—披风 `intersectingPairs = 0`，且**自身深穿插（> 2.0 mm）为 0**；不把折痕微米级浅表接触当失败"
+          },
+          "minItems": 0,
+          "maxItems": 32
         }
       },
       "required": [

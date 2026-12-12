@@ -60,7 +60,8 @@
                   "rig",
                   "animation",
                   "assembly",
-                  "reference_diff"
+                  "reference_diff",
+                  "bvh_intersection"
                 ]
               },
               "subject": {
@@ -262,6 +263,59 @@
                         "tolerance"
                       ],
                       "additionalProperties": false
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "bvh_intersection"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "reference"
+                  ],
+                  "properties": {
+                    "expected": {
+                      "type": "object",
+                      "properties": {
+                        "maxIntersectingPairs": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "default": 0
+                        },
+                        "minSignedDistanceMm": {
+                          "type": "number",
+                          "default": 0
+                        },
+                        "maxNegativeVertices": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "default": 0
+                        },
+                        "toleranceMm": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "frames": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          },
+                          "minItems": 1,
+                          "maxItems": 250
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false,
+                      "description": "贴身服装：只对 `MASK` 隐去被遮挡皮肤后的**未遮挡体表 vs 衣物**校验 `intersectingPairs = 0`；单层水密整体壳：校验骨驱动弯折深度穿插 `<= 2.0 mm`；自由披风：身体—披风 `intersectingPairs = 0`，且**自身深穿插（> 2.0 mm）为 0**；不把折痕微米级浅表接触当失败"
                     }
                   }
                 }

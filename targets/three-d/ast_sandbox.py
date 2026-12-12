@@ -15,7 +15,7 @@ _ALLOWED_MODULES = frozenset({
     "bpy", "bmesh", "mathutils", "math", "random", "statistics",
     "itertools", "functools", "collections", "dsh_blender_kit",
 })
-_KIT_MODULES = frozenset({"geo", "character", "material", "uv", "qa", "gn", "anim", "physics", "texture", "lookdev"})
+_KIT_MODULES = frozenset({"geo", "character", "material", "uv", "qa", "gn", "anim", "physics", "texture", "lookdev", "mesh_asset", "human_rig_motion", "scene_spatial_ref", "cloth_collision"})
 _FORBIDDEN_NAMES = frozenset({
     "exec", "eval", "compile", "__import__", "open", "input", "breakpoint",
     "globals", "locals", "vars", "getattr", "setattr", "delattr", "hasattr",
