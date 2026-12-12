@@ -56,7 +56,7 @@ garment = kit.character.create_garment_shell(
 
 `create_garment_shell` 在静止姿态下按 `clearance` 正确外扩：`.004/.008/.012/.016/.024m` 五档对照样例均为 **0 相交**，最小有符号间隙为 **+3.78～+11.44mm**。但它**不保证姿态变形后的衣壳跟随**：抬臂、屈肘、大幅前屈时，腋下等凹面折叠区会出现衣壳穿入身体；动作帧对照中出现 **462–934 对相交**，最深 **−17.2mm**。根因是外扩壳跨入被压缩凹面的对侧分支，不能把静止净空为正当成动作帧安全的证据。
 
-当前无参数可消除此问题，单纯增大 `clearance` 无效；**12→30mm** 的对照中最深穿透反而恶化到 **−28.86mm**。若需动作帧安全，需调用方自行处理，例如加碰撞约束、按目标姿态烘焙修形，或改用布料模拟。
+就本函数现有参数而言，没有能消除该穿模的参数组合；单纯增大 `clearance` 无效，**12→30mm** 的对照中最深穿透反而恶化到 **−28.86mm**。若需动作帧安全，需调用方自行处理，例如加碰撞约束、按目标姿态烘焙修形，或改用布料模拟。
 
 对静止姿态和目标动作极值帧分别获取世界空间求值后网格，使用 **BVH 求交 + signed distance（有符号距离）** 检查相交对数、最小间隙与穿透深度，并单独检查领口 / 腋下局部厚度。不要只靠渲染图：不透明表面看不出内部相交。
 
@@ -66,7 +66,7 @@ garment = kit.character.create_garment_shell(
 
 `create_garment_shell` 只做贴身衣壳；披风使用 `kit.physics.create_cape`。**输入**：Object 模式的单个身体网格与 Brief 中的披风尺寸、布料参数。**输出**：独立 MESH 对象，含顶行 `PIN_Collar`、CLOTH 与 SOLIDIFY；身体已有 ARMATURE 时在 CLOTH 前复用同一 Rig，肩缝随骨骼运动，布料保留自身重力与惯性。
 
-距离参数使用世界米；`shoulder_width` 当前实际为网格半宽，因此用目标顶边总宽的一半调用。省略该参数时取肩锚点间距，无有效肩锚点则取身体包围盒宽度 × 0.72；`length=None` 时取身体高度 × 0.46。`thickness` 默认 0.006m，`clearance` 默认 0.004m；尺寸、厚度、`mass` 必须为正且有限，`clearance` 可为零。`softness` 默认 0.65、限于 `[0,1]`，控制初始折纹和布料刚度；`mass` 默认 0.35kg。`columns=17`、`rows=25`，各至少为 3 且乘积不超过 20,000。
+距离参数使用世界米；`shoulder_width` 当前实际为网格半宽，因此用目标顶边总宽的一半调用。省略该参数时取肩锚点间距，无有效肩锚点则取身体包围盒宽度 × 0.72；`length=None` 时取身体高度 × 0.46。`thickness` 默认 0.006m，`clearance` 默认 0.004m；尺寸、厚度、`mass` 必须为正且有限，`clearance` 可为零。`softness` 默认 0.65、限于 `[0,1]`，控制初始折纹和布料刚度；`mass` 默认 0.35kg。`columns=17`、`rows=41`，各至少为 3 且乘积不超过 20,000。
 
 ```python
 import dsh_blender_kit as kit
@@ -78,7 +78,7 @@ cape = kit.physics.create_cape(
     length=cape_spec['length_m'],
     thickness=cape_spec.get('thickness_m', 0.006),
     softness=cape_spec.get('softness', 0.65), mass=cape_spec.get('mass_kg', 0.35),
-    columns=cape_spec.get('columns', 17), rows=cape_spec.get('rows', 25),
+    columns=cape_spec.get('columns', 17), rows=cape_spec.get('rows', 41),
     settle_frames=cape_spec.get('settle_frames', 24),
     max_ms=cape_spec.get('max_ms', 10_000),
     clearance=cape_spec.get('clearance_m', 0.004), name=cape_spec.get('name', 'Cape'))
@@ -88,9 +88,9 @@ cape = kit.physics.create_cape(
 
 ### 上缘折痕与交付边界
 
-默认 6mm 厚度的 Rest 形态有厚度、有垂坠且非平面，但上缘有皱褶脊，整体偏帐篷状（tent-like）。SOLIDIFY 固定 **`use_even_offset=False`**，厚度为 **5.999890–6.000092mm**；不要改成 `True`，该几何上的等厚偏移会产生约 **240.8mm** 尖峰。顶边中面距肩 **3.97–4.03mm**，求值后网格为 **1 个连通组件、0 条非流形边**，这些指标不代表无相交。
+默认厚度为 6mm。`PIN_Collar` 保留 `1 / 0.75 / 0.5 / 0.25` 的渐变释放权重（小网格会缩短此序列并保留自由下摆），其后三行额外未 pin 的行贴合背部并平滑过渡到自由面；默认 41 行加密过渡区，固定列相位褶皱提供纵向静止引导，拟合间隙包含半个 SOLIDIFY 厚度。SOLIDIFY 必须保持 **`use_even_offset=False`**；不要改成 `True`，等厚偏移会在该几何上产生约 **240mm** 尖峰。
 
-**Rest 下披风与身体仍有 12 对 BVH 相交，当前无参数可消除。** row 0 顶边被钉住，相邻自由行下垂 **78–92mm**，首排内层面与顶缘封口形成折痕，切入上背/斜方肌。顶点 signed distance 全正不能排除面相交；不能把增加 `clearance`、改锚到颈部或缩窄披风当作已验证的修复。函数也不保证抬臂等极端姿态无碰撞。
+**横向卷边、中央暗缝与真实 BVH 相交情况尚未在真机验证，需自行在 Blender 中对求值后网格和渲染结果复核。** 顶点 signed distance 全正不能排除面相交；不能把增加 `clearance`、改锚到颈部或缩窄披风当作已验证的修复。函数也不保证抬臂等极端姿态无碰撞。
 
 若上缘折痕不可接受或交付要求零相交，调用方应自行建模披风，设置肩部过渡行与渐变 pin 权重，配置身体碰撞并进行布料模拟；这些是需自行验证的替代路线，不是现有函数的参数修复。对 Rest 和所有目标动作帧的世界空间求值后网格分别做 **BVH 求交 + signed distance（有符号距离）**，同时检查肩缝间隙、厚度、拓扑和背视垂坠外观，调整或重建至零相交后再交付。仅看渲染、顶点距离或世界 AABB 无法证明面不相交。
 

@@ -100,7 +100,7 @@ browser_network_session { action:"stop" }
 
 - **JSONL** 是保真格式：每行一条标准化事件，包含 seq 空洞。
 - **HAR** 只保证 1.2 子集，未知数值用 `-1`。
-- 导出只写持久根内（`DSH_UI_TESTING_CAPTURE_DIR`，否则工作区），返回相对路径；无可用根返回 `NET_OUTPUT_ROOT_UNKNOWN`，不退避到临时目录。
+- 导出只写持久根内（`DSH_UI_TESTING_CAPTURE_DIR`，否则工作区），返回相对路径；无可用根返回 `NET_OUTPUT_ROOT_UNKNOWN`，不退避到临时目录。导出成功且文件位于会话工作区时，本轮会显示[交付卡片](capture-p0.md#交付卡片)。
 - 导入生成 `state:"snapshot"` 的离线会话：可分析、可再导出，**不可** control/replay。
 - `integrity.complete=true` 只在 dropped/evicted/truncated 全为 0 且无 gap 时成立。
 

@@ -12,6 +12,7 @@
 | [支持哪些目标环境](target-environments.md) | Web、3D 和其余规划中环境的区别与开关含义 |
 | [环境设置与诊断](settings.md) | 在设置页开启环境、切换运行环境、诊断浏览器或 Blender |
 | [调试面板怎么用](debug-panel.md) | 怎样打开调试面板、切换视图、画标注和截图。Web 的消息位置见[提示与状态](web/debug-panel.md#提示与状态) |
+| [Web 证据交付卡片](web/capture-p0.md#交付卡片) | 持久截图、差异图和网络导出如何出现在回复底部，以及怎样打开本地文件 |
 | [Blender 工程选择和预览](three-d/debug-panel.md#工程选择和重载) | 在当前工作区浏览 `.blend` 工程，查看按需生成的预览 |
 | [插件能帮你测什么（能力概览）](capability-tiers.md) | 从查接口、点按钮到对比截图、录屏分析的四类能力 |
 | [Tools 与 Skills 概览](tools.md) | 插件提供哪些工具和操作手册，Agent 如何切换当前会话的目标环境 |
@@ -26,7 +27,7 @@
 | 目标环境 | 目录入口 | 常用直达 |
 | --- | --- | --- |
 | **Web（网页与浏览器）** | [Web 使用指南总览](web/index.md) | [新手图文教程](web/tutorial.md) · [Web 工具与 Skill](web/tools.md) · [浏览器配置](web/browser-runtime.md) |
-| **3D（Blender）** | [3D 使用指南总览](three-d/index.md) | [Blender 调试视图](three-d/debug-panel.md) · [13 工具 / 15 op / 10 模块 kit / 12 Skill 条目](three-d/blender-agent.md) · [Blender 安装与十模块 kit](three-d/blender-runtime.md) · [外置 AI 资产 Skill 安装与选配](three-d/external-ai-assets.md) · [白盒参考分析](three-d/reference-analysis.md) · [安全资产载入](three-d/assets.md) · [参数速查](tool-parameter-schemas.md#blender-参数参考) |
+| **3D（Blender）** | [3D 使用指南总览](three-d/index.md) | [Blender 调试视图](three-d/debug-panel.md) · [13 工具 / 15 op / 14 模块 kit / 13 Skill 条目](three-d/blender-agent.md) · [Blender 安装与十四模块 kit](three-d/blender-runtime.md) · [外置 AI 资产 Skill 安装与选配](three-d/external-ai-assets.md) · [白盒参考分析](three-d/reference-analysis.md) · [安全资产载入](three-d/assets.md) · [参数速查](tool-parameter-schemas.md#blender-参数参考) |
 | **测试夹具（仅供开发自测）** | [测试夹具（fake）工具与 Skill](fake/tools.md) | 仅在开启测试开关时使用，非真实软件平台 |
 
 ## 开发者与技术文档

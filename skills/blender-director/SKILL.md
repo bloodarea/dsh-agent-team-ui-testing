@@ -26,6 +26,8 @@ description: Blender 3D 资产制作与已有模型修改总控：在未指定�
 | 人物、生物、服装、角色与动画 | [character](workflows/character.md) | 建模拓扑、UV 材质、[骨骼蒙皮动画](systems/rig-skin-animation.md)、物理 |
 | 打开 `.blend` 或导入外部模型改模 | [model-editing](workflows/model-editing.md) | 按需加载对应系统，收尾必经 [优化导出 QA](systems/optimization-export-qa.md) |
 
+发现工作区 `asset_manifest.json` 时，先按 [model-editing 的外部资产接续流程](workflows/model-editing.md) 检测四类条目并实际复核 `qa_preview`；未过外部门禁不导入 Blender。该流程覆盖 `mesh_asset`、`human_rig_motion`、`scene_spatial_ref` 与 `image_ref_layers` 的接续算子、尺度校准和服装碰撞验收。
+
 ## 两条标准作业路径
 
 调用工具前先用 `blender_tools` 按需激活 `project`、`scene`、`view`、`reference`、`verify`、`jobs` 组，并用 `blender_capabilities` 读取真实可用能力与各工具 `costProfile`。
@@ -50,7 +52,7 @@ description: Blender 3D 资产制作与已有模型修改总控：在未指定�
 
 - **轻治理免繁琐审批**：日常建模与改模**免手动 grantId/leaseId 直调**——只要工作区已绑定且未暂停，写入由协调器自动串行排队并先打 Undo/Checkpoint（保留最近 10 步）。仅当**显式传入旧参数**（`grantId`、`leaseId`、`expectSceneRevision`、`planId`）时仍严格校验，需要预演可用 `mode=plan`。
 - **成本感知选路（`costProfile`）**：小改后用 `ids`/`kind`/`fields` 定向查询，不要每步拉 `full`；多角度形体自检首选一次 `inspection_sheet`（`live` 仅用于局部微调，Cycles `render` 只在表面/灯光阶段和终检使用）；同阶段可合并的变更放入同一 `script.exec` 或 `ops` 批（≤32 步）。
-- **AST 沙箱与安全红线**：`script.exec` 仅允许导入 `bpy`、`bmesh`、`mathutils`、`math`、`random`、`statistics`、`itertools`、`functools`、`collections` 与 `dsh_blender_kit`（`geo`、`character`、`material`、`uv`、`qa`、`gn`、`anim`、`physics`、`texture`、`lookdev`）。严禁 `os`/`sys`/`subprocess`/`socket`/`open`/`exec`/`eval`/双下划线反射，严禁在脚本中直接写盘或调 `images.load`——外部贴图/HDRI 一律经 `blender_project` 的 `loadAsset` 登记。
+- **AST 沙箱与安全红线**：`script.exec` 仅允许导入 `bpy`、`bmesh`、`mathutils`、`math`、`random`、`statistics`、`itertools`、`functools`、`collections` 与 `dsh_blender_kit`（`geo`、`character`、`material`、`uv`、`qa`、`gn`、`anim`、`physics`、`texture`、`lookdev`、`mesh_asset`、`human_rig_motion`、`scene_spatial_ref`、`cloth_collision`）。严禁 `os`/`sys`/`subprocess`/`socket`/`open`/`exec`/`eval`/双下划线反射，严禁在脚本中直接写盘或调 `images.load`——外部贴图/HDRI 一律经 `blender_project` 的 `loadAsset` 登记。
 - **三角面预算与异步**：注意求值后的真实网格（Subsurf/GN 实例实现会大幅增加面数），合理分配 `limits.maxTriangles` 与 `timeoutMs`（同步默认 30000 ms）；耗时渲染与导出交由 `blender_job` 异步跟踪，不要重复派发。
 - **同屏观察与 `paused` 控制权**：Agent 切工作区、着色或视角直接同步在人类调试面板中且不抢桌面焦点。切到 `rendering`/`compositing` 等无 `VIEW_3D` 工作区时会返回 `viewAvailable:false`，此时不调用 `focus`/`preset`，待需要四视图时切回 `modeling`/`shading`。人类正在操作遇 `BUSY` 稍等重试；收到 `CONTROL_PAUSED`（`paused` 状态）时立刻停写、只可只读查询或 `blender_capture.source=live`，等待人类恢复，绝不自动 `resume`。
 

@@ -2,13 +2,13 @@
 
 3D（`three-d`）用于观察和编辑三维场景。Blender 面板提供工作区工程选择、九个 Blender 工作区、时间轴、原生编辑器浮窗、显示设置、偏好与参考图库，以及选择、菜单、旋转、平移和缩放。Agent 与面板共用同一实例，工具的工作区、着色和视角变化同步可见。
 
-Agent 侧提供 **13 个 `blender_*` 工具、15 个受控 op**；`blender-director` 目录登记 **12 条目（1 Director + 7 System + 4 Workflow）**，流程涵盖人物、场景、道具和已有模型修改。
+Agent 侧提供 **13 个 `blender_*` 工具、15 个受控 op**；`blender-director` 目录登记 **13 条目（1 Director + 8 System + 4 Workflow）**，流程涵盖人物、场景、道具和已有模型修改。
 
 | 主题 | 文档 |
 | --- | --- |
 | 调试视图、同屏与四视图采集 | [Blender 纯视口](debug-panel.md#agent-与人类同屏) |
 | 运行时安装与 GPU 配置 | [Blender 运行时配置](blender-runtime.md) |
-| kit 十个子模块 | [dsh_blender_kit](blender-runtime.md#dsh_blender_kit) |
+| kit 14 个子模块 | [dsh_blender_kit](blender-runtime.md#dsh_blender_kit) |
 | 图片与 HDRI 受控载入 | [安全载入图片与 HDRI](assets.md) |
 | 参考图尺度、白盒分析与视觉比对 | [白盒参考图分析](reference-analysis.md) |
 | 规格派生断言与只读对账 | [Scene Spec](scene-spec.md) |

@@ -81,10 +81,22 @@ Schema 中的 `lens`、`cameraId`、`padding` 等字段是否由当前视图内�
 15 个受控 op 是 8 个基础操作、`script.exec` 与 6 个 Macro Op：
 
 - 基础：`collection.ensure`、`object.ensure`、`object.parent`、`object.transform`、`mesh.primitive`、`object.remove`、`material.ensure`、`material.assign`。
-- 脚本：`script.exec`，可调用 [dsh_blender_kit](blender-runtime.md#dsh_blender_kit) 十个子模块；脚本先通过 AST 检查，再按对象范围、超时和求值后三角面预算执行。
+- 脚本：`script.exec`，可调用 [dsh_blender_kit](blender-runtime.md#dsh_blender_kit) 14 个子模块；脚本先通过 AST 检查，再按对象范围、超时和求值后三角面预算执行。
 - Macro：`modifier.ensure`、`modifier.apply`、`uv.unwrap`、`material.preset`、`light.ensure`、`camera.ensure`。
 
+外部资产接续先检测工作区 `asset_manifest.json`，实际打开 `qa_preview` 复核外部门禁，再按四类条目选算子；缺预览或未通过时不导入。完整交接、NPZ/尺度与 BVH 口径见[外置 AI 资产接续](external-ai-assets.md)，具体调用配方由内置 `blender-director` 的 model-editing Workflow 提供。
+
 ### dsh_blender_kit 调用与边界
+
+14 个公开模块为 `geo`、`character`、`material`、`uv`、`qa`、`gn`、`anim`、`physics`、`texture`、`lookdev`、`mesh_asset`、`human_rig_motion`、`scene_spatial_ref`、`cloth_collision`。外部资产接续模块如下：
+
+| 模块 | 当前接续能力 |
+| --- | --- |
+| `mesh_asset` | `normalize_external_mesh` 保留多部件归一；`remesh_decimate` 减面/体素重建；`smart_uv_rebuild` 重展；`bake_maps` 高低模烘焙；`project_views_bake` 已登记图片的多视图投影 |
+| `human_rig_motion` | `parse_smplh_npz` 解析标准动作；`build_armature_from_motion` 构建 Armature/Action；`align_mesh_to_rig` 静止界限对齐与可选绑定，不推理 betas/gender 人体几何 |
+| `scene_spatial_ref` | `apply_intrinsics_to_camera` 归一化内参还原相机；`build_ground_from_depth` 活动相机下反投影拟合地面；`build_anchor_proxy_boxes` 世界锚点代理盒，倍率由调用方显式标定 |
+| `cloth_collision` | `build_occluded_vertex_group` 遮挡组；`apply_mask_modifier` 隐去覆盖皮肤；`transfer_weights_corrective_smooth` live 权重传递与修正平滑；`bvh_between_meshes` 双网格世界空间逐帧 BVH/signed distance，不提供自身碰撞检测 |
+
 
 `script.exec` 中先 `import dsh_blender_kit as kit`，再调用以下函数。函数在 Blender 主线程中返回原生对象/材质；仍受脚本 AST 白名单、目标对象范围、超时与求值后三角面预算约束。
 
@@ -95,7 +107,7 @@ Schema 中的 `lens`、`cameraId`、`padding` 等字段是否由当前视图内�
 | `kit.lookdev.clean_world_bg(color=(0.14,0.14,0.16), strength=0.6)` | 创建/复用 `V7LookdevWorld`，连接 Background → World Output；颜色必须是 3 个有限 `[0,1]` 分量，`strength` 必须非负。 |
 | `kit.character.build_organic_base(height=1.75, proportions=None, *, name='CharacterBody', collection=None, eye_offset_ratio=-0.15)` | 生成面向 −Y、Z 向上的闭合平滑解剖网格，脚底固定在 Z=0，比例键与 `humanoid_blockout` 相同；这是雕刻/重拓扑底模，不是动画就绪的四边面拓扑。返回对象带 `kit.anchors`（22 个关节锚点 + `eye.L`/`eye.R`）及 `kit.eye_radius`、`kit.eye_offset`、`kit.eye_offset_ratio`、`kit.eye_normals` 自定义属性；眼锚点为局部空间静止球心（+X 为左），位于体表沿外向单位法线偏移 `eye_offset_ratio × radius` 的位置；`kit.eye_offset` 为有符号米值。参数接受 `[-0.5, 0.5]` 的有限值，默认 `−0.15`（略入体内；默认体高 1.75m、7.5 头身时为 −1.75mm），默认比例下约 1/4 球面外露；需要旧的外凸放置时显式传 `eye_offset_ratio=0.5`。以 `obj.matrix_world @ Vector(obj['kit.anchors']['eye.L'])` 为球心、`obj['kit.eye_radius']` 为半径建球；锚点已含 offset，不能再加一次，也不能额外外推 `0.5 × radius`，不自行扫描头部最低 Y 算位置；自定义眼球半径时参考法线和原 offset 重新推导有符号偏移，并匹配眼睑/皮肤形状。 |
 | `kit.character.create_garment_shell(body_obj, *, z_min=None, z_max=None, clearance=0.008, thickness=0.01, name='Garment')` | 从一个处于 Object 模式的网格体提取世界 Z 区间，基于当前求值（含现有姿态）偏移并加 `SOLIDIFY` 厚度，复制顶点组但不复制骨架修改器；`clearance`/`thickness` 必须为正。`SOLIDIFY` 使用 `use_even_offset=False`，限制腋下凹面的厚度位移，代价是锐角处可能略减薄，需检查求值后相交与局部厚度。输出在 SOLIDIFY 前是开放壳（边界边存在），不覆盖指缝，需另做手套；因此对原始网格运行 `verify(topology)` 可能为 `fail`。 |
-| `kit.physics.create_cape(body_obj, *, shoulder_width=None, length=None, thickness=0.006, softness=0.65, mass=0.35, columns=17, rows=25, settle_frames=24, max_ms=10_000, clearance=0.004, name='Cape')` | 返回独立的 Blender MESH 对象，顶行由 `PIN_Collar` 钉住，含保留的 CLOTH 与 SOLIDIFY 修改器；身体已有 ARMATURE 时在 CLOTH 前复用同一 Rig。生成时会推进布料模拟，不是无模拟的静态壳；完整参数和几何限制见下文。 |
+| `kit.physics.create_cape(body_obj, *, shoulder_width=None, length=None, thickness=0.006, softness=0.65, mass=0.35, columns=17, rows=41, settle_frames=24, max_ms=10_000, clearance=0.004, name='Cape')` | 返回独立的 Blender MESH 对象，顶行由 `PIN_Collar` 钉住，含保留的 CLOTH 与 SOLIDIFY 修改器；身体已有 ARMATURE 时在 CLOTH 前复用同一 Rig。生成时会推进布料模拟，不是无模拟的静态壳；完整参数和几何限制见下文。 |
 | `kit.material.pbr_ceramic(name='Ceramic', base_color=(0.46,0.67,0.64), roughness=0.2, *, glaze=0.85, glaze_scale=7.0, micro_detail=0.12)` | 建立带釉色噪声、粗糙度变化、Coat 权重与烧制微法线的程序化 Principled 材质；场景内保留 Coat lobe，但 `.glb` 不能携带 linked Coat lobe。 |
 | `kit.material.pbr_stone(name='Stone', base_color=(0.32,0.30,0.26), roughness=0.78, *, weathering=0.55, pore_scale=95.0, bump_strength=0.35)` | 建立矿物云、碎裂颗粒、孔隙和凹陷法线的风化石材；参数按有限颜色、`[0,1]` 标量和正尺度校验。 |
 | `kit.texture.bake_procedural_pbr(obj, size=1024, channels=('BASE_COLOR','ROUGHNESS','NORMAL'))` | 对网格烘焙所选三通道（可单选/组合，16–8192），仅创建内存图像并把对应 Principled 输入重接到图像节点，不写磁盘；原有未烘焙 lobe 保留。场景内保真，但 `.glb` 对 `fabric` 的 Sheen Weight 与 `ceramic` 的 linked Coat lobe 有格式表达损失。 |
@@ -110,9 +122,9 @@ Schema 中的 `lens`、`cameraId`、`padding` 等字段是否由当前视图内�
 
 函数从当前帧（至少为 1）开始顺序推进，最多 250 帧；`max_ms` 限于 `(0,10000]`，在帧间检查软超时。返回对象的 `kit.simulation_frames`、`kit.simulation_truncated`、`kit.simulation_reason` 记录实际覆盖，未截断也不等于物理已收敛。身体上的 COLLISION 修改器会尝试补建，但不保证宿主支持。Cloth 静置后仍保留；冻结导出时，调用方需在合适的 Blender 上下文应用修改器，并复验导出几何。
 
-默认 6mm 厚度的 Rest 形态有厚度、有垂坠且非平面，但上缘有皱褶脊，整体偏帐篷状（tent-like）。求值后网格为 1 个连通组件、0 条非流形边，顶边中面距肩约 3.97–4.03mm；这些指标不代表无相交。SOLIDIFY 固定 `use_even_offset=False`，厚度为 5.999890–6.000092mm；不要改为 `True`，该几何上的等厚偏移会产生约 240.8mm 的厚度尖峰。
+默认厚度为 6mm，SOLIDIFY 固定 `use_even_offset=False`。`PIN_Collar` 使用 `1 / 0.75 / 0.5 / 0.25` 的渐变释放权重（小网格会缩短此序列并保留自由下摆）；其后三行额外未 pin 的行贴合背部，再平滑过渡到自由面。默认 41 行在过渡区集中采样，固定列相位褶皱提供纵向静止引导，拟合间隙包含半个 SOLIDIFY 厚度。
 
-**上缘折痕当前无法通过参数消除。** Rest 下披风与身体仍有 12 对 BVH 相交：row 0 被钉住，相邻自由行下垂约 78–92mm，折痕及顶缘封口切入上背/斜方肌。顶点 signed distance 全正也不能排除面相交，不应通过加大 `clearance`、改锚到颈部或缩窄披风宣称已修复。若需要零相交或更自然的上缘，调用方应自行建模，设置肩部过渡拓扑与渐变 pin 权重，配置身体碰撞后做布料模拟，再对 Rest 和目标动作帧逐一用世界空间求值后网格做 **BVH 求交 + signed distance**；调整或重建到检查通过后再交付。此函数也不保证抬臂等极端姿态无碰撞。
+**这些几何与求解器设置不保证视觉效果或零相交。** 当前真实 BVH 相交对数，以及横向卷边、中央暗缝是否消失，尚未在真机验证。顶点 signed distance 全正也不能排除面相交，不应仅通过加大 `clearance`、改锚到颈部或缩窄披风宣称已修复。若需要零相交或更自然的上缘，调用方应自行调整或重建肩部过渡拓扑，配置 pin 权重与身体碰撞后做布料模拟，再对 Rest 和目标动作帧逐一用世界空间求值后网格做 **BVH 求交 + signed distance** 并检查渲染；全部检查通过后再交付。此函数也不保证抬臂等极端姿态无碰撞。
 
 `kit.material.pbr_glass` 的透射材质不会替调用方修改场景设置；在 EEVEE 中还需调用方开启场景级 raytracing。新增 kit 模块在常驻 Blender 实例启动时只导入一次；要使用新函数需启动新实例。
 
@@ -149,13 +161,13 @@ Schema 中的 `lens`、`cameraId`、`padding` 等字段是否由当前视图内�
 
 ## 内置 Skill 与 model-editing 工作流
 
-[目录](../../skills/blender-director/catalog.json) 登记 **12 条目：1 Director + 7 System + 4 Workflow**。Skill 指导制作与验证，通过工具执行，不能绕过脚本沙箱或工具守卫。
+[目录](../../skills/blender-director/catalog.json) 登记 **13 条目：1 Director + 8 System + 4 Workflow**。Skill 指导制作与验证，通过工具执行，不能绕过脚本沙箱或工具守卫。
 
 | 分类 | 入口与职责 |
 | --- | --- |
 | Director | [blender-director](../../skills/blender-director/SKILL.md)：锁定目标、整理 brief、选流程与专业域、分阶段制作和验证 |
 | Workflow | [character](../../skills/blender-director/workflows/character.md)、[environment](../../skills/blender-director/workflows/environment.md)、[prop](../../skills/blender-director/workflows/prop.md)、[model-editing](../../skills/blender-director/workflows/model-editing.md)：人物、场景、道具、已有模型修改 |
-| System | [modeling-topology](../../skills/blender-director/systems/modeling-topology.md)、[modifiers-geometry-nodes](../../skills/blender-director/systems/modifiers-geometry-nodes.md)、[uv-material-texture](../../skills/blender-director/systems/uv-material-texture.md)、[rig-skin-animation](../../skills/blender-director/systems/rig-skin-animation.md)、[physics](../../skills/blender-director/systems/physics.md)、[lighting-camera-render](../../skills/blender-director/systems/lighting-camera-render.md)、[optimization-export-qa](../../skills/blender-director/systems/optimization-export-qa.md) |
+| System | [modeling-topology](../../skills/blender-director/systems/modeling-topology.md)、[modifiers-geometry-nodes](../../skills/blender-director/systems/modifiers-geometry-nodes.md)、[uv-material-texture](../../skills/blender-director/systems/uv-material-texture.md)、[rig-skin-animation](../../skills/blender-director/systems/rig-skin-animation.md)、[physics](../../skills/blender-director/systems/physics.md)、[lighting-camera-render](../../skills/blender-director/systems/lighting-camera-render.md)、[optimization-export-qa](../../skills/blender-director/systems/optimization-export-qa.md)、[lookdev-and-garment](../../skills/blender-director/references/lookdev-and-garment.md) |
 
 已有模型修改先用深度查询建立对象、材质、修改器和绑定基线，创建检查点，明确目标范围，再执行改动并用四视图和几何断言检查。脚本默认不允许修改非托管对象；确认需要修改外部模型时显式给出 `allowUnmanaged=true` 和 `targetObjects`。
 

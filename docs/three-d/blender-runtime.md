@@ -227,7 +227,7 @@ for backend in ('CUDA', 'OPTIX', 'HIP', 'ONEAPI'):
 
 ## dsh_blender_kit
 
-`dsh_blender_kit` 是在 `script.exec` 内复用建模、材质与质量检查方法的 Python 库。它提供十个公开子模块，函数返回真实 Blender 对象、数据块或可序列化检查结果；调用 kit 仍受脚本对象范围和预算约束。导入示例：
+`dsh_blender_kit` 是在 `script.exec` 内复用建模、材质与质量检查方法的 Python 库。它提供 14 个公开子模块，函数返回真实 Blender 对象、数据块或可序列化检查结果；调用 kit 仍受脚本对象范围和预算约束。导入示例：
 
 ```python
 import dsh_blender_kit as kit
@@ -246,9 +246,15 @@ result = {"bbox": kit.qa.world_bbox(body), "grounded": kit.qa.check_grounded(bod
 | `gn` | `scatter_on_surface(base, instance_col, density, seed, align_normal)`、`grid_array(obj, counts, spacings)`、`curve_array(curve_obj, instance_obj, count)`；受控构建 Geometry Nodes 并校验 socket identifier；最多 **20,000** 实例，超限抛出 `INSTANCE_LIMIT_EXCEEDED` |
 | `anim` | `set_pose_bone_rotation(armature, bone_name, euler_deg, frame)`、`keyframe_object_transform(obj, frame, location=None, rotation_euler=None)`、`create_turntable_camera(target_obj, radius, height, frames=120)`、`sample_pose_frames(frames)`；Pose 函数使用度，对象旋转遵循 Euler 弧度；采样后恢复原帧 |
 | `physics` | `setup_rigid_body(obj, body_type='PASSIVE', shape='CONVEX_HULL', mass=1.0)`、`setup_cloth_with_pin(obj, pin_group, stiffness)`、`step_simulation_bounded(start_frame, end_frame, max_ms=10000)`；最多推进 **250 帧 / 10,000 ms**，返回实际 `frames`、`truncated`、`truncationReason` 与 `elapsedMs`；不烘焙磁盘缓存 |
-| `physics.create_cape` | `create_cape(body_obj, *, shoulder_width=None, length=None, thickness=0.006, softness=0.65, mass=0.35, columns=17, rows=25, settle_frames=24, max_ms=10_000, clearance=0.004, name='Cape')` 返回独立 MESH 披风，顶行 `PIN_Collar` 钉住，推进模拟后保留 CLOTH/SOLIDIFY，已有 Rig 在 CLOTH 前复用；输入为 Object 模式单个网格。距离为世界米，`shoulder_width` 实际为半宽（省略取肩锚点间距或身体宽度 × 0.72），长度省略取身体高度 × 0.46；`softness` 为 `[0,1]`，`mass` 为正 kg，网格各向至少 3、乘积 ≤20,000。默认 6mm 厚度的 Rest 形态有垂坠且非平面，但上缘有皱褶脊、整体偏帐篷状（tent-like）；与身体仍有 12 对 BVH 相交，源于钉住的 row 0 与下垂 78–92mm 的自由行折痕切入上背/斜方肌，当前无参数可消除。SOLIDIFY 固定 `use_even_offset=False`，厚度 5.999890–6.000092mm（改为 True 会产生约 240.8mm 尖峰），顶边中面距肩 3.97–4.03mm，求值后 1 组件、0 非流形边；这些指标不保证零相交。需要零相交时自行建模并配置过渡行、渐变 pin 与身体碰撞后做布料模拟，逐帧以 BVH + signed distance 复验；详见[披风参数与边界](blender-agent.md#自由垂坠披风physicscreate_cape)。 |
+| `physics.create_cape` | `create_cape(body_obj, *, shoulder_width=None, length=None, thickness=0.006, softness=0.65, mass=0.35, columns=17, rows=41, settle_frames=24, max_ms=10_000, clearance=0.004, name='Cape')` 返回独立 MESH 披风，顶行 `PIN_Collar` 钉住，推进模拟后保留 CLOTH/SOLIDIFY，已有 Rig 在 CLOTH 前复用；输入为 Object 模式单个网格。距离为世界米，`shoulder_width` 实际为半宽（省略取肩锚点间距或身体宽度 × 0.72），长度省略取身体高度 × 0.46；`softness` 为 `[0,1]`，`mass` 为正 kg，网格各向至少 3、乘积 ≤20,000。默认厚度为 6mm，SOLIDIFY 固定 `use_even_offset=False`；pin 权重按 `1 / 0.75 / 0.5 / 0.25` 渐变释放（小网格保留自由下摆），随后三行额外未 pin 的行贴合背部并平滑过渡到自由面。默认 41 行在过渡区集中采样，固定列相位褶皱提供纵向静止引导，拟合间隙包含半个 SOLIDIFY 厚度。这些几何与求解器设置不保证视觉效果或零相交；真实 BVH 相交对数，以及横向卷边、中央暗缝是否消失，尚未在真机验证。需要零相交时自行调整或重建肩部过渡拓扑，配置 pin 与身体碰撞后做布料模拟，对 Rest 和目标动作帧逐帧以世界空间求值后 BVH + signed distance 复验并检查渲染；详见[披风参数与边界](blender-agent.md#自由垂坠披风physicscreate_cape)。 |
 | `texture` | `bake_procedural_pbr(obj, size=1024, channels=('BASE_COLOR','ROUGHNESS','NORMAL'))`；尺寸 16–8192，按请求烘焙三通道到内存 packed Image 并重接对应 Principled 输入，不写磁盘；未请求的 lobe 保留，跨 `.glb` 仍有 Sheen/linked Coat 表达损失，资产输出仍经工程工具 |
 | `lookdev` | `frame_camera(targets, *, azimuth_deg=35.0, elevation_deg=22.0, fill_ratio=0.65, lens=50.0, name='LookdevCamera')` 按世界 AABB 对准并集目标；`setup_lighting(targets, *, mood='studio', key_energy=None, environment_strength=0.6)` 复用 Key/Fill/Rim AREA 灯并按尺度布局；`clean_world_bg(color=(0.14,0.14,0.16), strength=0.6)` 设置 `V7LookdevWorld`。相机填充比例、仰角、灯光 mood 和颜色/能量均做有限值校验，目标必须有正尺寸包围盒。 |
+| `mesh_asset` | 外部网格的 `normalize_external_mesh`、`remesh_decimate`、`smart_uv_rebuild`、`bake_maps`、`project_views_bake`；保留多部件父子层级，UV/烘焙仍需按返回 warnings 和实际贴图复核 |
+| `human_rig_motion` | `parse_smplh_npz`、`build_armature_from_motion`、`align_mesh_to_rig`；SMPL-H 52 关节动作接续，不含模型权重或 betas/gender 人体推理 |
+| `scene_spatial_ref` | `apply_intrinsics_to_camera`、`build_ground_from_depth`、`build_anchor_proxy_boxes`；归一化内参、深度与世界锚点，`world = source × scale_factor`，不自动猜测 MoGe 倍率 |
+| `cloth_collision` | `build_occluded_vertex_group`、`apply_mask_modifier`、`transfer_weights_corrective_smooth`、`bvh_between_meshes`；遮罩、权重传递及求值后双网格 BVH/signed distance，自碰撞须另测 |
+
+接续前先复核工作区 manifest 的 `qa_preview`，四类条目、标准 NPZ、尺度校正与可解服装验收见[外置 AI 资产交接](external-ai-assets.md)；参数示例在内置 model-editing Workflow。已有常驻 Blender 实例需启动新实例才会导入这些模块，手册文本更新本身无需重启。
 
 `physics.step_simulation_bounded` 在帧间检查软超时，单次 Blender 求值不能被立即打断；实际耗时可能越过截止点，须以返回帧列表和截断原因判断覆盖范围。`character.humanoid_blockout` 仅提供比例白模，应继续完成细化、拓扑和绑定，不能直接当作人物成品。`anim.sample_pose_frames` 最多接受 1000 个帧，转台相机帧数为 2–10000；工具侧动画查询另有 32 帧入口上限。
 
@@ -269,7 +275,7 @@ result = {"bbox": kit.qa.world_bbox(body), "grounded": kit.qa.check_grounded(bod
 
 | 边界 | 规则 |
 | --- | --- |
-| import 白名单 | `bpy`、`bmesh`、`mathutils`、`math`、`random`、`statistics`、`itertools`、`functools`、`collections`、`dsh_blender_kit` 及其 `geo`/`character`/`material`/`uv`/`qa`/`gn`/`anim`/`physics`/`texture`/`lookdev`；拒绝相对、星号和私有 import |
+| import 白名单 | `bpy`、`bmesh`、`mathutils`、`math`、`random`、`statistics`、`itertools`、`functools`、`collections`、`dsh_blender_kit` 及其 `geo`/`character`/`material`/`uv`/`qa`/`gn`/`anim`/`physics`/`texture`/`lookdev`/`mesh_asset`/`human_rig_motion`/`scene_spatial_ref`/`cloth_collision`；拒绝相对、星号和私有 import |
 | 允许语法 | 普通表达式、赋值、容器、切片、推导式、循环、条件、函数、lambda、异常处理和上下文管理；未列入 AST 白名单的语法被拒绝 |
 | 执行与反射 | 禁止 `exec`、`eval`、`compile`、`__import__`、反射 helper、双下划线名称和私有属性；取别名也不能获得禁用能力 |
 | 文件与进程 | 禁止任意文件、网络、进程访问与 Blender 文件读写入口；保存、打开、导入、导出和渲染输出通过受控工具完成 |
