@@ -2422,6 +2422,37 @@ export function isBlankPageUrl(value) {
   return !value || /^(about:blank|data:|blob:|javascript:)/i.test(String(value));
 }
 
+/**
+ * Is this failure the **target policy** refusing an address, as opposed to an internal failure?
+ *
+ * The popup admission path reports "target forbidden" to the panel, so an unexpected internal
+ * error must not be dressed up as a policy refusal: that once hid a real bug (a reference to a
+ * not-yet-created object) behind a plausible "the site wanted to open a forbidden address"
+ * message, and the site was blamed for a defect of ours. Only the classified *address* refusals
+ * are a policy answer; anything else is re-thrown and surfaces as "initialize-failed".
+ */
+function isTargetPolicyRefusal(error) {
+  return error instanceof BrowserError
+    && (error.code === 'INVALID_ARGUMENT' || error.code === 'NAV_FAILED');
+}
+
+/**
+ * The private ranges a child of `parent` will hold **the moment it is born**.
+ *
+ * This is the single source of truth for the inheritance rule, shared by the popup admission
+ * pre-check (which runs *before* the child exists, and therefore cannot read the child's own set)
+ * and `Runtime.inheritConsentFrom` (which copies them into the child). Sharing it is the point:
+ * the pre-check must ask exactly the question the child will be answered with, otherwise a popup
+ * to a granted range would be refused before the child could ever use the grant.
+ *
+ * The parent's inheritance flag decides: off (the default) means the child starts empty and asks
+ * about private ranges on its own; on means the child starts with a copy of the parent's grants.
+ */
+function inheritedConsentRanges(parent) {
+  if (!parent || parent.inheritConsentToChildren !== true) return new Set();
+  return new Set(parent.allowedPrivateRanges || []);
+}
+
 export class BrowserHost {
   constructor(log, options = {}) {
     this.log = log;
@@ -3208,8 +3239,15 @@ export class BrowserHost {
       // HTTP(S) page within a bounded settle window, otherwise it is blocked as before.
       let blankFirst = false;
       if (url) {
-        try { await validateTarget(url, { origins: [...parent.origins], allowedRanges: child.allowedPrivateRanges }); }
-        catch {
+        try { await validateTarget(url, { origins: [...parent.origins], allowedRanges: inheritedConsentRanges(parent) }); }
+        catch (error) {
+          // Only an *address* refusal is a policy answer. An internal failure here (a bug in this
+          // file) must not be reported as "the site wanted to open a forbidden address": that
+          // blames the site for our defect and hides it behind a plausible message.
+          if (!isTargetPolicyRefusal(error)) {
+            reason = 'initialize-failed';
+            throw error;
+          }
           reason = 'target-forbidden';
           this.#blockPopup(browserCdp, targetId, sessionId, { parentEntry, reason, openEventId });
           return;
@@ -3267,7 +3305,11 @@ export class BrowserHost {
       // Validate the document the child actually landed on (not only the declared intent): a
       // blank-first window may redirect anywhere after resume.
       try { await validateTarget(firstDocument, { origins: [...parent.origins], allowedRanges: child.allowedPrivateRanges }); }
-      catch {
+      catch (error) {
+        if (!isTargetPolicyRefusal(error)) {
+          reason = 'initialize-failed';
+          throw error;
+        }
         reason = 'target-forbidden';
         throw new BrowserError('POPUP_UNSUPPORTED', 'popup 的首个文档不在允许范围');
       }
@@ -8374,9 +8416,10 @@ export class Runtime {
    * that never opted in passes nothing, which is the default posture.
    */
   inheritConsentFrom(parent) {
-    if (!parent || parent.inheritConsentToChildren !== true) return [];
     const inherited = [];
-    for (const range of parent.allowedPrivateRanges || []) {
+    // The same helper the popup pre-check uses: one rule, one implementation, no drift between
+    // "what the child will be allowed" and "what the child actually got".
+    for (const range of inheritedConsentRanges(parent)) {
       this.allowedPrivateRanges.add(range);
       inherited.push(range);
     }

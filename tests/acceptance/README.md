@@ -16,6 +16,8 @@ node tests/acceptance/devtools-gui.mjs     # DevTools 独立窗口私有隔离 D
 node tests/acceptance/canvas-wheel.mjs     # 私有隔离 DSH：canvas 滚轮消费/blank/命中/p=q+O/A2 瞬态（自带实例）
 node tests/acceptance/popup-tabs.mjs       # 私有隔离 DSH：内部标签页/target=_blank/关闭回收/Agent primary（自带实例）
 node tests/acceptance/p0e-multitab.mjs     # P0-E Host：per-tab BUSY、browser_tabs、容量、T2 ref
+node --test tests/acceptance/popup-consent-inheritance.test.mjs # 弹窗接管前置校验：合法弹窗被接管、非法弹窗仍被拦、授权继承语义
+node --test tests/acceptance/web-address-consent.mjs           # 私网网段逐次征得人类同意（授权/拒绝/硬段/继承）
 node tests/acceptance/p0e-multitab-gui.mjs # P0-E GUI：双 Agent 选页、active 状态、BUSY、+
 node --test tests/network-p0.test.mjs      # 网络 P0 纯算法/FS 单测（U 类，另被 network-p0.mjs 合并到同一批 C 号）
 node tests/acceptance/workspace-isolation.test.mjs
@@ -46,6 +48,8 @@ Chromium 默认 `/opt/google/chrome/chrome`（两套套件相同）；显式 `DS
 | [canvas-wheel.mjs](canvas-wheel.mjs) | **Canvas 滚轮与命中 GUI 验收**：自启私有隔离 DSH + 长页 fixture；O=0/± 的内容/blank wheel、宿主/舞台滚动链不变、`p=q+O`≤1px、目标页 trusted 事件、点击只增目标按钮、A2 瞬态 maxDeviation/extraBlank=0；barrier/seed 实时帧与 BUSY 注入按 NOT_RUN。 |
 | [popup-tabs.mjs](popup-tabs.mjs) | **内部标签页 GUI 验收**：自启私有隔离 DSH + target=_blank/noopener/window.open/自动 popup fixture；单标签时标签栏可见且开关可收起/展开、`+` 只在栏内、新标签 active、原 A 保留、A/B 切换与独立历史、B active 点击命中、开关在标注左侧、关闭 child 回收、非法/无 ticket/超限阻断、Agent `browser_state` 仍 primary；跨 workspace/刷新/lease 竞态按 NOT_RUN。 |
 | [p0e-multitab.mjs](p0e-multitab.mjs) | **P0-E Host 验收**：fake ctx + 真实 Chromium；36 工具与 `browser_tabs` schema、A/B selectedTab 并行、同 tab BUSY、list/current/select/open/close、4 tab/TAB_LIMIT、primary cold 不级联、T2 ref 全局唯一、跨 workspace TAB_NOT_FOUND。 |
+| [popup-consent-inheritance.test.mjs](popup-consent-inheritance.test.mjs) | **弹窗接管前置校验**：真实插件 + 真实 Chromium + 真人路径 CDP 点击；合法目标的 `target=_blank` 弹窗必须被接管成 `gui-popup` 子标签页（不再被误拦成 `target-forbidden`）、非法目标（云元数据地址）仍被拦且不建标签页、前置校验与子页继承一致（勾选继承则子页能开已授权私网地址，不勾选则仍被拦）。 |
+| [web-address-consent.mjs](web-address-consent.mjs) | **私网网段逐次征得人类同意**：只放行被问到的网段、硬段不可授权、授权不跨实例、继承由人决定（默认不继承、勾选才继承、拷贝非共享、已存在的子页不追溯补上）。 |
 | [p0e-multitab-gui.mjs](p0e-multitab-gui.mjs) | **P0-E GUI 验收**：私有隔离 DSH + 双 Agent session + 真实 GUI；GUI active 独立、左下状态只跟 active、Agent 占 active 时预览但 `/input` BUSY、`+` 唯一入口、4 tab 提示；多面板/SSO/刷新按 NOT_RUN。 |
 | [workspace-isolation-3081.mjs](workspace-isolation-3081.mjs) | 真实 3081：注册 workspace session scope、scoped HTTP/WS（真实 headless Chrome 页面内带 cookie）、A/B frame/close/recent binding、loaded build/PID/home 证据。 |
 | [gui-workspace-3081.mjs](gui-workspace-3081.mjs) | 真实 3081 GUI：创建两个注册工作区/会话，main MoreRow 捕获与右栏 session scope、A/B/A 请求/WS/frame 不串、隐藏右栏停播。 |
