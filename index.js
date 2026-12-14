@@ -692,7 +692,11 @@ export function apply(ctx) {
     },
     canStartDiagnostic: () => blenderDisabledMessage() === null,
     getArtifactStore: () => blenderArtifactStore, getSpecStore: () => blenderSpecStore,
-    capture: createBlenderCapture({ getViewport: () => blenderViewport, getArtifactStore: () => blenderArtifactStore }),
+    // 采集图与 Web 一致地交付给模型和会话卡片：附件服务在 apply 后段才注入，这里用 getter。
+    capture: createBlenderCapture({
+      getViewport: () => blenderViewport, getArtifactStore: () => blenderArtifactStore,
+      getAttachments: () => attachments,
+    }),
     resolveContext: async (exec = {}) => {
       if (!exec.agent?.id) return null;
       if (exec.meta?.tool) crossEnvironment.assertToolAllowed(exec.agent, exec.meta.tool);

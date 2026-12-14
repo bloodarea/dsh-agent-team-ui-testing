@@ -36,12 +36,18 @@
 | `blender_scene_query` | `query` | 必填 `kind`：`scene`、`hierarchy`、`object`、`mesh`、`material`、`modifier`、`uv`、`rig`、`nodes`、`animation`、`physics`、`full`；`ids` 按名称或稳定 ID 选对象，`fields` 投影，`limit`/`cursor` 分页；动画可传 `sampleFrames`；可选择原始或求值后网格、包含非托管对象 |
 | `blender_scene_apply` | `apply` | 必填 `targetId`、`generation`、`ops`；每项必填 `opId`、`args`，可选 `stepId`、`opVersion=1`；支持直接执行，或显式 `mode=plan` 后 `mode=apply`；包含受限 `script.exec` |
 | `blender_view` | `get`、`set`、`focus`、`preset`、`restore` | `set` 用 `changes` 设置 `workspace`、`shading`、`overlays`、`location`、`rotation`、`distance`、`projection`；`focus` 用 `targets`，`preset` 用 `preset` 和可选 `target`；`restore` 用 `view` 或检查点恢复视图 |
-| `blender_capture` | `capture` | 必填目标身份与 `source=live\|inspection_sheet\|render\|agentView\|humanView\|checkpoint`；`live`/`humanView` 取同屏画面，检查表用 `views`/`layout`/`shading`，渲染用 `engine`/`samples`/`resolution`；产物发布到 ArtifactStore |
+| `blender_capture` | `capture` | 必填目标身份与 `source=live\|inspection_sheet\|render\|agentView\|humanView\|checkpoint`；`live`/`humanView` 取同屏画面，检查表用 `views`/`layout`/`shading`，渲染用 `engine`/`samples`/`resolution`；产物发布到 ArtifactStore，并按 [采集图回显](#采集图回显) 附带一份图片 |
 | `blender_verify` | `verify` | 必填 `source=live\|checkpoint\|artifact`、`assertions`；产物源需 `artifactId` 与摘要，检查点源需 `checkpointId`；每条断言给出 `pass\|fail\|unknown`，证据不足不算通过 |
 | `blender_reference_analyze` | `analyze` | 必填 `references`，每个参考用 `sourceId` 加不可变产物及摘要，或图库身份；支持 `profile`、`regions`、`anchors`、`budget`，按可用 provider 返回能力与质量边界 |
 | `blender_spec_revision` | `create`、`get`、`commit` | `create` 接收 `scene`、`sceneJson` 或 `artifactId`；`get` 必填 `sceneId`，可选 `revision`；`commit` 接收 `patch` 或 `patchJson`，严格验证规格与补丁 |
 | `blender_spec_apply` | `apply` | 必填目标身份，输入 `scene` 或 `artifactId`；验证后编译为受控 op；支持直接 apply 和显式 plan/apply，显式计划不能绕过修订校验 |
 | `blender_job` | `status`、`result`、`cancel` | 必填 `jobId`；查询状态、读取终态结果或请求取消；取消请求不代表已提交的场景效果被撤销 |
+
+### 采集图回显
+
+`blender_capture` 与 Web 的截图工具一样，把采集到的 PNG 作为 `image` 内容块随工具结果交付：模型能直接看到画面，会话里的工具卡片显示缩略图（点击可放大：滚轮缩放、左键按住拖动、双击复位、`Esc` 或点背景关闭），完整 JSON 证据收在同级折叠里。原始证据仍以 ArtifactStore 的不可变产物为准，图片只是给模型和界面看的一份副本——附件服务不可用时静默降级为纯文本，`artifactId`、`sha256` 与尺寸照常返回。
+
+异步渲染（`async:true`，或渲染超过等待预算转为后台任务）在收据阶段还没有图，此时结果保持纯文本；`blender_job` 用 `result` 取回终态后，成功结果会带同一张图，进度查询、失败与取消不会。其余 Blender 工具不产出图片，结果仍是纯文本。
 
 Schema 中的 `lens`、`cameraId`、`padding` 等字段是否由当前视图内核处理，应以能力诊断与执行读回为准；不要把参数声明视为执行证据。工作区枚举为 `layout/modeling/sculpting/uv-editing/texture-paint/shading/animation/rendering/compositing`。含 `VIEW_3D` 的工作区（包括 `uv-editing`）返回完整且数值有限的 `rotation/location` 数组与 `distance/projection/shading/overlays`。`rendering/compositing` 没有 `VIEW_3D` 时，返回 `viewAvailable:false`、`viewWarning` 和 `warning`，并省略 `rotation/location/distance/projection/shading/overlays`，保留工作区和修订等元数据。调用方必须先看 `viewAvailable`，不要把缺失字段补成零值或含 null 的数组。
 

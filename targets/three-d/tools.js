@@ -446,8 +446,62 @@ function composeInspectionSheet(frames, labels, layout, shading) {
   return { png: encodeRgbaPng(width, height, pixels), width, height, layout, views };
 }
 
+/* ----------------------------------------------------------------------------------------------------
+ * 已发布采集图的附件引用。
+ *
+ * 采集值本身受 `additionalProperties: false` 的输出 schema 约束，塞不进附件字段；
+ * 而 render 只拿得到 (args, value)。所以附件引用按 artifactId 记在进程内的有界表里，
+ * render 用 value 里的 artifactId 回查。表只服务于“刚结束的这次调用/这个 job”，
+ * 不承担历史回放：历史卡片的图片来自会话里已经落盘的 content 块，重启后照样显示。
+ * ---------------------------------------------------------------------------------------------------- */
+const CAPTURE_ATTACHMENT_LIMIT = 32;
+const captureAttachments = new Map();
+
+/** 记住一次采集的附件引用，超出上限时丢最旧的，避免长时间运行后无界增长。 */
+function rememberCaptureAttachment(artifactId, attachment) {
+  if (typeof artifactId !== 'string' || !artifactId) return;
+  captureAttachments.delete(artifactId);
+  captureAttachments.set(artifactId, attachment);
+  while (captureAttachments.size > CAPTURE_ATTACHMENT_LIMIT) {
+    const oldest = captureAttachments.keys().next();
+    if (oldest.done) break;
+    captureAttachments.delete(oldest.value);
+  }
+}
+
+/**
+ * 把 Host 附件引用投影成纯 JSON 字段。
+ *
+ * Host 的值快照拒绝类实例与 getter-only 对象，所以这里逐字段取原始值；没有
+ * `attachmentId`（也没有验收 fake 提供的 `id`）就当作没有附件，宁可不显示图片。
+ */
+function projectCaptureAttachment(attachment) {
+  if (!attachment || typeof attachment !== 'object') return undefined;
+  const pick = key => (attachment[key] === undefined ? undefined : attachment[key]);
+  const projected = {
+    id: pick('id'), attachmentId: pick('attachmentId'), mediaType: pick('mediaType'),
+    bytes: pick('bytes'), width: pick('width'), height: pick('height'), name: pick('name'),
+    originalDimensions: pick('originalDimensions'), sha256: pick('sha256'),
+  };
+  // 工具结果要求无损 JSON：`undefined` 字段会以 "non-lossless JSON" 被拒，
+  // 所以只保留真正有值的字段（与 Web 侧 losslessJson 的效果一致）。
+  for (const key of Object.keys(projected)) {
+    if (projected[key] === undefined) delete projected[key];
+  }
+  return projected.attachmentId || projected.id ? projected : undefined;
+}
+
+/** 采集值里可用于回查附件的 artifactId：同步采集在 data 上，任务结果在 data.result 上。 */
+function captureArtifactIdOf(value) {
+  const data = value && typeof value === 'object' ? value.data : undefined;
+  if (!data || typeof data !== 'object') return undefined;
+  if (typeof data.artifactId === 'string') return data.artifactId;
+  const result = data.result;
+  return result && typeof result === 'object' && typeof result.artifactId === 'string' ? result.artifactId : undefined;
+}
+
 /** Publish a frame from the already-bound workspace instance as immutable evidence. */
-export function createBlenderCapture({ getViewport, getArtifactStore }) {
+export function createBlenderCapture({ getViewport, getArtifactStore, getAttachments }) {
   return async (args, context, exec) => {
     const source = args.source === 'agentView' || args.source === 'humanView' ? 'live' : args.source;
     if (!['live', 'inspection_sheet', 'render'].includes(source)) fail('CAPABILITY_UNAVAILABLE', `Capture source ${args.source} is not connected.`);
@@ -567,6 +621,18 @@ export function createBlenderCapture({ getViewport, getArtifactStore }) {
         return request.workspaceId === context.workspaceKey && request.actor === context.owner;
       },
     });
+    // 图片交付：附件只是“给模型和卡片看的一份副本”，原始证据仍以 ArtifactStore 为准。
+    // 附件服务缺失或保存失败时静默降级为纯文本结果，不影响采集本身已经提交的产物。
+    try {
+      const attachments = getAttachments?.();
+      if (attachments && typeof attachments.saveImage === 'function') {
+        const saved = await attachments.saveImage({
+          data: png, mediaType: 'image/png', name: `blender-capture-${published.artifactId}.png`,
+        });
+        const attachment = projectCaptureAttachment(saved);
+        if (attachment) rememberCaptureAttachment(published.artifactId, attachment);
+      }
+    } catch { /* 降级为纯文本：artifactId/sha256 仍然完整返回 */ }
     return { artifactId: published.artifactId, sha256: published.sha256, mediaType: 'image/png', width: outputWidth, height: outputHeight,
       ...(workspace ? { workspace } : {}), ...(shading ? { shading } : {}),
       ...(shadingUnavailable ? { shadingUnavailable: true, limitations: ['no VIEW_3D region: shading is not observable in this workspace'] } : {}),
@@ -575,9 +641,9 @@ export function createBlenderCapture({ getViewport, getArtifactStore }) {
 }
 
 /** Tool fields are supplied only by the schema SSOT; this module owns behavior, not a second schema. */
-export function createBlenderTools({ getViewport, coordinator, resolveContext, getDisclosure = () => null, specStore = null, artifactStore = null, getSpecStore = () => specStore, getArtifactStore = () => artifactStore, referenceAnalyze = null, verify = null, capture = null, job = null, jobStore = createBlenderJobStore() } = {}) {
+export function createBlenderTools({ getViewport, coordinator, resolveContext, getDisclosure = () => null, specStore = null, artifactStore = null, getSpecStore = () => specStore, getArtifactStore = () => artifactStore, getAttachments = () => undefined, referenceAnalyze = null, verify = null, capture = null, job = null, jobStore = createBlenderJobStore() } = {}) {
   const plans = new Map();
-  const captureService = capture ?? (getArtifactStore() ? createBlenderCapture({ getViewport, getArtifactStore }) : null);
+  const captureService = capture ?? (getArtifactStore() ? createBlenderCapture({ getViewport, getArtifactStore, getAttachments }) : null);
   const jobRuns = new Map();
   async function runJob({ name, action, args, context, exec, operation, resultOf = value => value, finished = () => {} }) {
     if (!jobStore) fail('CAPABILITY_UNAVAILABLE', 'Long operations require a job registry.');
@@ -1407,6 +1473,20 @@ export function createBlenderTools({ getViewport, coordinator, resolveContext, g
     }
     return unavailable(name, action);
   }
+  /**
+   * 采集图跟随工具结果一起交付：能回查到附件时先给 `image` 块，随后仍是原样的 JSON。
+   *
+   * 只对 `blender_capture` 与 `blender_job` 生效——其余 Blender 工具不产出图片，保持
+   * 纯文本；`blender_job` 的进度查询、失败、取消，以及非渲染任务都没有附图可查，
+   * 自然退回纯文本。收据（queued）阶段图片还没产生，也不伪造。
+   */
+  const renderToolValue = (name, value) => {
+    const text = { type: 'text', text: JSON.stringify(value) };
+    if (name !== 'blender_capture' && name !== 'blender_job') return [text];
+    const artifactId = captureArtifactIdOf(value);
+    const attachment = artifactId === undefined ? undefined : captureAttachments.get(artifactId);
+    return attachment === undefined ? [text] : [{ type: 'image', attachment }, text];
+  };
   return toolDefinitions.map(definition => ({ ...definition, parameters: hostParameters(definition.parameters), output: { schema: hostSchema(definition.outputSchema),
-    render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] }, execute: (args, exec) => execute(definition.name, args, exec).catch(error => { throw mappedError(error); }) }));
+    render: (_args, value) => renderToolValue(definition.name, value) }, execute: (args, exec) => execute(definition.name, args, exec).catch(error => { throw mappedError(error); }) }));
 }
