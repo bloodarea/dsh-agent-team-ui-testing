@@ -106,12 +106,14 @@ DSH Agent / Agent Team
 
 ## 外部 DevTools
 
-面板的「更多 → 打开调试工具」直接加载 Chrome 自带的 DevTools 前端，连接当前 Runtime 的 page target。它不经过插件工具、串行队列或 single-owner lease：按工作区选择 target 是**路由正确性**，不是 CDP 权限隔离。
+面板的「更多 → 打开调试工具」在浮层中加载 Chrome 自带的 DevTools 前端。iframe 随当前标签页的 Runtime 和 page target 更新。没有选中标签页时，浮层移除 iframe 并显示空态。CDP 直连独立于插件工具、串行队列与 single-owner lease。
 
 - Host 为每次 Chromium 启动选择一个 loopback 端口，显式传 `--remote-debugging-port` 与精确的 `--remote-allow-origins=http://127.0.0.1:<port>`；不使用通配 Origin。
 - 就绪判据是 IPv4 `/json/version` 与本次子进程 stderr 报出的 browser 端点身份一致；端口竞争、仅 IPv6 或身份不符会在预算内换端口重试。
 - 认证 scoped GUI 的 `ui.devtools` 提供 `{available,url,pageGeneration,reason}`；`state()`、`browser_state`、工具值、metrics 与日志都不含该 URL。
-- 仅支持 GUI 与 DSH 同机、经 loopback 访问；远程 GUI、非 Chromium 浏览器和旧版 Chrome 未承诺。
+- 客户端校验 Host 提供的 inspector URL 后，使用同一个 WebSocket 目标加载 Chromium 的 `devtools_app.html`。这个入口让开发者工具占满浮层，网页预览由调试视图提供。
+- 支持协作菜单的 Host 在单独的 loopback 端口提供 Chrome 本地资源和菜单模块。经过认证的 GUI 为当前标签页与文档取得入口，再通过单独的 MessagePort 接收菜单引用。Host 核对文档并读取元素定位数据，客户端将引用追加到当前会话草稿。
+- GUI 与 DSH 需同机。桌面壳使用 `dsh-app://app`，浏览器版 GUI 使用 loopback HTTP(S) 地址。DevTools iframe 始终向 Chromium 的 loopback 端口发起连接。
 
 ## 数据流
 

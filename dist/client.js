@@ -260,7 +260,7 @@ window.__ModuleLoader__.load({
               frameMetaRef.current.delete(previous);
             }, 2000);
           },
-          onState(state) { if (mounted) ingestHostState(state); },
+          onState(state) { if (mounted && scopeRef.current === scopeNow) ingestHostState(state); },
           onTransport(kind) { if (mounted) setTransportKind(kind); },
           onSeedStatus(status) {
             if (!mounted) return;
@@ -285,16 +285,17 @@ window.__ModuleLoader__.load({
           const generation = requestGenerationRef.current;
           try {
             const state = await getHost('/state', scopeNow, controller.signal);
-            if (!cancelled && generation === requestGenerationRef.current) {
+            if (!cancelled && scopeRef.current === scopeNow && generation === requestGenerationRef.current) {
               // The transport needs the (redacted) url before the adopted seed context is published,
               // otherwise a URL change would key one seed request under the previous page.
               if (transportRef.current) transportRef.current.noteState({ url: state.url });
               ingestHostState(state);
             }
           } catch (error) {
-            if (cancelled || (error && error.name === 'AbortError')) return;
+            if (cancelled || scopeRef.current !== scopeNow || (error && error.name === 'AbortError')) return;
             const code = error && error.code ? String(error.code) : '';
-            // A binding whose entry was evicted (idle close) must be re-resolved, not reused.
+            // A binding whose entry was evicted (idle close) must be dropped so the panel can
+            // select the primary view or resolve a fresh recent binding.
             if (scopeNow.kind === 'recent' && scopeNow.binding && /SCOPE_NOT_FOUND|BINDING/i.test(code)) {
               discardBinding(scopeNow.binding);
             }
@@ -472,7 +473,7 @@ window.__ModuleLoader__.load({
       const signal = options && options.signal;
       const response = await fetch(HOST_BASE + '/' + op, {
         method: 'POST',
-        headers: Object.assign({ 'content-type': 'application/json' }, scopeHeaders(scope)),
+        headers: Object.assign({ 'content-type': 'application/json' }, scopeHeaders(scope), options?.headers),
         credentials: 'same-origin',
         body: JSON.stringify(body || {}),
         signal,
@@ -626,20 +627,18 @@ window.__ModuleLoader__.load({
       console.warn('ui-testing: Host does not expose workspace scope; the panel is using the shared legacy browser (no workspace isolation).');
     }
 
-    /** True when this GUI is served from the user's own loopback (v1 direct-CDP limitation). */
-    function guiHostIsLoopback() {
-      try {
-        const host = String(window.location.hostname || '').toLowerCase();
-        return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
-      } catch (error) {
-        return false;
-      }
+    /** The desktop shell and loopback Web GUI can reach the local Chromium inspector. */
+    function guiCanLoadDevtools() {
+      const { protocol, hostname, port } = window.location;
+      if (protocol === 'dsh-app:') return hostname === 'app' && port === '';
+      return (protocol === 'http:' || protocol === 'https:')
+        && ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
     }
 
     /**
-     * Strict validation of the Host-provided DevTools popup URL (docs/internal/devtools-popup.md §5).
+     * Strict validation of the Host-provided DevTools iframe URL.
      *
-     * The URL is the only thing this panel navigates an external window to, so it accepts exactly:
+     * The iframe accepts exactly:
      * http, 127.0.0.1, a valid explicit port, `/devtools/inspector.html`, one `ws` query whose
      * decoded value is the same host:port and `/devtools/page/<id>`. Credentials, fragments,
      * extra parameters and any other scheme/host are refused (null) instead of normalised.
@@ -847,6 +846,7 @@ window.__ModuleLoader__.load({
         text: pickCollapseText(source.text) || null,
         textTruncated: source.textTruncated === true,
         textLength: finite(source.textLength),
+        ...(source.html && typeof source.html === 'object' && { html: source.html }),
       };
     }
     /** 定位标识：degraded selector 不作为引用名（它不是唯一定位器）。 */
@@ -887,6 +887,7 @@ window.__ModuleLoader__.load({
       const rect = payload.rect || {};
       lines.push('rect(文档坐标): x=' + pickNumberText(rect.x) + ', y=' + pickNumberText(rect.y)
         + ', ' + pickNumberText(rect.width) + '×' + pickNumberText(rect.height));
+      if (payload.html) lines.push('html: ' + JSON.stringify(payload.html));
       if (payload.page && payload.page.url) lines.push('page: ' + payload.page.url);
       // 嵌套 frame 的 selector 只在那个 frame 的文档里有效：不写出来，模型会当成主文档选择器。
       if (payload.frame && payload.frame.url) lines.push('frame: ' + payload.frame.url + '（selector 在该 frame 文档内有效）');
@@ -933,6 +934,41 @@ window.__ModuleLoader__.load({
      * 返回 { ok:false, reason }，由调用方降级为纯文本块，绝不静默丢失元素或伪造成功。
      */
     function pickInsertElementChip(sessionId, payload) {
+      const ref = elementRefEncode(payload);
+      const insert = elementRefInsertFor(ref);
+      const result = appendComposerReference(sessionId, insert);
+      if (!result.ok) return result;
+      elementRefs.lastSessionId = String(sessionId);
+      if (typeof window !== 'undefined' && window.__UTB_TEST_HOOKS__ === true) {
+        window.__UTB_ELEMENT_REF_LAST__ = {
+          ref,
+          label: pickElementChipLabel(payload),
+          clipboardText: pickElementClipboardText(payload),
+          modelText: pickElementModelText(payload),
+          payload,
+        };
+        window.__UTB_ELEMENT_SOURCE_HOOK__ = {
+          registered: elementRefs.sourceRegistered,
+          name: ELEMENT_REF_SOURCE,
+          candidates: (query) => elementRefCandidates(elementRefs.lastSessionId, query),
+          insertFor: (ref) => elementRefInsertFor(ref),
+          serialize: (ref) => {
+            const decoded = elementRefDecode(ref);
+            return decoded ? pickElementModelText(decoded) : null;
+          },
+          lastSessionId: elementRefs.lastSessionId,
+          insertShape: { source: insert.source, label: insert.label, clipboardText: insert.clipboardText },
+          textRule: { registered: elementTextRuleState.registered, slotRegistered: elementTextRuleState.slotRegistered },
+          matchText: (text, from) => {
+            const match = elementTextBlockMatch(text, from);
+            return match ? { id: match.id, start: match.start, end: match.end, data: match.data } : null;
+          },
+        };
+      }
+      return result;
+    }
+
+    function appendComposerReference(sessionId, insert) {
       const sid = String(sessionId || '');
       if (!sid) return { ok: false, reason: 'no-session' };
       // Test-only seam (both globals must be enabled by the acceptance page): exercise the
@@ -967,8 +1003,6 @@ window.__ModuleLoader__.load({
         return { ok: false, reason: 'unavailable' };
       }
       if (state.phase !== 'plain' && state.phase !== 'claimed') return { ok: false, reason: 'busy' };
-      elementRefs.lastSessionId = sid;
-      const ref = elementRefEncode(payload);
       // `InputState.draft` is the clipboard projection: every chip expands to its clipboardText
       // there, while the editor's detect projection holds ONE placeholder per chip. Insert at the
       // END of the detect projection so a draft that already contains @ references still maps.
@@ -981,40 +1015,12 @@ window.__ModuleLoader__.load({
       const span = { start: detectEnd, end: detectEnd, draftRev: state.draftRev };
       let applied = false;
       try {
-        applied = face.insertReference(elementRefInsertFor(ref), span);
+        applied = face.insertReference(insert, span);
       } catch {
         applied = false;
       }
       if (!applied) return { ok: false, reason: 'blocked' };
       try { if (typeof face.focus === 'function') face.focus(); } catch { /* focus is best-effort */ }
-      if (typeof window !== 'undefined' && window.__UTB_TEST_HOOKS__ === true) {
-        const insert = elementRefInsertFor(ref);
-        window.__UTB_ELEMENT_REF_LAST__ = {
-          ref,
-          label: pickElementChipLabel(payload),
-          clipboardText: pickElementClipboardText(payload),
-          modelText: pickElementModelText(payload),
-          payload,
-        };
-        // Same code paths the @ menu source uses (candidates / onPick / codec.serialize).
-        window.__UTB_ELEMENT_SOURCE_HOOK__ = {
-          registered: elementRefs.sourceRegistered,
-          name: ELEMENT_REF_SOURCE,
-          candidates: (query) => elementRefCandidates(elementRefs.lastSessionId, query),
-          insertFor: (ref) => elementRefInsertFor(ref),
-          serialize: (ref) => {
-            const decoded = elementRefDecode(ref);
-            return decoded ? pickElementModelText(decoded) : null;
-          },
-          lastSessionId: elementRefs.lastSessionId,
-          insertShape: insert ? { source: insert.source, label: insert.label, clipboardText: insert.clipboardText } : null,
-          textRule: { registered: elementTextRuleState.registered, slotRegistered: elementTextRuleState.slotRegistered },
-          matchText: (text, from) => {
-            const match = elementTextBlockMatch(text, from);
-            return match ? { id: match.id, start: match.start, end: match.end, data: match.data } : null;
-          },
-        };
-      }
       return { ok: true };
     }
     /**
@@ -1085,7 +1091,7 @@ window.__ModuleLoader__.load({
     /* ---- 聊天记录里的元素块：折叠为同样的 @ 元素引用 chip（显示 ≠ 原始文本） ------------- */
     const ELEMENT_TEXT_RULE_ID = 'ui-element';
     const ELEMENT_TEXT_BLOCK_PREFIX = '[调试视图元素] ';
-    const ELEMENT_TEXT_BLOCK_LINE = /^(?:selector|role|rect\(文档坐标\)|page|outerHTML):/u;
+    const ELEMENT_TEXT_BLOCK_LINE = /^(?:selector|role|rect\(文档坐标\)|html|page|outerHTML):/u;
     const elementTextRuleState = { registered: false, slotRegistered: false };
 
     /**
@@ -1283,6 +1289,86 @@ window.__ModuleLoader__.load({
     }
     /* ---- end pick pure helpers ---- */
     /** P0-D annotation layer: SVG namespace for the imperative draft node. */
+    const NETWORK_REF_SOURCE = 'ui-network-request';
+    const NETWORK_REF_PREFIX = '[Chrome DevTools 网络请求]\n';
+    const NETWORK_REF_END = '\n[/Chrome DevTools 网络请求]';
+    let networkReferenceRegistered = false;
+
+    function networkReferenceLabel(request) {
+      const url = new URL(request.url);
+      const label = `${request.method} ${url.host}${url.pathname}${request.status ? ` · ${request.status}` : ''}`;
+      return label.length <= 68 ? label : label.slice(0, 67) + '…';
+    }
+
+    function networkReferenceText(request) {
+      return NETWORK_REF_PREFIX + JSON.stringify(request, null, 2) + NETWORK_REF_END;
+    }
+
+    function insertNetworkReference(sessionId, request) {
+      if (!networkReferenceRegistered) return { ok: false, reason: 'unavailable' };
+      const label = networkReferenceLabel(request);
+      return appendComposerReference(sessionId, { source: NETWORK_REF_SOURCE,
+        ref: elementRefEncode(request), label, clipboardText: '@' + label });
+    }
+
+    function networkReferenceMatch(text, from) {
+      const start = text.indexOf(NETWORK_REF_PREFIX, from);
+      if (start < 0) return undefined;
+      const suffix = text.indexOf(NETWORK_REF_END, start + NETWORK_REF_PREFIX.length);
+      if (suffix < 0) return undefined;
+      try {
+        const request = JSON.parse(text.slice(start + NETWORK_REF_PREFIX.length, suffix));
+        return { id: NETWORK_REF_SOURCE, start, end: suffix + NETWORK_REF_END.length,
+          data: { label: networkReferenceLabel(request) } };
+      } catch { return undefined; }
+    }
+
+    function NetworkReferenceTextNode({ raw, node }) {
+      return h('details', { className: 'utb-network-reference' },
+        h('summary', null, node.data.label), h('pre', null, raw));
+    }
+
+    function registerNetworkReference(ctx) {
+      function registerSource(host) {
+        if (networkReferenceRegistered) return;
+        const triggers = host.get('inputTriggers');
+        if (!triggers?.registerSource) return;
+        const dispose = triggers.registerSource({
+          name: NETWORK_REF_SOURCE, trigger: '@',
+          async candidates() { return []; },
+          onPick() { return undefined; },
+          codec: {
+            clipboardText(ref) {
+              const request = elementRefDecode(ref);
+              return request ? '@' + networkReferenceLabel(request) : ref;
+            },
+            async serialize(ref) {
+              const request = elementRefDecode(ref);
+              if (!request) throw new Error('无法读取网络请求引用');
+              return networkReferenceText(request);
+            },
+          },
+        });
+        networkReferenceRegistered = true;
+        ctx.effect(() => () => { networkReferenceRegistered = false; dispose(); }, 'ui-testing: network request reference');
+      }
+      let transcriptRegistered = false;
+      function registerTranscript(host) {
+        if (transcriptRegistered) return;
+        const userText = host.get('uiConversation')?.userText;
+        if (!userText?.register) return;
+        const dispose = userText.register({ id: NETWORK_REF_SOURCE, order: 20, match: networkReferenceMatch });
+        transcriptRegistered = true;
+        ctx.effect(() => dispose, 'ui-testing: network request transcript');
+      }
+      ctx.slots.inject('conversation.user.text.node', function* () {
+        yield ctx.slots.register({ name: 'conversation.user.text.node', key: NETWORK_REF_SOURCE, priority: 100 }, NetworkReferenceTextNode);
+      });
+      for (const [service, register] of [['inputTriggers', registerSource], ['uiConversation', registerTranscript]]) {
+        try { ctx.inject([service], register); } catch { /* immediate registration below */ }
+        try { register(ctx); } catch { /* service not available */ }
+      }
+    }
     const CHAT_LINK_ADDRESS = 'dsh-resource://ui-testing/chat-link';
 
     function chatWebUrl(href) {
@@ -2296,8 +2382,6 @@ window.__ModuleLoader__.load({
 .utb-select-pop-item:hover { background: var(--dsw-alias-bg-layer-2); }
 .utb-select-pop-item[data-utb-select-item="active"] { background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-brand-primary); }
 .utb-select-pop-item[data-utb-select-item="disabled"] { color: var(--dsw-alias-label-secondary); opacity: .55; cursor: not-allowed; }
-/* 调试工具弹窗被拦截时的本地提示 + 可点击降级链接（不写 Runtime lastError）。 */
-.utb-tab-note a { color: var(--dsw-alias-brand-primary); text-decoration: underline; }
 /* Canvas 同步/输入本地提示：纯客户端状态，不写 Runtime lastError，不伪造 view revision。 */
 .utb-sync-retry { font: inherit; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); cursor: pointer; }
 /* 内部浏览器标签栏（同一个调试视图内，地址栏下方；仅由开关控制显隐，单标签也占行）。 */
@@ -2513,16 +2597,31 @@ window.__ModuleLoader__.load({
 @media (max-width: 560px) { .utb-file-dialog { width: calc(100vw - 16px); height: calc(100dvh - 24px); } .utb-file-preview { flex-basis: 135px; padding: 8px; } .utb-file-preview-caption { font-size: 11px; } .utb-file-columns, .utb-file-entry { grid-template-columns: minmax(0, 1fr) 58px; } .utb-file-entry-date, .utb-file-columns > button:nth-child(2) { display: none; } .utb-file-footer > button { flex-basis: 68px; } .utb-file-footer { gap: 6px; } }
 .utb-blender-display-bar { justify-content: safe flex-end; }
 .utb-blender-display-bar .utb-btn { flex: 0 0 auto; width: auto; padding-inline: 8px; font-size: 12px; white-space: nowrap; }
-.utb-blender-editor { position: fixed; width: min(380px, calc(100vw - 16px)); overflow: hidden; border: 1px solid var(--dsw-alias-border-l1, #454545); border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #262626); color: var(--dsw-alias-label-primary, #eee); box-shadow: 0 10px 28px #0006; font: 13px/1.5 system-ui, sans-serif; }
-.utb-blender-editor.is-content-sized { width: max-content; min-width: min(180px, calc(100vw - 16px)); max-width: calc(100vw - 16px); }
-.utb-blender-editor-bar { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding-left: 10px; background: var(--dsw-alias-bg-layer-1, #303030); cursor: grab; touch-action: none; user-select: none; }
-.utb-blender-editor-bar:active { cursor: grabbing; }
-.utb-blender-editor-close { align-self: stretch; width: 32px; padding: 0; border: 0; background: transparent; color: inherit; font: 20px/1 system-ui, sans-serif; cursor: pointer; }
-.utb-blender-editor-close:hover, .utb-blender-editor-close:focus-visible { background: var(--dsw-alias-bg-layer-3, #454545); }
+.utb-floating-window { position: fixed; width: min(380px, calc(100vw - 16px)); overflow: hidden; border: 1px solid var(--dsw-alias-border-l1, #454545); border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #262626); color: var(--dsw-alias-label-primary, #eee); box-shadow: 0 10px 28px #0006; font: 13px/1.5 system-ui, sans-serif; }
+.utb-floating-window.is-content-sized { width: max-content; min-width: min(180px, calc(100vw - 16px)); max-width: calc(100vw - 16px); }
+.utb-floating-window-bar { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding-left: 10px; background: var(--dsw-alias-bg-layer-1, #303030); cursor: grab; touch-action: none; user-select: none; }
+.utb-floating-window-bar:active { cursor: grabbing; }
+.utb-floating-window-close { align-self: stretch; width: 32px; padding: 0; border: 0; background: transparent; color: inherit; font: 20px/1 system-ui, sans-serif; cursor: pointer; }
+.utb-floating-window-close:hover, .utb-floating-window-close:focus-visible { background: var(--dsw-alias-bg-layer-3, #454545); }
+.utb-web-devtools { width: min(1024px, calc(100vw - 16px)); box-sizing: border-box; }
+.utb-devtools-status { color: var(--dsw-alias-label-secondary, #aaa); font-size: 12px; }
+.utb-devtools-header-actions { margin-inline: auto 6px; display: flex; align-items: center; gap: 8px; }
+.utb-devtools-consent-button { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--dsw-alias-border-l1, #454545); border-radius: 4px; background: var(--dsw-alias-bg-layer-2, #262626); color: inherit; font: inherit; font-size: 12px; white-space: nowrap; }
+.utb-devtools-consent-button:enabled { cursor: pointer; }
+.utb-devtools-consent-button:enabled:hover { background: var(--dsw-alias-bg-layer-3, #454545); }
+.utb-devtools-consent-button:disabled { opacity: 0.55; }
+.utb-devtools-consent-chevron { width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0; transform: translateY(-1px) rotate(45deg); }
+.utb-devtools-consent-button[aria-expanded="true"] .utb-devtools-consent-chevron { transform: translateY(1px) rotate(225deg); }
+.utb-network-reference { display: inline-block; max-width: 100%; vertical-align: baseline; }
+.utb-network-reference > summary { padding: 0 7px; border: 1px solid #80808059; border-radius: 6px; background: #80808029; cursor: pointer; }
+.utb-network-reference > pre { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.utb-web-devtools-frame, .utb-web-devtools-empty { display: block; width: 100%; height: min(42dvh, 54vw, calc(100dvh - max(50px, var(--utb-floating-window-anchor-top, 0px) + 40px))); box-sizing: border-box; }
+.utb-web-devtools-frame { border: 0; background: var(--dsw-alias-bg-base, #252525); }
+.utb-web-devtools-empty { display: grid; place-items: center; padding: 16px; color: var(--dsw-alias-label-secondary, #aaa); text-align: center; }
 .utb-blender-editor-frame { display: grid; justify-items: center; outline-offset: -2px; }
-.utb-blender-editor-frame img { display: block; max-width: 100%; max-height: calc(100dvh - max(62px, var(--utb-blender-editor-anchor-top, 0px) + 40px)); touch-action: none; user-select: none; }
+.utb-blender-editor-frame img { display: block; max-width: 100%; max-height: calc(100dvh - max(62px, var(--utb-floating-window-anchor-top, 0px) + 40px)); touch-action: none; user-select: none; }
 .utb-blender-editor-loading { display: block; padding: 12px; }
-.utb-blender-reference-body { display: flex; flex-direction: column; gap: 8px; padding: 10px; max-height: min(65dvh, calc(100dvh - max(60px, var(--utb-blender-editor-anchor-top, 0px) + 40px))); box-sizing: border-box; }
+.utb-blender-reference-body { display: flex; flex-direction: column; gap: 8px; padding: 10px; max-height: min(65dvh, calc(100dvh - max(60px, var(--utb-floating-window-anchor-top, 0px) + 40px))); box-sizing: border-box; }
 .utb-blender-reference-list { display: grid; gap: 6px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .utb-blender-reference-body > :not(.utb-blender-reference-list) { flex: none; }
 .utb-blender-reference-row { position: relative; min-width: 0; }
@@ -2546,22 +2645,30 @@ window.__ModuleLoader__.load({
 .utb-noview-text strong { font-size: 13px; color: var(--dsw-alias-label-primary); }
 .utb-noview-text p { margin: 0; color: var(--dsw-alias-label-tertiary); }
 
-/* 私网网段访问许可模态框（docs/web/browser-runtime.md）：原生 <dialog> + showModal()，与
-   Blender 工程选择器同一套观感。宽度跟着内容走，长网段名换行而不是撑破面板。 */
-.utb-consent-dialog { width: min(440px, calc(100vw - 32px)); max-width: none; margin: auto; padding: 16px 18px 14px; border: 1px solid var(--dsw-alias-border-l2, #515151); border-radius: 9px; color: var(--dsw-alias-label-primary, #eee); background: var(--dsw-alias-bg-base, #242424); font: 13px/1.5 system-ui, sans-serif; box-shadow: 0 20px 70px #0008; }
-.utb-consent-dialog::backdrop { background: #0008; }
-.utb-consent-dialog h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
-.utb-consent-dialog p { margin: 0 0 8px; color: var(--dsw-alias-label-secondary, #bbb); overflow-wrap: anywhere; }
-.utb-consent-range { color: var(--dsw-alias-label-primary, #eee); font-variant-numeric: tabular-nums; }
-.utb-consent-hard { color: var(--dsw-alias-label-tertiary, #999); }
-.utb-consent-url { margin-bottom: 14px; font-size: 12px; color: var(--dsw-alias-label-tertiary, #999); }
-.utb-consent-inherit { display: flex; align-items: center; gap: 7px; margin: 2px 0 12px; color: var(--dsw-alias-label-secondary, #bbb); cursor: pointer; }
+.utb-consent, .utb-consent * { box-sizing: border-box; }
+.utb-consent { position: fixed; inset: 0; z-index: 1000; width: min(440px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px); margin: auto; overflow: auto; padding: 16px 18px; border: 1px solid var(--dsw-alias-border-l2, #515151); border-radius: 9px; color: var(--dsw-alias-label-primary, #eee); background: var(--dsw-alias-bg-base, #242424); font: 13px/1.5 system-ui, sans-serif; box-shadow: 0 12px 36px #0006; }
+.utb-cookie-consent {
+  --utb-cookie-consent-width: min(440px, calc(100vw - 32px));
+  --utb-cookie-consent-top: clamp(0px, var(--utb-cookie-consent-bottom), calc(100dvh - 112px));
+  inset: var(--utb-cookie-consent-top) auto auto
+    clamp(16px, calc(var(--utb-cookie-consent-right) - var(--utb-cookie-consent-width)), calc(100vw - var(--utb-cookie-consent-width) - 16px));
+  width: var(--utb-cookie-consent-width);
+  max-height: calc(100dvh - var(--utb-cookie-consent-top) - 16px);
+  padding: 10px 12px;
+  margin: 0;
+}
+.utb-consent h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.utb-consent p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.utb-consent-url { font-size: 12px; color: var(--dsw-alias-label-secondary, #bbb); }
+.utb-consent-controls { display: flex; flex-direction: column; gap: 10px; }
+.utb-consent-inherit { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary, #bbb); cursor: pointer; }
 .utb-consent-inherit input { margin: 0; accent-color: var(--dsw-alias-brand-primary, #6399ed); }
-.utb-consent-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.utb-consent-actions button { min-width: 76px; padding: 6px 12px; border: 1px solid var(--dsw-alias-border-l1, #444); border-radius: 5px; background: var(--dsw-alias-bg-layer-2, #303030); color: inherit; font: inherit; cursor: pointer; }
-.utb-consent-actions button:hover { background: var(--dsw-alias-bg-layer-3, #454545); }
+.utb-consent-actions { display: flex; gap: 6px; margin-inline-start: auto; }
+.utb-consent-actions button { padding: 5px 12px; border: 1px solid var(--dsw-alias-border-l1, #444); border-radius: 5px; background: var(--dsw-alias-bg-layer-2, #303030); color: inherit; font: inherit; cursor: pointer; }
+.utb-consent-actions button:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-3, #454545); }
+.utb-consent-actions button:disabled { opacity: .45; cursor: default; }
 .utb-consent-actions button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #6399ed); outline-offset: -2px; }
-.utb-consent-accept { border-color: var(--dsw-alias-brand-primary, #6399ed); }
+.utb-consent-actions .utb-consent-accept { border-color: var(--dsw-alias-brand-primary, #6399ed); }
 
 `;
     function IconBrowser({ size = 16 }) {
@@ -2675,6 +2782,164 @@ window.__ModuleLoader__.load({
     function IconMore() {
       return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true },
         h('circle', { cx: 5.5, cy: 12, r: 1.5 }), h('circle', { cx: 12, cy: 12, r: 1.5 }), h('circle', { cx: 18.5, cy: 12, r: 1.5 }));
+    }
+    function FloatingWindow({ label, className = '', contentSized, stage, anchor, active, onActivate,
+      onClose, autoFocus, minimumClearance = 88, headerActions, children, ...attributes }) {
+      const panel = React.useRef(null);
+      const drag = React.useRef(null);
+      const [initialPosition] = React.useState(() => {
+        if (anchor) return anchor;
+        const top = stage.current?.getBoundingClientRect().top || 0;
+        return { x: Math.max(32, window.innerWidth - 412), y: Math.max(16, top + 48) };
+      });
+      const [dragPosition, setDragPosition] = React.useState(null);
+      const position = dragPosition ?? initialPosition;
+      const anchorTop = anchor ? `clamp(0px, ${anchor.y}px, max(0px, calc(100dvh - ${minimumClearance}px)))` : undefined;
+      const [bounds, setBounds] = React.useState({ width: 382, height: 36 });
+      React.useLayoutEffect(() => {
+        const element = panel.current;
+        const measure = () => {
+          const { width, height } = element.getBoundingClientRect();
+          setBounds((current) => current.width === width && current.height === height ? current : { width, height });
+        };
+        const observer = new ResizeObserver(measure);
+        observer.observe(element);
+        measure();
+        return () => observer.disconnect();
+      }, []);
+
+      React.useEffect(() => {
+        if (autoFocus) panel.current?.focus({ preventScroll: true });
+      }, [autoFocus, anchor]);
+
+      return h('section', { ...attributes, ref: panel,
+        className: `utb-floating-window${contentSized ? ' is-content-sized' : ''} ${className}`.trimEnd(),
+        role: 'dialog', 'aria-label': label, onPointerDown: onActivate, onFocus: onActivate,
+        tabIndex: autoFocus ? -1 : undefined,
+        onKeyDown: autoFocus ? (event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        } : undefined,
+        style: { '--utb-floating-window-anchor-top': anchorTop,
+          left: `clamp(0px, ${position.x}px, max(0px, calc(100vw - ${bounds.width}px)))`,
+          top: !dragPosition && anchorTop ? anchorTop : `clamp(0px, ${position.y}px, max(0px, calc(100dvh - ${bounds.height}px)))`,
+          zIndex: active ? 2901 : 2900 } },
+        h('div', { className: 'utb-floating-window-bar',
+          onPointerDown: (event) => {
+            if (event.button !== 0 || event.target.closest('button, input, label, select')) return;
+            const rect = panel.current.getBoundingClientRect();
+            drag.current = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          },
+          onPointerMove: (event) => {
+            const start = drag.current;
+            if (start?.id !== event.pointerId) return;
+            setDragPosition({ x: event.clientX - start.x, y: event.clientY - start.y });
+          },
+          onLostPointerCapture: () => { drag.current = null; },
+        }, h('span', null, label), headerActions,
+        h('button', { type: 'button', className: 'utb-floating-window-close', 'aria-label': `关闭${label}`, onClick: onClose }, '×')),
+        children);
+    }
+    const WEB_DEVTOOLS_LABEL = 'Chrome DevTools';
+
+    function webDevtoolsTarget({ activeView, activeViewId, ui, running, snapshotCurrent }) {
+      if (!activeView) return { status: 'empty', message: '当前没有选中的标签页。' };
+      if (activeView.id !== activeViewId || !snapshotCurrent || ui?.runtimeId !== activeView.runtimeId) {
+        return { status: 'connecting', message: '正在连接当前标签页…' };
+      }
+      if (!guiCanLoadDevtools()) {
+        return { status: 'unavailable', message: '请在运行 DSH 的电脑上通过本机地址打开调试工具。' };
+      }
+      const devtools = ui.devtools;
+      const inspector = running && devtools?.available === true ? validateDevtoolsUrl(devtools.url) : null;
+      if (!inspector) return { status: 'unavailable', message: '当前标签页的调试工具暂不可用。' };
+      // Chromium's remote inspector adds a second screencast. Its standard DevTools application
+      // uses the same page WebSocket and gives the tools the entire iframe.
+      const tools = new URL(inspector);
+      tools.pathname = '/devtools/devtools_app.html';
+      return { status: 'ready', url: tools.href, key: `${ui.runtimeId}:${devtools.pageGeneration}:${tools.href}` };
+    }
+
+    function validateDevtoolsCollaborationUrl(raw, directUrl) {
+      if (typeof raw !== 'string' || raw.length > 2048) return null;
+      try {
+        const url = new URL(raw);
+        const expected = new URL(directUrl);
+        if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port
+          || url.origin === expected.origin || !url.href.startsWith(url.origin + '/') || url.hash
+          || !/^\/[a-f0-9-]{36}\/devtools\/devtools_app\.html$/.test(url.pathname)
+          || url.search !== expected.search) return null;
+        return url.href;
+      } catch { return null; }
+    }
+
+    function WebDevtoolsFrame({ target, context, scope, onReference }) {
+      const frame = React.useRef(null);
+      const port = React.useRef(null);
+      const referenceHandler = React.useRef(onReference);
+      referenceHandler.current = onReference;
+      const [frontend, setFrontend] = React.useState(null);
+      const [connected, setConnected] = React.useState(false);
+      React.useEffect(() => {
+        const abort = new AbortController();
+        if (context.runtimeId && context.documentKey) {
+          callHost('devtools/open', { context }, { scope, signal: abort.signal }).then((result) => {
+            const url = validateDevtoolsCollaborationUrl(result.url, target.url);
+            if (!abort.signal.aborted) setFrontend({ url: url || target.url, collaboration: Boolean(url) });
+          }).catch(() => {
+            if (!abort.signal.aborted) setFrontend({ url: target.url, collaboration: false });
+          });
+        } else {
+          setFrontend({ url: target.url, collaboration: false });
+        }
+        return () => {
+          abort.abort();
+          port.current?.close();
+          port.current = null;
+        };
+      }, [context.runtimeId, context.documentKey, target.url, scope]);
+      React.useEffect(() => {
+        if (!frontend?.collaboration || connected) return;
+        const timeout = window.setTimeout(() => {
+          port.current?.close();
+          port.current = null;
+          setFrontend({ url: target.url, collaboration: false });
+        }, 12000);
+        return () => window.clearTimeout(timeout);
+      }, [frontend, connected, target.url]);
+      if (!frontend) return h('div', { className: 'utb-web-devtools-empty', role: 'status' }, '正在连接当前标签页…');
+      return h('iframe', { ref: frame, className: 'utb-web-devtools-frame', title: WEB_DEVTOOLS_LABEL,
+        src: frontend.url, referrerPolicy: 'no-referrer', sandbox: 'allow-scripts allow-same-origin allow-downloads',
+        allow: 'clipboard-write', onLoad: () => {
+          if (!frontend.collaboration || !frame.current?.contentWindow) return;
+          port.current?.close();
+          const channel = new MessageChannel();
+          const currentPort = channel.port1;
+          port.current = currentPort;
+          currentPort.onmessage = ({ data }) => {
+            if (port.current !== currentPort) return;
+            if (data?.kind === 'ready') setConnected(true);
+            if (['element', 'network'].includes(data?.kind)) {
+              referenceHandler.current?.(context, data, () => port.current === currentPort);
+            }
+          };
+          frame.current.contentWindow.postMessage({ type: 'dsh-devtools-connect' }, new URL(frontend.url).origin, [channel.port2]);
+        } });
+    }
+
+    function WebDevtoolsWindow({ anchor, target, onClose, context, scope, scopeEpoch, onReference, cookieConsentAction, status }) {
+      return h(FloatingWindow, { label: WEB_DEVTOOLS_LABEL, className: 'utb-web-devtools',
+        anchor, autoFocus: true, active: true, minimumClearance: 180,
+        headerActions: h('div', { className: 'utb-devtools-header-actions' },
+          status && h('span', { role: 'status', className: 'utb-devtools-status' }, status), cookieConsentAction),
+        'data-utb-devtools-window': target.status, onClose },
+        target.url
+          ? h(WebDevtoolsFrame, { key: `${scopeEpoch}:${target.key}:${context?.documentKey || ''}`, target,
+            context: context || {}, scope, onReference })
+          : h('div', { className: 'utb-web-devtools-empty', role: 'status' }, target.message));
     }
     /* ------------------------------------------------------------------------------------------
      * Preview frame transport.
@@ -3460,69 +3725,8 @@ window.__ModuleLoader__.load({
       const preferences = id === 'preferences';
       const displaySetting = BLENDER_DISPLAY_SETTINGS[id];
       const label = preferences ? BLENDER_PREFERENCES_LABEL : BLENDER_EDITORS[id]?.label || displaySetting;
-      return h(BlenderFloatingWindow, { ...windowProps, id, label, contentSized: preferences || Boolean(displaySetting) },
+      return h(FloatingWindow, { ...windowProps, 'data-utb-blender-editor': id, label, contentSized: preferences || Boolean(displaySetting) },
         h(BlenderEditorFrame, { id, label, image, onInput, className: 'utb-blender-editor-frame' }));
-    }
-
-    function BlenderFloatingWindow({ id, label, contentSized, stage, anchor, active, onActivate, onClose, autoFocus, children }) {
-      const panel = React.useRef(null);
-      const drag = React.useRef(null);
-      const [initialPosition] = React.useState(() => {
-        if (anchor) return anchor;
-        const top = stage.current?.getBoundingClientRect().top || 0;
-        return { x: Math.max(32, window.innerWidth - 412), y: Math.max(16, top + 48) };
-      });
-      const [dragPosition, setDragPosition] = React.useState(null);
-      const position = dragPosition ?? initialPosition;
-      // Leave room for the title and some content even when the button is near the bottom edge.
-      const minimumClearance = id === 'references' ? 160 : 88;
-      const anchorTop = anchor ? `clamp(0px, ${anchor.y}px, max(0px, calc(100dvh - ${minimumClearance}px)))` : undefined;
-      const [bounds, setBounds] = React.useState({ width: 382, height: 36 });
-      React.useLayoutEffect(() => {
-        const element = panel.current;
-        const measure = () => {
-          const { width, height } = element.getBoundingClientRect();
-          setBounds((current) => current.width === width && current.height === height ? current : { width, height });
-        };
-        const observer = new ResizeObserver(measure);
-        observer.observe(element);
-        measure();
-        return () => observer.disconnect();
-      }, []);
-
-      React.useEffect(() => {
-        if (autoFocus) panel.current?.focus({ preventScroll: true });
-      }, [autoFocus, anchor]);
-
-      return h('section', { ref: panel, className: `utb-blender-editor${contentSized ? ' is-content-sized' : ''}`,
-        role: 'dialog', 'aria-label': label, 'data-utb-blender-editor': id, onPointerDown: onActivate, onFocus: onActivate,
-        tabIndex: autoFocus ? -1 : undefined,
-        onKeyDown: autoFocus ? (event) => {
-          if (event.key !== 'Escape') return;
-          event.preventDefault();
-          event.stopPropagation();
-          onClose();
-        } : undefined,
-        style: { '--utb-blender-editor-anchor-top': anchorTop,
-          left: `clamp(0px, ${position.x}px, max(0px, calc(100vw - ${bounds.width}px)))`,
-          top: !dragPosition && anchorTop ? anchorTop : `clamp(0px, ${position.y}px, max(0px, calc(100dvh - ${bounds.height}px)))`,
-          zIndex: active ? 2901 : 2900 } },
-        h('div', { className: 'utb-blender-editor-bar',
-          onPointerDown: (event) => {
-            if (event.button !== 0 || event.target.closest('button')) return;
-            const rect = panel.current.getBoundingClientRect();
-            drag.current = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          },
-          onPointerMove: (event) => {
-            const start = drag.current;
-            if (start?.id !== event.pointerId) return;
-            setDragPosition({ x: event.clientX - start.x, y: event.clientY - start.y });
-          },
-          onLostPointerCapture: () => { drag.current = null; },
-        }, h('span', null, label),
-        h('button', { type: 'button', className: 'utb-blender-editor-close', 'aria-label': `关闭${label}`, onClick: onClose }, '×')),
-        children);
     }
 
     function BlenderEditorFrame({ id, label, image, onInput, className }) {
@@ -3944,7 +4148,7 @@ window.__ModuleLoader__.load({
           h('summary', null, h('span', null, label),
             h('small', { title: item.path || '浏览器仅提供文件名' }, item.path || item.name)),
           open && h(BlenderReferencePreview, { scope, generation, item, label })),
-        h('button', { type: 'button', className: 'utb-blender-editor-close utb-blender-reference-remove',
+        h('button', { type: 'button', className: 'utb-floating-window-close utb-blender-reference-remove',
           'aria-label': `移除${label}`, title: `移除${label}`, disabled: !canRemove,
           onClick: () => void onRemove(item.id),
         }, '×'));
@@ -4084,7 +4288,8 @@ window.__ModuleLoader__.load({
 
       if (!open) return null;
       const errors = loadError || mutationError;
-      return h(BlenderFloatingWindow, { ...windowProps, id: 'references', label: BLENDER_REFERENCES_LABEL, autoFocus: true },
+      return h(FloatingWindow, { ...windowProps, 'data-utb-blender-editor': 'references',
+        label: BLENDER_REFERENCES_LABEL, autoFocus: true, minimumClearance: 160 },
         h('div', { className: 'utb-blender-reference-body' },
           state?.items.length > 0 && h('div', { className: 'utb-blender-reference-list' },
             state.items.map((item, index) => h(BlenderReferenceRow, {
@@ -4471,9 +4676,7 @@ window.__ModuleLoader__.load({
        */
       const pageAudio = React.useMemo(() => createPanelAudioPlayer(), []);
       const [audioState, setAudioState] = React.useState(() => pageAudio.snapshot());
-      // Local, panel-only result of the "open DevTools" click. Never written to Runtime lastError:
-      // a blocked popup is a browser decision, not a page failure.
-      const [devtoolsNotice, setDevtoolsNotice] = React.useState(null);
+      const [devtoolsAnchor, setDevtoolsAnchor] = React.useState(null);
       // Canvas sync (barrier) and input-failure feedback: panel-local only. `seedStatus` holds
       // {reason} after a rejected/failed seed so the user gets a real retry entry.
       const [syncMismatch, setSyncMismatch] = React.useState(false);
@@ -4497,12 +4700,7 @@ window.__ModuleLoader__.load({
       const inputQueueRef = React.useRef(Promise.resolve());
       const [inputNotice, setInputNotice] = React.useState('');
       const [tabNotice, setTabNotice] = React.useState('');
-      /**
-       * 私网网段访问许可（docs/web/browser-runtime.md）。地址栏导航被私网规则拦住时，Host 不再
-       * 只丢一行红字，而是返回它命中的网段与「哪些可以问人」。这里存这次询问的内容：
-       * { url, address, ranges, rangesText, hard }。null = 没有待决询问。
-       * 只有用户明确同意才把 ranges 交给 Host，由 Runtime 记住到该 Web 实例结束。
-       */
+      // A pending private-range decision keeps the URL and the panel scope of the refused navigation.
       const [consentPrompt, setConsentPrompt] = React.useState(null);
       const [tabOpening, setTabOpening] = React.useState(false);
       // The tab group list is cached in a ref (it must survive a transient remote=null): a local
@@ -4602,6 +4800,7 @@ window.__ModuleLoader__.load({
       // Accepted runtime snapshot + address-bar edit state. Refs are read from effects and
       // network callbacks, so a late poll can never resurrect a retired snapshot or a draft.
       const remoteRef = React.useRef(null);
+      const remoteScopeEpochRef = React.useRef(-1);
       const focusedRef = React.useRef(false);
       const dirtyRef = React.useRef(false);
       const editVersionRef = React.useRef(0);
@@ -4942,7 +5141,15 @@ window.__ModuleLoader__.load({
 
       function discardBinding(value) {
         const next = value ? String(value) : '';
-        setBindingState((current) => (current.identityKey === identityKey && current.value === next ? { identityKey, value: '' } : current));
+        if (!next || scopeRef.current.binding !== next) return;
+        const child = stableViewsRef.current?.views.find((view) => view.kind === 'popup' && view.runtimeId === next);
+        if (child) {
+          viewSwitchRef.current = true;
+          retiredRuntimeRef.current = '';
+          setActiveViewId((current) => current === child.id ? 'primary' : current);
+          return;
+        }
+        setBindingState((current) => current.value === next ? { ...current, value: '' } : current);
       }
 
       function markLegacyHost() {
@@ -5080,11 +5287,7 @@ window.__ModuleLoader__.load({
           const primaryRuntimeId = stableViews && stableViews.primaryRuntimeId ? String(stableViews.primaryRuntimeId) : '';
           if (!primaryRuntimeId) return;
           setTabNotice('');
-          callHost('close', {}, { scope: scopeSnapshot('recent', '', primaryRuntimeId, false) }).then(() => {
-            viewSwitchRef.current = true;
-            retiredRuntimeRef.current = '';
-            setActiveViewId('primary');
-          }).catch((error) => {
+          callHost('close', {}, { scope: scopeSnapshot('recent', '', primaryRuntimeId, false) }).catch((error) => {
             const code = String((error && error.code) || '');
             showTabNotice(code === 'BUSY'
               ? '标签正在执行操作，稍后再关闭'
@@ -5098,7 +5301,7 @@ window.__ModuleLoader__.load({
           // The Host answer is the success signal: retire the view locally so the strip, the
           // active tab and the empty state do not wait one more /state poll to agree.
           dropClosedView(view);
-          if (activeViewId === view.id) {
+          if (scopeRef.current.binding === view.runtimeId) {
             viewSwitchRef.current = true;
             retiredRuntimeRef.current = '';
             setActiveViewId('primary');
@@ -5160,83 +5363,6 @@ window.__ModuleLoader__.load({
       })();
 
       /**
-       * DevTools menu state (docs/internal/devtools-popup.md §5). Enabled only when this accepted
-       * snapshot carries a strict loopback inspector URL for the live page, the GUI itself is on
-       * loopback, the Web view is active and annotation mode is off. A Host without the field is
-       * "unsupported" — the URL is never guessed from the page address.
-       */
-      const devtoolsInfo = (() => {
-        const devtools = ui && ui.devtools && typeof ui.devtools === 'object' ? ui.devtools : null;
-        if (!devtools) return { enabled: false, url: '', title: '当前运行时不支持调试工具' };
-        if (!guiHostIsLoopback()) {
-          return { enabled: false, url: '', title: '调试工具仅支持浏览器与 DSH 同机访问；远程 GUI 暂不支持' };
-        }
-        if (!envHasFeature(env, 'devtools') || !running || devtools.available !== true) {
-          return { enabled: false, url: '', title: '请先在调试视图中打开页面' };
-        }
-        const validated = validateDevtoolsUrl(devtools.url);
-        if (!validated) return { enabled: false, url: '', title: '当前运行时不支持调试工具' };
-        return { enabled: true, url: validated, title: '在独立窗口中调试当前页面；修改页面或模拟设置会影响自动化' };
-      })();
-      const devtoolsRuntimeId = ui ? String(ui.runtimeId || '') : '';
-      // A scope/runtime switch drops the previous runtime's fallback link (its port may be gone).
-      React.useEffect(() => { setDevtoolsNotice(null); }, [devtoolsRuntimeId]);
-
-      /**
-       * Open one fresh external DevTools window inside the user-activation stack.
-       *
-       * `window.open` must run before any await/fetch, so the accepted URL is used directly. The
-       * features deliberately omit `noopener`: a blocked open and a successful `noopener` open both
-       * return null, which would misreport the result. Instead the blank child is severed from the
-       * opener synchronously. The navigation is performed by the child's own script with a
-       * no-referrer policy — an opener-initiated `location.replace` would still send the GUI URL as
-       * Referer. Only a null handle/exception falls back to a local aria-live hint + real link.
-       */
-      function openDevtools() {
-        setMenu(false);
-        // Same-tick guard: the menu is disabled in annotation mode; a stale render must not bypass it.
-        if (annotOn || !devtoolsInfo.enabled) return;
-        const validatedUrl = devtoolsInfo.url;
-        const unique = globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function'
-          ? globalThis.crypto.randomUUID()
-          : (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
-        // Runtime-scoped and unique per click; never contains the page URL or a filesystem path.
-        const name = 'dsh-ui-testing-devtools-' + (devtoolsRuntimeId || 'runtime') + '-' + unique;
-        let child = null;
-        try {
-          child = window.open('about:blank', name, 'popup=yes,width=1200,height=800,resizable=yes,scrollbars=yes');
-        } catch (error) {
-          child = null;
-        }
-        if (!child) {
-          setDevtoolsNotice({
-            message: '浏览器未返回调试窗口，可允许弹出窗口后重试，或点击链接打开。',
-            url: validatedUrl,
-          });
-          return;
-        }
-        try {
-          child.opener = null;
-          const doc = child.document;
-          if (!doc) throw new Error('no blank document');
-          // `<` is escaped so the URL can never close the script element early.
-          const literal = JSON.stringify(validatedUrl).replace(/</g, '\\u003c');
-          doc.open();
-          doc.write('<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
-            + '<title>DevTools</title><scr' + 'ipt>location.replace(' + literal + ')</scr' + 'ipt>');
-          doc.close();
-          setDevtoolsNotice(null);
-        } catch (error) {
-          // Close only the blank window this click created; never touch an existing DevTools window.
-          try { child.close(); } catch (closeError) { /* ignore */ }
-          setDevtoolsNotice({
-            message: '无法打开调试窗口，可点击链接在新标签页打开调试工具。',
-            url: validatedUrl,
-          });
-        }
-      }
-
-      /**
        * Single entry point for every runtime snapshot (/state, /frame, navigation responses).
        * v1 snapshots are ordered by runtimeId + revision so a late response cannot move the
        * address bar backwards; a retired runtime is dropped. The visible draft is only replaced
@@ -5272,6 +5398,7 @@ window.__ModuleLoader__.load({
             viewSwitchRef.current = false;
             dirtyRef.current = false;
             editVersionRef.current += 1;
+            setConsentPrompt(null);
             setError('');
           }
           // A document/address change invalidates the drawing (docs/viewport-control.md). The mode
@@ -5289,6 +5416,7 @@ window.__ModuleLoader__.load({
             annotDropLocalView({ exit: false, discard: true });
           }
         }
+        remoteScopeEpochRef.current = scopeEpochRef.current;
         remoteRef.current = next;
         setRemote(next);
         if (!pendingRef.current.active && !dirtyRef.current) {
@@ -5322,6 +5450,7 @@ window.__ModuleLoader__.load({
       function changeAddress(event) {
         editVersionRef.current += 1;
         dirtyRef.current = true;
+        setConsentPrompt(null);
         setDraft(event.target.value);
         setError('');
       }
@@ -5337,6 +5466,7 @@ window.__ModuleLoader__.load({
         event.preventDefault();
         dirtyRef.current = false;
         editVersionRef.current += 1;
+        setConsentPrompt(null);
         setDraft(acceptedAddress());
         setError('');
       }
@@ -9706,6 +9836,7 @@ window.__ModuleLoader__.load({
         editVersionRef.current += 1;
         pendingRef.current = { active: false };
         setPending(false);
+        setConsentPrompt(null);
         setNavBusy(false);
         setDraft('');
         setRemote({ mode: 'idle', activity: '', url: '', running: false });
@@ -9775,6 +9906,10 @@ window.__ModuleLoader__.load({
           abortRef.current = null;
         };
       }, [resetKey]);
+
+      React.useEffect(() => {
+        if (!envHasView) setConsentPrompt(null);
+      }, [envHasView]);
 
       // `recent` is pinned once: the first /state (or /ensure) returns ui.runtimeId, and every
       // later request/WS carries that binding. A WS must never start on bare `recent`, because
@@ -10381,22 +10516,10 @@ window.__ModuleLoader__.load({
         syncDraft();
       }
 
-      /**
-       * `submit` is also the retry entry for a consented navigation: `allowRanges` carries the
-       * range ids a human just approved, and is empty on every normal submit (so the Host sees no
-       * consent field at all). It is threaded through to the `navigate` call only.
-       */
-      function submit(event, overrideAddress, allowRanges, inheritConsent) {
+      function submit(event, overrideAddress) {
         if (event) event.preventDefault();
-        if (annotRef.current.on) return; // annotation mode: local navigation is disabled
-        if (pendingRef.current.active) return;
-        if (writesPausedRef.current) {
-          console.warn('ui-testing: navigation paused while the main view is loading or ambiguous');
-          return;
-        }
-        // A local navigation initiated outside the mode invalidates the drawing immediately and
-        // submits a normal empty document under the old identity (§12.1).
-        annotNavigationClear();
+        if (annotRef.current.on || pendingRef.current.active || navBusy || writesPausedRef.current) return;
+        setConsentPrompt(null);
         // `overrideAddress` lets the history dropdown navigate a stored URL without waiting for a
         // React state round-trip through the draft (the go button and Enter pass the draft).
         const source = typeof overrideAddress === 'string' ? overrideAddress : draft;
@@ -10411,6 +10534,14 @@ window.__ModuleLoader__.load({
           setError((err && err.message) || '请输入有效网址。');
           return;
         }
+        return navigateFromAddress(parsed);
+      }
+
+      async function navigateFromAddress(parsed, approval, inheritConsent) {
+        if (annotRef.current.on || pendingRef.current.active || navBusy || writesPausedRef.current) return;
+        if (approval && approval.resetKey !== resetEpochRef.current) return;
+        // A local navigation invalidates the drawing under the old document identity (§12.1).
+        annotNavigationClear();
         const version = editVersionRef.current + 1;
         editVersionRef.current = version;
         pendingRef.current = { active: true, editVersion: version, address: parsed.href };
@@ -10418,20 +10549,29 @@ window.__ModuleLoader__.load({
         setPending(true);
         setDraft(parsed.href);
         setError('');
-        // A consent retry must not leave a stale prompt on screen while the granted navigation runs.
-        if (allowRanges && allowRanges.length) setConsentPrompt(null);
+        setConsentPrompt(null);
         setActivity('正在加载 ' + parsed.host);
         requestGenerationRef.current += 1;
         const generation = requestGenerationRef.current;
         const signal = abortRef.current ? abortRef.current.signal : undefined;
-        let scopeNow = scopeRef.current;
-        const needsBinding = scopeNow.kind === 'recent' && !scopeNow.binding && !scopeNow.legacy;
-        const ensure = needsBinding
-          ? callHost('ensure', {}, { scope: scopeNow, signal }).then((payload) => {
-              // A real operation on recent must return the binding used by the rest of the chain.
-              if (generation !== requestGenerationRef.current) return payload;
-              const ensuredState = payload && payload.state ? payload.state : payload;
-              const runtimeId = runtimeIdOf(payload) || runtimeIdOf(ensuredState);
+        const requestResetKey = resetEpochRef.current;
+        const current = () => generation === requestGenerationRef.current && requestResetKey === resetEpochRef.current;
+        let scopeNow = approval ? approval.scope : scopeRef.current;
+        let runtimeId = approval ? approval.runtimeId : '';
+        try {
+          const body = { url: parsed.href };
+          if (approval) {
+            // The refused request already resolved and prepared this target. Submit the decision
+            // and original URL together, using the same scope even if another tab is now recent.
+            body.allowRanges = approval.ranges;
+            body.inheritConsent = inheritConsent;
+            if (runtimeId) body.expectedRuntimeId = runtimeId;
+          } else {
+            const payload = await callHost('ensure', {}, { scope: scopeNow, signal });
+            if (!current()) return;
+            const ensuredState = payload?.state || payload;
+            runtimeId = runtimeIdOf(payload) || runtimeIdOf(ensuredState);
+            if (scopeNow.kind === 'recent' && !scopeNow.binding && !scopeNow.legacy) {
               if (runtimeId && hasScopeEvidence(payload)) {
                 scopeNow = scopeSnapshot('recent', '', runtimeId, false);
                 adoptBinding(runtimeId);
@@ -10440,64 +10580,50 @@ window.__ModuleLoader__.load({
               } else {
                 throw new Error('运行时不可用');
               }
-              return payload;
-            })
-          : callHost('ensure', {}, { scope: scopeNow, signal });
-        ensure
-          .then((payload) => {
-            // A Host with a shared view is authoritative: navigation must not re-apply this
-            // panel's local 393×852. Only an old Host (no ui.view) keeps the legacy write.
-            const sharedView = viewOf(payload && payload.state ? payload.state : payload)
-              || viewOf(payload);
-            if (sharedView) return null;
-            return callHost('viewport', { width: pageSize.w, height: pageSize.h }, { scope: scopeNow, signal });
-          })
-          .then(() => callHost('navigate', allowRanges
-            ? (typeof inheritConsent === 'boolean'
-              ? { url: parsed.href, allowRanges, inheritConsent }
-              : { url: parsed.href, allowRanges })
-            : { url: parsed.href }, { scope: scopeNow, signal }))
-          .then((payload) => {
-            // A newer action superseded this submit: its response must not touch loading/error.
-            if (generation !== requestGenerationRef.current) return;
-            noteHostScope(payload && payload.state);
-            noteLegacyHost(payload && payload.state);
-            finishNavigation(payload && payload.state, version);
-          })
-          .catch((err) => {
-            if (generation !== requestGenerationRef.current) return;
-            if (err && err.name === 'AbortError') return;
-            pendingRef.current = { active: false };
-            setPending(false);
-            // A blocked private range is a QUESTION, not a failure: the Host answered with the
-            // exact ranges it refused and which of them a human may grant. Keep the draft, drop
-            // the inline error, and raise the consent prompt instead of a silent red line.
-            const details = err && err.payload && err.payload.details;
-            const consentable = details && Array.isArray(details.consentable) ? details.consentable : [];
-            if (consentable.length) {
-              dirtyRef.current = false;
-              setError('');
-              setConsentPrompt({
-                url: parsed.href,
-                address: source,
-                ranges: consentable,
-                rangesText: Array.isArray(details.rangesText) && details.rangesText.length
-                  ? details.rangesText : consentable,
-                // A mixed answer (public + blocked) or an extra hard range is still refused if the
-                // human says yes, so the prompt must say what will remain blocked.
-                hard: Array.isArray(details.ranges)
-                  ? details.ranges.filter((range) => !consentable.includes(range)) : [],
-              });
-              return;
             }
-            dirtyRef.current = true; // keep the failed input until edit / Escape / blur
-            setError((err && err.message) || '运行时不可用');
-          });
+            // The shared view is authoritative. Only legacy Hosts need the local viewport write.
+            const sharedView = viewOf(ensuredState) || viewOf(payload);
+            if (!sharedView) {
+              await callHost('viewport', { width: pageSize.w, height: pageSize.h }, { scope: scopeNow, signal });
+              if (!current()) return;
+            }
+          }
+          const payload = await callHost('navigate', body, { scope: scopeNow, signal });
+          if (!current()) return;
+          noteHostScope(payload?.state);
+          noteLegacyHost(payload?.state);
+          finishNavigation(payload?.state, version);
+        } catch (error) {
+          if (!current()) return;
+          pendingRef.current = { active: false };
+          setPending(false);
+          if (error?.name === 'AbortError' || version !== editVersionRef.current) return;
+          const details = error?.payload?.details;
+          const ranges = Array.isArray(details?.consentable) ? details.consentable : [];
+          dirtyRef.current = true;
+          if (ranges.length && envHasViewRef.current) {
+            setConsentPrompt({
+              url: parsed.href,
+              scope: scopeNow,
+              runtimeId,
+              resetKey: requestResetKey,
+              ranges,
+              rangesText: Array.isArray(details.rangesText) && details.rangesText.length ? details.rangesText : ranges,
+              hard: Array.isArray(details.ranges) ? details.ranges.filter((range) => !ranges.includes(range)) : [],
+            });
+          } else {
+            if (approval && error?.code === 'BUSY' && envHasViewRef.current) setConsentPrompt(approval);
+            setError(error?.message || '运行时不可用');
+          }
+        } finally {
+          if (current()) setActivity('无进行中的操作');
+        }
       }
 
       function reload() {
         if (annotRef.current.on) return; // annotation mode: local navigation is disabled
         if (reloadDisabled || writesPausedRef.current || !readyRef.current) return;
+        setConsentPrompt(null);
         annotNavigationClear();
         cancelDraft();
         setError('');
@@ -10527,6 +10653,7 @@ window.__ModuleLoader__.load({
         if (annotRef.current.on) return; // annotation mode: local navigation is disabled
         const disabled = direction === 'back' ? backDisabled : forwardDisabled;
         if (disabled || writesPausedRef.current || !readyRef.current) return;
+        setConsentPrompt(null);
         annotNavigationClear();
         cancelDraft();
         setError('');
@@ -11134,12 +11261,6 @@ window.__ModuleLoader__.load({
         if (syncNotice?.retry) {
           notice = syncMessage;
           action = h('button', { type: 'button', className: 'utb-sync-retry', onClick: retrySync }, '重试同步');
-        } else if (devtoolsNotice?.url) {
-          notice = { text: devtoolsNotice.message, className: 'utb-devtools-note' };
-          action = h('a', {
-            href: devtoolsNotice.url, target: '_blank', rel: 'noopener noreferrer',
-            onClick: () => setDevtoolsNotice(null),
-          }, '在新标签页打开调试工具');
         } else if (configError || envNotice) {
           notice = { text: configError || envNotice, attrs: { 'data-uts-config-error': configError ? 'read' : 'select' } };
         } else if (error) {
@@ -11159,8 +11280,6 @@ window.__ModuleLoader__.load({
             text: pickStatus?.text || '选元素模式：点击画面中的元素加入聊天框 · 滚轮可滚动页面 · Esc 退出',
             className: 'utb-pick-note', attrs: { 'data-utb-pick-status': pickStatus?.kind ?? 'mode' },
           };
-        } else if (devtoolsNotice) {
-          notice = { text: devtoolsNotice.message, className: 'utb-devtools-note' };
         } else if (latestPopupNotice) {
           notice = {
             text: '已阻止新页面：' + (POPUP_REASON_TEXT[latestPopupNotice.reason] || '来源或目标不允许'),
@@ -11178,94 +11297,220 @@ window.__ModuleLoader__.load({
         }, h('span', { className: 'utb-tab-note-text', title: notice?.text }, notice?.text ?? ''), action);
       }
 
-      /**
-       * 私网网段访问许可（docs/web/browser-runtime.md）。地址栏导航被私网规则拦住时不再静默失败，
-       * 而是弹出这个模态框问人。原生 <dialog> + showModal()，与 Blender 工程选择器同一套做法：
-       * 焦点被困在框内、Esc 视为取消、返回焦点到地址栏。
-       *
-       * 同意 = 把这次命中的网段交给 Host，由该 Web 实例记住到它结束；只放行被问到的那些网段，
-       * 不是「打开私网开关」。拒绝 = 关掉框，什么都不写。
-       */
-      function consentDialog() {
-        if (!consentPrompt) return null;
-        const labelId = 'utb-consent-title';
-        const close = () => setConsentPrompt(null);
-        const decline = () => close();
-        const accept = (inheritChoice) => {
-          const ranges = consentPrompt.ranges;
-          const address = consentPrompt.address;
-          close();
-          // Retry through the normal submit path so ensure/viewport/scope handling is identical.
-          // The Host writes the grant (and the inheritance policy) before it navigates. The
-          // checkbox answer arrives from the component, which owns that input.
-          submit(undefined, address, ranges, inheritChoice === true);
-        };
-        // `showModal()` is what makes this a modal (backdrop + focus trap + Esc). React cannot set
-        // it declaratively, so it is opened in a layout effect keyed to the prompt, and closed on
-        // cleanup; the node is unmounted when `consentPrompt` clears.
-        return h(ConsentDialog, { labelId, prompt: consentPrompt, onAccept: accept, onDecline: decline });
+      function webConsentPrompt() {
+        const prompt = consentPrompt;
+        if (!visible || !prompt || prompt.resetKey !== resetKey) return null;
+        // A declaratively open dialog stays non-modal and preserves the current focus.
+        const dialog = h('dialog', {
+          open: true,
+          className: 'utb-consent',
+          'aria-label': '私网访问确认',
+          'data-utb-consent-prompt': 'true',
+          'data-utb-consent-ranges': prompt.ranges.join(','),
+          onKeyDown: (event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            setConsentPrompt(null);
+          },
+        }, h('form', {
+          onSubmit: (event) => {
+            event.preventDefault();
+            const inherit = event.currentTarget.elements.namedItem('inheritConsent').checked;
+            navigateFromAddress(new URL(prompt.url), prompt, inherit);
+          },
+        },
+          h('h2', null, '私网访问确认'),
+          h('p', { role: 'status' }, '允许访问私网地址后，本标签页关闭前都可访问 ' + prompt.rangesText.join('、') + '。'),
+          h('p', { className: 'utb-consent-url' }, prompt.url),
+          prompt.hard.length > 0 && h('p', null, '本次导航仍会被以下网段拦截：' + prompt.hard.join('、')),
+          h('div', { className: 'utb-consent-controls' },
+            h('label', { className: 'utb-consent-inherit' },
+              h('input', { type: 'checkbox', name: 'inheritConsent', 'data-utb-consent-inherit': 'true' }),
+              '本页之后打开的子标签页继承本次授权'),
+            h('div', { className: 'utb-consent-actions' },
+              h('button', { type: 'button', onClick: () => setConsentPrompt(null) }, '不允许'),
+              h('button', { type: 'submit', className: 'utb-consent-accept', disabled: busy || annotOn || identity.paused }, '允许并打开')))));
+        return reactDom?.createPortal ? reactDom.createPortal(dialog, document.body, 'web-address-consent') : dialog;
       }
 
-      /**
-       * One native <dialog> bound to the current consent prompt. Kept as its own component so
-       * `showModal()` runs against the mounted node (a bare `h('dialog')` in an array would open
-       * before React attached it).
-       */
-      function ConsentDialog({ labelId, prompt, onAccept, onDecline }) {
-        const dialogRef = React.useRef(null);
-        // The component owns the checkbox ref and hands the value to `onAccept`, so the dialog and
-        // its approval are one self-contained unit: no outer ref has to be written or read back.
-        const inheritRef = React.useRef(null);
-        React.useLayoutEffect(() => {
-          const node = dialogRef.current;
-          if (!node || typeof node.showModal !== 'function') return undefined;
-          node.showModal();
-          return () => { if (typeof node.close === 'function' && node.open) node.close(); };
-        }, []);
-        const inheritId = labelId + '-inherit';
-        return h('dialog', {
-          ref: dialogRef,
-          className: 'utb-consent-dialog',
-          'aria-labelledby': labelId,
-          'data-utb-consent-dialog': 'true',
-          'data-utb-consent-ranges': prompt.ranges.join(','),
-          onCancel: (event) => { event.preventDefault(); onDecline(); },
-        }, h('h2', { id: labelId }, '这个地址在默认禁止的网段里'),
-        h('p', null, '你要打开的地址属于私网段：'),
-        h('p', { className: 'utb-consent-range' }, prompt.rangesText.join('、')),
-        h('p', null, '允许后，本标签页关闭前都可以访问这些网段。'),
-        prompt.hard && prompt.hard.length
-          ? h('p', { className: 'utb-consent-hard' }, '另外，' + prompt.hard.join('、')
-            + ' 属于始终禁止的网段，即使允许也不能访问，导航仍会被拒绝。')
-          : null,
-        // The human's call, not the code's: inheriting is convenient, not inheriting is strict.
-        // Unchecked by default, and the answer travels with this approval only.
-        //
-        // The wording states exactly what the code does, because each part is a distinct fact:
-        //   * "之后再打开" — the copy happens ONCE, when a child Runtime is constructed
-        //     (`inheritConsentFrom`); a child that already exists is never retro-fitted.
-        //   * "从本页" — only children born from THIS runtime inherit; sibling tabs do not.
-        //   * "本次授权" — the ranges approved in this very answer, not every private range.
-        //   * "本页关闭后失效" — the policy and the grants live on this runtime; closing it
-        //     destroys both. Nothing is written to config or to a later instance.
-        h('label', { className: 'utb-consent-inherit', htmlFor: inheritId },
-          h('input', { ref: inheritRef, type: 'checkbox', id: inheritId, 'data-utb-consent-inherit': 'true' }),
-          '本页之后再打开的子标签页/弹窗继承本次授权（本页关闭后失效）'),
-        h('p', { className: 'utb-consent-url' }, prompt.url),
+      const [devtoolsStatus, setDevtoolsStatus] = React.useState(null);
+      const devtoolsReferenceToken = React.useRef(null);
+      devtoolsReferenceToken.current = visible && devtoolsAnchor
+        ? `${scopeEpoch}:${ui?.annotationContext?.documentKey || ''}` : null;
+
+      async function appendDevtoolsReference(context, reference, isCurrent) {
+        const token = `${scopeEpoch}:${context.documentKey}`;
+        const current = () => isCurrent() && devtoolsReferenceToken.current === token;
+        if (!current()) return;
+        try {
+          const result = await callHost('devtools/reference', { context, reference }, { scope });
+          if (!current()) return;
+          let appended;
+          const sessionId = baseIdentity.kind === 'session' ? baseIdentity.sessionId : '';
+          if (result.element) {
+            const payload = pickElementPayload(result.element, '');
+            appended = pickInsertElementChip(sessionId, payload);
+            if (!appended.ok) appended = pickAppendToChat(pickElementModelText(payload));
+            if (appended.ok) elementRefRemember(sessionId, payload);
+          } else if (result.request) {
+            appended = insertNetworkReference(sessionId, result.request);
+          }
+          setDevtoolsStatus({ token, text: appended?.ok ? '' : pickChatFailureText(appended?.reason) });
+        } catch (error) {
+          if (current()) setDevtoolsStatus({ token, text: '无法加入聊天框，请重新选择该项' });
+        }
+      }
+
+      const [cookieConsent, setCookieConsent] = React.useState(null);
+      const cookieConsentButton = React.useRef(null);
+      const cookieConsentPanel = React.useRef(null);
+      const cookieConsentPanelId = React.useId();
+      const cookieContext = ui?.annotationContext;
+      const devtoolsSupported = envHasFeature(env, 'devtools');
+      const devtoolsOpen = visible && devtoolsSupported && devtoolsAnchor?.workspaceKey === baseIdentity.key;
+      const cookieConsentReady = Boolean(visible && running && activeView && activeView.id === activeViewId
+        && ui?.runtimeId && ui.runtimeId === activeView.runtimeId && cookieContext?.runtimeId === ui.runtimeId
+        && ui.devtools?.available === true && guiCanLoadDevtools()
+        && remoteRef.current === remote && remoteScopeEpochRef.current === scopeEpoch);
+      const consentTarget = cookieConsent?.target;
+      const cookieConsentOpen = Boolean(cookieConsentReady && devtoolsOpen && consentTarget
+        && consentTarget.scope.binding === ui.runtimeId && consentTarget.scopeEpoch === scopeEpoch
+        && consentTarget.pageGeneration === cookieContext.pageGeneration && consentTarget.documentEpoch === cookieContext.documentEpoch);
+
+      React.useLayoutEffect(() => {
+        const panel = cookieConsentPanel.current;
+        if (!cookieConsentOpen || !panel) return;
+        panel.showPopover();
+        panel.focus({ preventScroll: true });
+        const dismissOutside = (event) => {
+          if (!event.composedPath().includes(panel) && !event.composedPath().includes(cookieConsentButton.current)) {
+            setCookieConsent(null);
+          }
+        };
+        const dismissWithEscape = (event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          setCookieConsent(null);
+          cookieConsentButton.current?.focus({ preventScroll: true });
+        };
+        const dismissOnBlur = () => setCookieConsent(null);
+        document.addEventListener('pointerdown', dismissOutside, true);
+        document.addEventListener('keydown', dismissWithEscape, true);
+        window.addEventListener('blur', dismissOnBlur);
+        return () => {
+          document.removeEventListener('pointerdown', dismissOutside, true);
+          document.removeEventListener('keydown', dismissWithEscape, true);
+          window.removeEventListener('blur', dismissOnBlur);
+          if (panel.matches(':popover-open')) panel.hidePopover();
+        };
+      }, [cookieConsentOpen]);
+
+      React.useEffect(() => {
+        if (!cookieConsentOpen && consentTarget) {
+          setCookieConsent((current) => current?.target === consentTarget ? null : current);
+        }
+      }, [cookieConsentOpen, consentTarget]);
+
+      async function updateCookieConsent(target, action, request, allowHttpOnly) {
+        try {
+          const result = await callHost('cookie-consent', {
+            action, pageGeneration: target.pageGeneration, documentEpoch: target.documentEpoch,
+            ...(request && { requestId: request.requestId, allowHttpOnly }),
+          }, { scope: target.scope, headers: { 'X-UI-Testing-Cookie-Consent': '1' } });
+          setCookieConsent((current) => current?.target === target ? {
+            target, loading: false,
+            requests: action === 'list' ? result.requests : current.requests.filter((item) => item.requestId !== request.requestId),
+            message: action === 'approve' ? '已批准。Agent 可以用相同参数重试。'
+              : action === 'deny' ? '已拒绝这次导出请求。' : '',
+          } : current);
+        } catch (error) {
+          setCookieConsent((current) => current?.target === target
+            ? { ...current, loading: false, error: error.message } : current);
+        }
+      }
+
+      function openCookieConsent() {
+        if (!cookieConsentReady) return;
+        const buttonRect = cookieConsentButton.current?.getBoundingClientRect();
+        if (!buttonRect) return;
+        const target = {
+          scope: scopeSnapshot('recent', '', ui.runtimeId, false), scopeEpoch,
+          pageGeneration: cookieContext.pageGeneration, documentEpoch: cookieContext.documentEpoch,
+          anchor: { right: buttonRect.right, bottom: buttonRect.bottom },
+        };
+        setCookieConsent({ target, loading: true, requests: [] });
+        void updateCookieConsent(target, 'list');
+      }
+
+      function decideCookieConsent(event, request, action) {
+        if (!event.nativeEvent?.isTrusted || !cookieConsent || cookieConsent.loading || !cookieConsentReady) return;
+        const allowHttpOnly = event.currentTarget.form.elements.namedItem('allowHttpOnly')?.checked === true;
+        if (action === 'approve' && request.allowHttpOnly && !allowHttpOnly) {
+          setCookieConsent({ ...cookieConsent, error: '请勾选 HttpOnly 专项授权，或拒绝该请求。' });
+          return;
+        }
+        setCookieConsent({ ...cookieConsent, loading: true, error: '', message: '' });
+        void updateCookieConsent(cookieConsent.target, action, request, allowHttpOnly);
+      }
+
+      function webCookieConsentPrompt() {
+        if (!cookieConsentOpen) return null;
+        const { anchor } = consentTarget;
+        return h('div', {
+          ref: cookieConsentPanel, id: cookieConsentPanelId, popover: 'manual', tabIndex: -1,
+          className: 'utb-consent utb-cookie-consent', 'aria-label': 'Cookie 导出授权', 'data-utb-cookie-consent': 'true',
+          role: 'region',
+          style: { '--utb-cookie-consent-right': `${anchor.right}px`, '--utb-cookie-consent-bottom': `${anchor.bottom}px` },
+        },
+        cookieConsent.error && h('p', { role: 'alert' }, cookieConsent.error),
+        cookieConsent.message && h('p', { role: 'status' }, cookieConsent.message),
+        cookieConsent.loading && h('p', { role: 'status' }, '正在处理…'),
+        cookieConsent.requests.length > 0 && h('p', null, '导出文件包含登录凭据。批准后，发起会话可以用相同参数执行一次导出。'),
+        cookieConsent.requests.map((request) => h('form', { key: request.requestId, onSubmit: (event) => event.preventDefault() },
+          h('p', { className: 'utb-consent-url', dir: 'ltr' }, request.origin),
+          h('p', null, '请求会话 ', h('bdi', null, request.sessionId)),
+          h('p', null, request.rootSource === 'env' ? '配置的导出目录 / ' : '请求会话的工作区 / ', h('bdi', null, request.out)),
+          h('div', { className: 'utb-consent-controls' },
+            request.allowHttpOnly && h('label', { className: 'utb-consent-inherit' },
+              h('input', { type: 'checkbox', name: 'allowHttpOnly', disabled: cookieConsent.loading }),
+              '同时授权导出 HttpOnly Cookie'),
+            h('div', { className: 'utb-consent-actions' },
+              h('button', { type: 'button', disabled: cookieConsent.loading, onClick: (event) => decideCookieConsent(event, request, 'deny') }, '拒绝'),
+              h('button', { type: 'button', className: 'utb-consent-accept', disabled: cookieConsent.loading,
+                onClick: (event) => decideCookieConsent(event, request, 'approve') }, '批准一次'))))),
+        !cookieConsent.requests.length && !cookieConsent.loading && !cookieConsent.message && !cookieConsent.error
+          && h('p', { role: 'status' }, '当前页面没有待批准的导出请求。'),
         h('div', { className: 'utb-consent-actions' },
-          h('button', { type: 'button', className: 'utb-consent-decline', onClick: onDecline }, '不允许'),
-          h('button', {
-            type: 'button',
-            className: 'utb-consent-accept',
-            // The checkbox answer is read here, at the moment of approval, and passed up. An
-            // unticked box still sends an explicit `false`: absent would mean "no opinion".
-            onClick: () => onAccept(inheritRef.current ? inheritRef.current.checked === true : false),
-            autoFocus: true,
-          }, '允许访问'),
-        ));
+          h('button', { type: 'button', disabled: cookieConsent.loading, onClick: openCookieConsent }, '刷新列表')));
       }
 
       function webViewBody() {
+        const devtoolsWindow = devtoolsOpen && h(WebDevtoolsWindow, {
+          anchor: devtoolsAnchor,
+          scope, scopeEpoch, context: ui?.annotationContext,
+          onReference: appendDevtoolsReference,
+          status: devtoolsStatus?.token === devtoolsReferenceToken.current ? devtoolsStatus.text : '',
+          target: webDevtoolsTarget({ activeView, activeViewId, ui, running,
+            snapshotCurrent: remoteRef.current === remote && remoteScopeEpochRef.current === scopeEpoch }),
+          cookieConsentAction: h('button', {
+            ref: cookieConsentButton, type: 'button', className: 'utb-devtools-consent-button', disabled: !cookieConsentReady,
+            title: '查看当前页面的 Cookie 导出请求', 'aria-expanded': cookieConsentOpen,
+            'aria-controls': cookieConsentOpen ? cookieConsentPanelId : undefined,
+            'data-utb-cookie-consent-open': 'true',
+            onClick: (event) => {
+              if (!event.nativeEvent?.isTrusted) return;
+              if (cookieConsentOpen) setCookieConsent(null);
+              else openCookieConsent();
+            },
+          }, '凭据访问', h('span', { className: 'utb-devtools-consent-chevron', 'aria-hidden': true })),
+          onClose: () => {
+            setCookieConsent(null);
+            setDevtoolsAnchor(null);
+            devtoolsAnchor.trigger?.focus({ preventScroll: true });
+          },
+        });
         return [
 h('div', { className: 'utb-bar' },
           button('后退', h(IconArrow, { dir: 'back' }), () => move('back'), backDisabled),
@@ -11368,18 +11613,26 @@ h('div', { className: 'utb-bar' },
           h('div', { className: 'utb-more' },
             button('更多', h(IconMore, null), () => setMenu((v) => !v), annotOn, { 'aria-expanded': menu, 'aria-haspopup': 'menu' }),
             menu && h('div', { className: 'utb-pop', role: 'menu' },
-              h('button', {
+              devtoolsSupported && h('button', {
                 type: 'button',
                 className: 'utb-menu-item',
                 role: 'menuitem',
-                disabled: !devtoolsInfo.enabled,
-                title: devtoolsInfo.title,
-                'data-utb-devtools': devtoolsInfo.enabled ? 'ready' : 'disabled',
-                onClick: openDevtools,
+                'aria-haspopup': 'dialog',
+                'aria-expanded': devtoolsOpen,
+                'data-utb-devtools': 'open-window',
+                onClick: (event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const trigger = event.currentTarget.closest('.utb-more')?.querySelector('button');
+                  setDevtoolsAnchor({ x: rect.left, y: rect.bottom + 4, trigger, workspaceKey: baseIdentity.key });
+                  setMenu(false);
+                },
               }, '打开调试工具'),
               openUrl
                 ? h('a', { className: 'utb-menu-item', role: 'menuitem', href: openUrl, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' }, onClick: () => setMenu(false) }, '在默认浏览器中打开')
                 : h('button', { type: 'button', className: 'utb-menu-item', role: 'menuitem', disabled: true }, '在默认浏览器中打开')))),
+        devtoolsWindow && (reactDom?.createPortal ? reactDom.createPortal(devtoolsWindow, document.body, 'web-devtools') : devtoolsWindow),
+        webConsentPrompt(),
+        webCookieConsentPrompt(),
         shellAnnotBar(),
         shellSizeBar(),
         // The whole preview area swallows the host context menu (page clicks only); see
@@ -11658,7 +11911,6 @@ h('div', { className: 'utb-bar' },
             : h('div', { className: 'utb-empty' },
               h('strong', null, '预览网页'),
               '在上方输入 HTTP 或 HTTPS 网址。页面由内嵌的无头浏览器渲染，不会抢占桌面焦点；尺寸模式可模拟 393 × 852 等移动视口。')),
-        consentDialog(),
         ];
       }
       const envOption = envOptions.find((item) => item.id === env) ?? { id: env, label: env, short: env };
@@ -11939,7 +12191,7 @@ h('div', { className: 'utb-bar' },
         const showWebStatus = envHasFeature(env, 'noticeBar');
         const agentBusy = showWebStatus && activeBusy;
         const controlMode = agentBusy || remote.mode === 'agent' ? 'agent' : mode;
-        const webActivity = agentBusy ? '预览继续，输入暂不可用'
+        const webActivity = showWebStatus && pending ? activity : agentBusy ? '预览继续，输入暂不可用'
           : showWebStatus && activeUrl && !shot ? '等待浏览器画面…' : remote.activity || activity;
         const statusActivity = blenderView ? blenderActivity : webActivity;
         return h('div', { className: 'utb-status' },
@@ -14676,6 +14928,7 @@ h('div', { className: 'utb-bar' },
         registerElementReferenceSource(ctx);
         // 发送后的用户消息里，同样的元素块折叠成紧凑 chip（模型文本不变）。
         registerUserTextElementReference(ctx);
+        registerNetworkReference(ctx);
         registerChatWebLinks(ctx);
         // 出图工具（截图/静态视觉/差异图）在会话里直接显示图片，而不是一行文件名。
         registerImageToolCards(ctx);

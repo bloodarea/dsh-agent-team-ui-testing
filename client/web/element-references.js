@@ -102,6 +102,7 @@
         text: pickCollapseText(source.text) || null,
         textTruncated: source.textTruncated === true,
         textLength: finite(source.textLength),
+        ...(source.html && typeof source.html === 'object' && { html: source.html }),
       };
     }
     /** 定位标识：degraded selector 不作为引用名（它不是唯一定位器）。 */
@@ -142,6 +143,7 @@
       const rect = payload.rect || {};
       lines.push('rect(文档坐标): x=' + pickNumberText(rect.x) + ', y=' + pickNumberText(rect.y)
         + ', ' + pickNumberText(rect.width) + '×' + pickNumberText(rect.height));
+      if (payload.html) lines.push('html: ' + JSON.stringify(payload.html));
       if (payload.page && payload.page.url) lines.push('page: ' + payload.page.url);
       // 嵌套 frame 的 selector 只在那个 frame 的文档里有效：不写出来，模型会当成主文档选择器。
       if (payload.frame && payload.frame.url) lines.push('frame: ' + payload.frame.url + '（selector 在该 frame 文档内有效）');
@@ -188,6 +190,41 @@
      * 返回 { ok:false, reason }，由调用方降级为纯文本块，绝不静默丢失元素或伪造成功。
      */
     function pickInsertElementChip(sessionId, payload) {
+      const ref = elementRefEncode(payload);
+      const insert = elementRefInsertFor(ref);
+      const result = appendComposerReference(sessionId, insert);
+      if (!result.ok) return result;
+      elementRefs.lastSessionId = String(sessionId);
+      if (typeof window !== 'undefined' && window.__UTB_TEST_HOOKS__ === true) {
+        window.__UTB_ELEMENT_REF_LAST__ = {
+          ref,
+          label: pickElementChipLabel(payload),
+          clipboardText: pickElementClipboardText(payload),
+          modelText: pickElementModelText(payload),
+          payload,
+        };
+        window.__UTB_ELEMENT_SOURCE_HOOK__ = {
+          registered: elementRefs.sourceRegistered,
+          name: ELEMENT_REF_SOURCE,
+          candidates: (query) => elementRefCandidates(elementRefs.lastSessionId, query),
+          insertFor: (ref) => elementRefInsertFor(ref),
+          serialize: (ref) => {
+            const decoded = elementRefDecode(ref);
+            return decoded ? pickElementModelText(decoded) : null;
+          },
+          lastSessionId: elementRefs.lastSessionId,
+          insertShape: { source: insert.source, label: insert.label, clipboardText: insert.clipboardText },
+          textRule: { registered: elementTextRuleState.registered, slotRegistered: elementTextRuleState.slotRegistered },
+          matchText: (text, from) => {
+            const match = elementTextBlockMatch(text, from);
+            return match ? { id: match.id, start: match.start, end: match.end, data: match.data } : null;
+          },
+        };
+      }
+      return result;
+    }
+
+    function appendComposerReference(sessionId, insert) {
       const sid = String(sessionId || '');
       if (!sid) return { ok: false, reason: 'no-session' };
       // Test-only seam (both globals must be enabled by the acceptance page): exercise the
@@ -222,8 +259,6 @@
         return { ok: false, reason: 'unavailable' };
       }
       if (state.phase !== 'plain' && state.phase !== 'claimed') return { ok: false, reason: 'busy' };
-      elementRefs.lastSessionId = sid;
-      const ref = elementRefEncode(payload);
       // `InputState.draft` is the clipboard projection: every chip expands to its clipboardText
       // there, while the editor's detect projection holds ONE placeholder per chip. Insert at the
       // END of the detect projection so a draft that already contains @ references still maps.
@@ -236,40 +271,12 @@
       const span = { start: detectEnd, end: detectEnd, draftRev: state.draftRev };
       let applied = false;
       try {
-        applied = face.insertReference(elementRefInsertFor(ref), span);
+        applied = face.insertReference(insert, span);
       } catch {
         applied = false;
       }
       if (!applied) return { ok: false, reason: 'blocked' };
       try { if (typeof face.focus === 'function') face.focus(); } catch { /* focus is best-effort */ }
-      if (typeof window !== 'undefined' && window.__UTB_TEST_HOOKS__ === true) {
-        const insert = elementRefInsertFor(ref);
-        window.__UTB_ELEMENT_REF_LAST__ = {
-          ref,
-          label: pickElementChipLabel(payload),
-          clipboardText: pickElementClipboardText(payload),
-          modelText: pickElementModelText(payload),
-          payload,
-        };
-        // Same code paths the @ menu source uses (candidates / onPick / codec.serialize).
-        window.__UTB_ELEMENT_SOURCE_HOOK__ = {
-          registered: elementRefs.sourceRegistered,
-          name: ELEMENT_REF_SOURCE,
-          candidates: (query) => elementRefCandidates(elementRefs.lastSessionId, query),
-          insertFor: (ref) => elementRefInsertFor(ref),
-          serialize: (ref) => {
-            const decoded = elementRefDecode(ref);
-            return decoded ? pickElementModelText(decoded) : null;
-          },
-          lastSessionId: elementRefs.lastSessionId,
-          insertShape: insert ? { source: insert.source, label: insert.label, clipboardText: insert.clipboardText } : null,
-          textRule: { registered: elementTextRuleState.registered, slotRegistered: elementTextRuleState.slotRegistered },
-          matchText: (text, from) => {
-            const match = elementTextBlockMatch(text, from);
-            return match ? { id: match.id, start: match.start, end: match.end, data: match.data } : null;
-          },
-        };
-      }
       return { ok: true };
     }
     /**
@@ -340,7 +347,7 @@
     /* ---- 聊天记录里的元素块：折叠为同样的 @ 元素引用 chip（显示 ≠ 原始文本） ------------- */
     const ELEMENT_TEXT_RULE_ID = 'ui-element';
     const ELEMENT_TEXT_BLOCK_PREFIX = '[调试视图元素] ';
-    const ELEMENT_TEXT_BLOCK_LINE = /^(?:selector|role|rect\(文档坐标\)|page|outerHTML):/u;
+    const ELEMENT_TEXT_BLOCK_LINE = /^(?:selector|role|rect\(文档坐标\)|html|page|outerHTML):/u;
     const elementTextRuleState = { registered: false, slotRegistered: false };
 
     /**

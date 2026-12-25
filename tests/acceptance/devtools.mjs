@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Host-level acceptance for the DevTools popup (docs/internal/devtools-popup.md §3/§6).
+ * Host-level acceptance for the DevTools connection and embedded Chrome frontend.
  *
  * What it proves (fake Cordis ctx + the plugin's own real headless Chromium, harness.mjs):
  *   - cold scoped /state: ui.devtools = {available:false,url:null,pageGeneration:null,reason:'not-running'};
@@ -32,6 +32,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createFakeConnectionService, createFakeSessionsService, createHarness, scanPluginChromeProcesses } from './harness.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = dirname(dirname(HERE));
@@ -227,11 +228,26 @@ async function inspectListener(port) {
 /* ------------------------------------------------------------------------------------------------
  * Fixture page: unique marker + animated tick (screencast must keep flowing) + T2 button.
  * ---------------------------------------------------------------------------------------------- */
-const MARKER = 'DEVTOOLS_ACCEPT_MARKER_' + Date.now().toString(36);
+const MARKER = 'DEVTOOLS_PRIMARY_' + Date.now().toString(36);
+const SECONDARY_MARKER = 'DEVTOOLS_SECONDARY_' + Date.now().toString(36);
 const fixture = createServer((req, res) => {
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.url === '/devtools-viewer') {
+    res.end('<!doctype html><title>DevTools embed fixture</title><body></body>');
+    return;
+  }
+  if (req.url.startsWith('/menu-request')) {
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('X-Fixture-Response', 'response-header');
+    res.setHeader('Set-Cookie', 'fixture_response=synthetic-cookie-canary; Path=/; HttpOnly');
+    res.end(JSON.stringify({ result: 'response-body', token: 'synthetic-response-canary' }));
+    return;
+  }
+  const marker = req.url === '/secondary' ? SECONDARY_MARKER : MARKER;
+  if (req.url === '/') res.setHeader('Set-Cookie', 'fixture_request=synthetic-sent-cookie-canary; Path=/; HttpOnly');
   res.end(`<!doctype html><html><head><meta charset="utf-8"><title>devtools acceptance</title></head>
-<body><h1 id="marker">${MARKER}</h1><div id="tick">0</div>
+<body><h1 id="marker">${marker}</h1><div id="tick">0</div>
 <button id="hit" onclick="window.__hits = (window.__hits || 0) + 1; window.__trusted = event.isTrusted">hit</button>
 <script>window.__hits = 0; setInterval(() => { const t = document.getElementById('tick'); t.textContent = String(Number(t.textContent) + 1); }, 50);</script>
 </body></html>`);
@@ -243,7 +259,6 @@ const fixture = createServer((req, res) => {
 const harnesses = [];
 const runHostProfiles = new Set();
 async function makeHarness(name) {
-  const { createHarness, createFakeConnectionService, createFakeSessionsService } = await import(join(HERE, 'harness.mjs'));
   const dir = await mkdtemp(join(tmpdir(), 'dsh-devtools-ws-'));
   const connection = createFakeConnectionService({
     rejection: undefined,
@@ -311,7 +326,6 @@ async function main() {
   log(`[env] fixture: ${fixtureUrl}`);
   log(`[env] chrome: ${CHROME_BIN}`);
   log(`[env] run: ${RUN_DIR}`);
-  const { scanPluginChromeProcesses } = await import(join(HERE, 'harness.mjs'));
   const baselineChromes = scanPluginChromeProcesses().map((entry) => entry.pid);
   let viewer;
   let primary;
@@ -378,11 +392,13 @@ async function main() {
       { status: 200, type: 'text/html', bytes: '>500' }, observations.inspector);
     check('H2.8', 'explicit fixed port means no DevToolsActivePort file (Chrome 152 fact)',
       !existsSync(join(host.profileDir, 'DevToolsActivePort')), false, existsSync(join(host.profileDir, 'DevToolsActivePort')));
-    const cmdline = (await readFile(`/proc/${host.proc.pid}/cmdline`, 'utf8')).split('\0').filter(Boolean);
+    const cmdline = process.platform === 'linux'
+      ? (await readFile(`/proc/${host.proc.pid}/cmdline`, 'utf8')).split('\0').filter(Boolean)
+      : host.proc.spawnargs;
     const args = {
       address: cmdline.includes('--remote-debugging-address=127.0.0.1'),
       port: cmdline.includes(`--remote-debugging-port=${host.port}`),
-      allowOrigin: cmdline.includes(`--remote-allow-origins=http://127.0.0.1:${host.port}`),
+      allowOrigin: cmdline.includes(`--remote-allow-origins=http://127.0.0.1:${host.port},${host.devtoolsFrontend?.origin}`),
       wildcard: cmdline.some((arg) => arg === '--remote-allow-origins=*'),
       portZero: cmdline.some((arg) => arg === '--remote-debugging-port=0'),
     };
@@ -390,10 +406,14 @@ async function main() {
     check('H2.9', 'process args: loopback address + exact port + exact allow-origin, never * or port 0',
       args.address && args.port && args.allowOrigin && !args.wildcard && !args.portZero,
       { address: true, port: true, allowOrigin: true, wildcard: false, portZero: false }, args);
-    const listener = await inspectListener(host.port);
-    observations.listener = listener;
-    check('H2.10', 'actual listener is loopback only (no 0.0.0.0/::)', listener.found && listener.loopback.length > 0 && listener.external.length === 0,
-      { found: true, loopback: '>0', external: [] }, listener);
+    if (process.platform === 'linux') {
+      const listener = await inspectListener(host.port);
+      observations.listener = listener;
+      check('H2.10', 'actual listener is loopback only (no 0.0.0.0/::)', listener.found && listener.loopback.length > 0 && listener.external.length === 0,
+        { found: true, loopback: '>0', external: [] }, listener);
+    } else {
+      notRun('H2.10', 'actual listener is loopback only', 'Independent listener readback requires Linux /proc');
+    }
 
     /* ---- S3 scoped-only projection + no leaks ---- */
     log('\n--- S3 scoped-only projection and leak checks ---');
@@ -455,24 +475,78 @@ async function main() {
         '日志中出现了非既有启动行的 port/targetId；需人工复核是否新增泄漏', { portLines, targetIdLines });
     }
 
-    /* ---- S4 real DevTools connection in a second Chromium ---- */
-    log('\n--- S4 second headless Chromium connects to the real target ---');
+    /* ---- S4 real DevTools connection in an iframe in a second Chromium ---- */
+    log('\n--- S4 embedded DevTools connects to the real target ---');
     viewer = await launchChrome(CHROME_BIN, 'viewer');
     const webSocketEvents = [];
+    const frontendErrors = [];
+    const frameContexts = new Map();
     viewer.cdp.on((message) => {
       if (message.method === 'Network.webSocketCreated') webSocketEvents.push(message.params);
+      if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error' && frontendErrors.length < 30) {
+        frontendErrors.push(message.params.entry.text);
+      }
+      if (message.method === 'Runtime.exceptionThrown' && frontendErrors.length < 30) {
+        frontendErrors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
+      }
+      if (message.method === 'Runtime.executionContextCreated') {
+        const { context } = message.params;
+        if (context.auxData?.isDefault) frameContexts.set(context.auxData.frameId, context.id);
+      }
     });
     await viewer.cdp.send('Page.enable');
     await viewer.cdp.send('Runtime.enable');
     await viewer.cdp.send('Network.enable');
+    await viewer.cdp.send('Log.enable');
     const loaded = new Promise((resolve) => {
       const off = viewer.cdp.on((message) => {
         if (message.method === 'Page.loadEventFired') { off(); resolve(true); }
       });
       setTimeout(resolve, 15000, false);
     });
-    await viewer.cdp.send('Page.navigate', { url: devtools.url });
+    await viewer.cdp.send('Page.navigate', { url: fixtureUrl + 'devtools-viewer' });
     await loaded;
+    async function switchInspector(headers) {
+      const { json } = await api('GET', '/state', undefined, headers);
+      const context = json.ui.annotationContext;
+      const opened = await api('POST', '/devtools/open', { context }, headers);
+      if (opened.statusCode !== 200) throw new Error('DevTools collaboration frame unavailable: ' + opened.body);
+      const url = new URL(opened.json.url);
+      const entry = await fetch(url);
+      if (!entry.ok) throw new Error(`DevTools front-end HTML returned ${entry.status}`);
+      await entry.body.cancel();
+      await evaluate(viewer.cdp, `(() => {
+        document.querySelector('iframe')?.remove();
+        const frame = document.createElement('iframe');
+        frame.width = '960';
+        frame.height = '420';
+        frame.referrerPolicy = 'no-referrer';
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads');
+        frame.allow = 'clipboard-write';
+        frame.src = ${JSON.stringify(url.href)};
+        frame.onload = () => {
+          const channel = new MessageChannel();
+          window.lastDevtoolsReference = null;
+          channel.port1.onmessage = ({data}) => {
+            if (data.kind !== 'ready') window.lastDevtoolsReference = data;
+          };
+          frame.contentWindow.postMessage({type: 'dsh-devtools-connect'}, new URL(frame.src).origin, [channel.port2]);
+        };
+        document.body.append(frame);
+        return true;
+      })()`);
+      const contextId = await waitFor(async () => {
+        const { frameTree } = await viewer.cdp.send('Page.getFrameTree');
+        const inspector = frameTree.childFrames?.find(({ frame }) => frame.url === url.href);
+        return inspector && frameContexts.get(inspector.frame.id);
+      }, { timeoutMs: 15000, label: 'DevTools iframe execution context' });
+      return async (expression) => {
+        const result = await viewer.cdp.send('Runtime.evaluate', { contextId, expression, returnByValue: true, awaitPromise: true });
+        if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+        return result?.result?.value;
+      };
+    }
+    const inspectFrame = await switchInspector();
     const SHADOW_TEXT = `(() => {
       const walk = (root, out) => {
         for (const node of root.querySelectorAll('*')) if (node.shadowRoot) walk(node.shadowRoot, out);
@@ -485,14 +559,14 @@ async function main() {
     let markerFound = false;
     const startedAt = Date.now();
     while (Date.now() - startedAt < 20000) {
-      shadowText = String(await evaluate(viewer.cdp, SHADOW_TEXT) || '');
+      shadowText = String(await inspectFrame(SHADOW_TEXT) || '');
       if (shadowText.includes(MARKER)) { markerFound = true; break; }
       await sleep(500);
     }
     observations.shadow = { bytes: shadowText.length, markerFound, head: shadowText.slice(0, 200) };
     await writeFile(join(EVIDENCE_DIR, 'devtools-shadow-text.txt'), shadowText);
     check('H4.1', 'DevTools front end connected: target MARKER appears in recursive shadow DOM', markerFound,
-      { marker: MARKER }, { markerFound, bytes: shadowText.length });
+      { marker: MARKER }, { markerFound, bytes: shadowText.length, ...(markerFound ? {} : { frontendErrors }) });
     const wsPage = webSocketEvents.find((event) => String(event.url || '').includes('/devtools/page/'));
     check('H4.2', 'front end WebSocket points at this runtime page target', Boolean(wsPage)
       && String(wsPage.url).includes(`/devtools/page/${runtime?.page?.targetId}`),
@@ -503,6 +577,106 @@ async function main() {
     check('H4.3', 'front-end screenshot captured', Boolean(shot.data) && shot.data.length > 1000, { bytes: '>1000' }, { bytes: shot.data.length });
     const pageCountOpen = host.pageCount;
     check('H4.4', 'opening DevTools did not add a Host page target', pageCountOpen === 2, 2, pageCountOpen);
+    const referrer = await inspectFrame('document.referrer');
+    check('H4.5', 'embedded DevTools receives no GUI referrer', referrer === '', '', referrer);
+    const hasScreencast = await inspectFrame(`(function find(root) {
+      return [...root.querySelectorAll('*')].some(element =>
+        element.matches('devtools-screencast-view, .screencast-view, .screencast-app') ||
+        (element.shadowRoot && find(element.shadowRoot)));
+    })(document)`);
+    check('H4.9', 'DevTools shows its tools without a second page screencast', hasScreencast === false, false, hasScreencast);
+
+    const locate = (predicate) => inspectFrame(`(() => {
+      const match = ${predicate};
+      function find(root) {
+        for (const el of root.querySelectorAll('*')) {
+          if (match(el)) {
+            el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            const r = el.getBoundingClientRect();
+            const x = r.x + r.width / 2, y = r.y + r.height / 2;
+            if (r.width > 0 && r.height > 0 && x >= 0 && x < innerWidth && y >= 0 && y < innerHeight) return {x, y};
+          }
+          if (el.shadowRoot) { const nested = find(el.shadowRoot); if (nested) return nested; }
+        }
+      }
+      return find(document);
+    })()`);
+    const clickInFrame = async (predicate, button = 'left') => {
+      const point = await waitFor(() => locate(predicate), { timeoutMs: 10000, label: predicate });
+      const framePosition = await evaluate(viewer.cdp, `(() => {
+        const frame = document.querySelector('iframe');
+        const rect = frame.getBoundingClientRect();
+        return {x: rect.x + frame.clientLeft, y: rect.y + frame.clientTop};
+      })()`);
+      const input = { x: point.x + framePosition.x, y: point.y + framePosition.y, button, clickCount: 1 };
+      await viewer.cdp.send('Input.dispatchMouseEvent', { x: input.x, y: input.y, type: 'mouseMoved' });
+      await viewer.cdp.send('Input.dispatchMouseEvent', { ...input, type: 'mousePressed', buttons: button === 'left' ? 1 : 2 });
+      await viewer.cdp.send('Input.dispatchMouseEvent', { ...input, type: 'mouseReleased' });
+    };
+    const receiveReference = async () => {
+      await clickInFrame(`(el) => el.getAttribute('role') === 'menuitem' && el.textContent.trim() === '发送到聊天框'`);
+      const reference = await waitFor(() => evaluate(viewer.cdp, 'window.lastDevtoolsReference'), { label: 'selected DevTools reference' });
+      await evaluate(viewer.cdp, 'window.lastDevtoolsReference = null');
+      return reference;
+    };
+    const primaryContext = (await api('GET', '/state')).json.ui.annotationContext;
+    await clickInFrame(`(el) => el.matches('li[role=treeitem]') && el.textContent.includes(${JSON.stringify(MARKER)})`, 'right');
+    const elementReference = await receiveReference();
+    const element = await api('POST', '/devtools/reference', { context: primaryContext, reference: elementReference });
+    check('H4.10', 'trusted Elements menu selection yields a scoped element reference',
+      element.statusCode === 200 && element.json?.element?.selector === '#marker' && element.json?.element?.html?.text === MARKER,
+      { selector: '#marker', text: MARKER }, element.json);
+
+    await clickInFrame(`(el) => el.getAttribute('role') === 'tab' && el.id === 'tab-network'`);
+    const query = '/menu-request?item=fixture%20value&token=synthetic-url-canary&payload=' + encodeURIComponent(
+      JSON.stringify({ item: 'nested-query', token: 'synthetic-nested-canary' }));
+    await h.invoke('browser_eval', { expression: `void fetch(${JSON.stringify(query)}, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Fixture-Request': 'request-header',
+        Authorization: 'Bearer synthetic-header-canary' },
+      body: JSON.stringify({ item: 'request-body', token: 'synthetic-request-canary' }),
+    }).then(response => response.text())` }, exec);
+    await clickInFrame(`(el) => el.matches('td') && el.textContent.includes('menu-request')`, 'right');
+    const networkReference = await receiveReference();
+    const network = await api('POST', '/devtools/reference', { context: primaryContext, reference: networkReference });
+    const details = network.json?.request;
+    check('H4.11', 'trusted Network menu selection carries both messages, timing, initiator and cookie metadata',
+      network.statusCode === 200 && details?.url.includes('/menu-request?item=fixture%20value&token=')
+      && JSON.parse(new URL(details.url).searchParams.get('payload')).item === 'nested-query'
+      && details.method === 'POST' && details.status === 200
+      && details.requestHeaders.items.some(({ value }) => value === 'request-header')
+      && details.responseHeaders.items.some(({ value }) => value === 'response-header')
+      && details.requestBody.text?.includes('request-body') && details.responseBody.text?.includes('response-body')
+      && details.initiator?.type === 'script' && details.timing.durationMs >= 0
+      && details.cookies.sent.some(({ name, httpOnly }) => name === 'fixture_request' && httpOnly)
+      && details.cookies.received.some(({ name, httpOnly }) => name === 'fixture_response' && httpOnly)
+      && !/synthetic-(?:header|cookie|sent-cookie)-canary/.test(JSON.stringify(networkReference))
+      && !/synthetic-[\w-]+-canary/.test(JSON.stringify(details)),
+    { method: 'POST', status: 200, sanitized: true }, network.json);
+    await clickInFrame(`(el) => el.getAttribute('role') === 'tab' && el.id === 'tab-elements'`);
+
+    const child = await api('POST', '/tabs', { action: 'open' });
+    const childBinding = child.json?.state?.ui?.runtimeId;
+    if (child.statusCode !== 200 || !childBinding) throw new Error('failed to open the second tab');
+    const childHeaders = { 'x-ui-testing-scope-version': '1', 'x-ui-testing-scope-binding': childBinding };
+    const childPage = await api('POST', '/navigate', { url: fixtureUrl + 'secondary' }, childHeaders);
+    const childFrontend = childPage.json?.state?.ui?.devtools?.url;
+    if (childPage.statusCode !== 200 || !childFrontend || childFrontend === devtools.url) {
+      throw new Error('second tab did not have a distinct DevTools target');
+    }
+    const mismatched = await api('POST', '/devtools/reference', { context: primaryContext, reference: elementReference }, childHeaders);
+    check('H4.12', 'reference from the previous tab is refused on the selected child', mismatched.statusCode === 404, 404, mismatched.statusCode);
+    const inspectChild = await switchInspector(childHeaders);
+    const childShowsMarker = await waitFor(async () => (await inspectChild(SHADOW_TEXT))?.includes(SECONDARY_MARKER),
+      { timeoutMs: 15000, label: 'second tab DOM within DevTools' });
+    check('H4.6', 'replaced iframe displays the second tab DOM', childShowsMarker, true, childShowsMarker);
+    const inspectPrimary = await switchInspector();
+    const primaryRestored = await waitFor(async () => {
+      const text = await inspectPrimary(SHADOW_TEXT);
+      return text?.includes(MARKER) && !text.includes(SECONDARY_MARKER);
+    }, { timeoutMs: 15000, label: 'primary tab DOM within DevTools again' });
+    check('H4.7', 'switching back restores the primary tab DOM', primaryRestored, true, primaryRestored);
+    const childClosed = await api('POST', '/close', {}, childHeaders);
+    check('H4.8', 'second tab closed independently', childClosed.statusCode === 200, 200, childClosed.statusCode);
 
     /* ---- S5 screencast coexistence ---- */
     log('\n--- S5 screencast coexistence ---');
@@ -562,8 +736,12 @@ async function main() {
 
     /* ---- S8 bounded retry: bind failure and foreign endpoint identity ---- */
     log('\n--- S8 bounded retry (bind failure / endpoint mismatch) ---');
-    await runRetryScenario('bind-failure', { fake: false, fixtureUrl });
-    await runRetryScenario('endpoint-mismatch', { fake: true, fixtureUrl });
+    if (process.platform === 'linux') {
+      await runRetryScenario('bind-failure', { fake: false, fixtureUrl });
+      await runRetryScenario('endpoint-mismatch', { fake: true, fixtureUrl });
+    } else {
+      notRun('H8', 'bounded retry with bind failure and endpoint mismatch', 'Fault injection uses a Linux Chrome wrapper');
+    }
    } catch (error) {
      check('SUITE.1', 'scenarios completed without an uncaught exception', false, 'no exception', errorMessage(error));
    }
@@ -665,7 +843,6 @@ exec "$DSH_ACCEPT_REAL_CHROME" "$@"
     const ports = invocations.map((line) => /--remote-debugging-port=(\d+)/.exec(line)?.[1]).filter(Boolean);
     const profileDirs = invocations.map((line) => /--user-data-dir=([^\s]+)/.exec(line)?.[1]).filter(Boolean);
     const failedProfilesRemain = profileDirs.slice(0, -1).filter((dir) => existsSync(dir));
-    const { scanPluginChromeProcesses } = await import(join(HERE, 'harness.mjs'));
     const live = scanPluginChromeProcesses().filter((item) => item.profileDir === host.profileDir);
     const evidence = {
       ensuredStatus: ensured.statusCode, elapsedMs, invocations: invocations.length, ports,

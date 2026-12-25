@@ -1,5 +1,5 @@
 /**
- * tool-smoke.mjs — 全工具面健康检查：44 个注册工具逐个调用。
+ * tool-smoke.mjs — 全工具面健康检查，逐个调用注册工具。
  *
  * 目标不是"每个工具都成功"（有些调用在冷启动/未配置时**应该**被拒绝），而是断言：
  *   1. 每个工具都真的注册了、schema 合法、execute 可调用；
@@ -31,6 +31,7 @@ const { createHarness } = await import('./harness.mjs');
  *   'refused' — should refuse with a classified code (not a broken tool)
  */
 const CALLS = [
+  { name: 'environment_switch', args: { action: 'list' }, expect: 'ok' },
   { name: 'browser_tools', args: { action: 'status' }, expect: 'ok' },
   { name: 'browser_state', args: {}, expect: 'ok' },
   { name: 'browser_capabilities', args: {}, expect: 'ok' },
@@ -40,6 +41,7 @@ const CALLS = [
   { name: 'browser_input', args: {}, expect: 'refused' },
   { name: 'browser_network', args: {}, expect: 'ok' },
   { name: 'browser_computed_style', args: {}, expect: 'refused' },
+  { name: 'browser_devtools_css', args: { selector: 'body' }, expect: 'ok' },
   { name: 'browser_http_request', args: {}, expect: 'refused' },
   { name: 'browser_viewport', args: { action: 'get' }, expect: 'ok' },
   { name: 'browser_tabs', args: { action: 'list' }, expect: 'ok' },
@@ -88,7 +90,7 @@ async function main() {
     // ---- 1. registration surface ---------------------------------------------------------
     section('registration');
     const toolNames = harness.toolNames();
-    check(toolNames.length === 44, `注册面共 44 个工具（实测 ${toolNames.length}）`, toolNames.length);
+    check(toolNames.length === 46, `注册面共 45 个 Web 工具和 1 个环境切换工具（实测 ${toolNames.length}）`, toolNames.length);
     const missingFromCalls = toolNames.filter((name) => !CALLS.some((call) => call.name === name));
     check(missingFromCalls.length === 0, '冒烟清单覆盖全部注册工具', missingFromCalls);
     const phantomCalls = CALLS.filter((call) => !toolNames.includes(call.name));

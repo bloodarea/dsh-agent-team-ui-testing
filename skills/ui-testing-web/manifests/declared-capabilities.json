@@ -478,6 +478,13 @@
       "constraints": "首个匹配元素；未命中返回 TARGET_NOT_FOUND error 对象；无伪元素/iframe/Shadow DOM 内部定位，不证明视觉。"
     },
     {
+      "id": "web.t1.devtools_css",
+      "status": "verified",
+      "tool": "browser_devtools_css",
+      "source_lines": "Runtime.devtoolsCss / browser_devtools_css",
+      "constraints": "读取当前已打开标签页的唯一主文档元素，显示即时声明、计算值和 inspector 规则。基线和对比绑定会话、文档和元素。不启动页面或获取写租约。"
+    },
+    {
       "id": "web.t1.screenshot",
       "status": "partial",
       "tool": "browser_screenshot",
@@ -496,7 +503,7 @@
       "status": "partial",
       "tool": "browser_capabilities",
       "source_lines": "Runtime 能力探测 / browser_capabilities",
-      "constraints": "P0新增capture/limits.capture声明与上次真实截图observed（首次null），不启动/不夺租约；设计上不启动、不占租约；执行工具面 43 项（10 T1 + 1 P0-D + 1 P0-E + 7 T2 + 6 T3 + 7 network + 5 T4 + 6 安全组；另有发现入口 browser_tools，共 44），含 web.t1.http-request=available、web.t1.viewport=available、web.p0d.annotations=available（get 只读、set 页面操作，其他 owner 持租约时 set 报 BUSY、get 仍可读）、web.t2.*、web.t2.structured-dom、web.t3.* 与 web.network.*；另报 viewport 段（get/set/预设/比例/limits.viewport，observed 只来自真实读回）与 capture.defaultScaleSource='view.scale'；未启动的页面工具可 available（按需启动可能失败）；其他 owner 占用时页面/network/T2/T3 unavailable+BUSY、诊断与 HTTP 仍 available。available 只是设计级状态，行为验证看各套件报告。"
+      "constraints": "P0新增capture/limits.capture声明与上次真实截图observed（首次null），不启动/不夺租约；设计上不启动、不占租约；执行工具面 44 项（11 T1 + 1 P0-D + 1 P0-E + 7 T2 + 6 T3 + 7 network + 5 T4 + 6 安全组；另有发现入口 browser_tools，共 45），含 web.t1.http-request=available、web.t1.viewport=available、web.p0d.annotations=available（get 只读、set 页面操作，其他 owner 持租约时 set 报 BUSY、get 仍可读）、web.t2.*、web.t2.structured-dom、web.t3.* 与 web.network.*；另报 viewport 段（get/set/预设/比例/limits.viewport，observed 只来自真实读回）与 capture.defaultScaleSource='view.scale'；未启动的页面工具可 available（按需启动可能失败）；其他 owner 占用时页面/network/T2/T3 unavailable+BUSY、诊断与 HTTP 仍 available。available 只是设计级状态，行为验证看各套件报告。"
     },
     {
       "id": "web.t1.http-request",
@@ -754,8 +761,8 @@
       "id": "web.p0.cookies.export",
       "status": "partial",
       "tool": "browser_cookies",
-      "source_lines": "docs/tools.md 安全（security 组）；cookie-store.js validateApproval/publishCookieExport/canaryScan",
-      "constraints": "export 需人类在插件配置目录 security-approvals.json 签发授权(绑定 workspace/runtime/tab/origin、一次性、过期;HttpOnly 需 allowHttpOnly:true 专项),Agent confirm 字符串一律无效;明文只写持久根内 0600 no-clobber .json;超限整次失败不截断;响应/日志/网络证据零明文(canary 自检)"
+      "source_lines": "docs/web/tools.md Cookie 导出授权；cookie-store.js validateApproval/publishCookieExport/canaryScan",
+      "constraints": "export 需人工授权：security-approvals.json 绑定 workspace/runtime/tab/origin，或 DevTools 面板绑定发起会话、文档、Origin、输出路径和 HttpOnly 选项；两种授权均一次性且会过期；HttpOnly 需要专项确认；明文只写持久根内受保护的 no-clobber .json（POSIX 0600 或 Windows 所有者专用 DACL）；超限整次失败，响应和日志仅含元数据"
     },
     {
       "id": "web.p0.cookies.import",

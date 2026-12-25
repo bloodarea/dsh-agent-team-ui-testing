@@ -12,7 +12,7 @@ export const TOOL_GROUPS = Object.freeze({
     requires: Object.freeze([]),
     tools: Object.freeze([
       'browser_navigate', 'browser_eval', 'browser_screenshot', 'browser_input',
-      'browser_computed_style', 'browser_viewport', 'browser_tabs', 'browser_annotation',
+      'browser_computed_style', 'browser_devtools_css', 'browser_viewport', 'browser_tabs', 'browser_annotation',
       'browser_snapshot', 'browser_click', 'browser_type', 'browser_scroll',
       'browser_fill_form', 'browser_node_state', 'browser_wait_for',
     ]),

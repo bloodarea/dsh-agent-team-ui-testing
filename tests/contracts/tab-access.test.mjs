@@ -352,7 +352,7 @@ const ALL_TOOLS = [
   // dispatches to the page have completely different authorisation requirements.
   'browser_biz', 'browser_cookies', 'browser_findings', 'browser_script',
   'browser_surface', 'browser_security_scope',
-  'browser_capabilities', 'browser_click', 'browser_computed_style', 'browser_dynamic_correlate',
+  'browser_capabilities', 'browser_click', 'browser_computed_style', 'browser_devtools_css', 'browser_dynamic_correlate',
   'browser_dynamic_session', 'browser_eval', 'browser_fill_form', 'browser_http_request',
   'browser_input', 'browser_motion_analyze', 'browser_motion_control', 'browser_motion_observe',
   'browser_navigate', 'browser_network', 'browser_network_control', 'browser_network_detail',
@@ -368,6 +368,7 @@ const TOOL_ACTIONS = {
   // P0-D annotations (docs/viewport-control.md): read observes the cached document, the three
   // mutating actions are host-side writes that still route through the caller's work selection.
   browser_annotation: ['read', 'draw', 'erase', 'clear'],
+  browser_devtools_css: ['read', 'baseline', 'compare'],
   browser_tabs: ['list', 'current', 'open', 'select', 'close', 'wait', 'acquire', 'release', 'transfer'],
   browser_viewport: ['get', 'set'],
   browser_network_session: ['start', 'stop', 'status', 'reset'],
@@ -410,8 +411,8 @@ function bagFor(tool, action) {
   return { ...(EXTRA_ARGS[tool] ?? {}), ...(action === null ? {} : argsFor(tool, action)) };
 }
 
-test('effect table: all 43 browser_* tools are classified, and each row is well formed', () => {
-  assert.equal(ALL_TOOLS.length, 43);
+test('effect table: all 44 browser_* tools are classified, and each row is well formed', () => {
+  assert.equal(ALL_TOOLS.length, 44);
   for (const tool of ALL_TOOLS) {
     assert.equal(isKnownOperation(tool), true, `${tool} is missing from the effect table`);
     const actions = TOOL_ACTIONS[tool] ?? [null];
@@ -437,7 +438,7 @@ test('effect table: the registered tool set is fully classified', () => {
   const source = readFileSync(new URL('../../index.js', import.meta.url), 'utf8')
     + '\n' + readFileSync(new URL('../../targets/web/tools.js', import.meta.url), 'utf8');
   const names = new Set([...source.matchAll(/name: '(browser_[a-z_0-9]+)'/g)].map((match) => match[1]));
-  assert.ok(names.size >= 43, `expected at least 43 registered tools, found ${names.size}`);
+  assert.ok(names.size >= 44, `expected at least 44 registered tools, found ${names.size}`);
   const missing = [...names].filter((name) => !isKnownOperation(name));
   assert.deepEqual(missing, [], `tools without an effect row: ${missing.join(', ')}`);
 });
@@ -452,6 +453,13 @@ test('effect table: unknown operation or unknown sub-action is refused (no dispa
   assert.throws(() => operationEffect('browser_network_control', { action: 'nuke' }), assertCode(ERROR_CODES.INVALID_ARGUMENT));
   assert.throws(() => operationEffect('browser_vision_baseline', { action: 'rm' }), assertCode(ERROR_CODES.INVALID_ARGUMENT));
   assert.throws(() => operationEffect('browser_motion_control', { action: 'freeze' }), assertCode(ERROR_CODES.INVALID_ARGUMENT));
+  assert.throws(() => operationEffect('browser_devtools_css', { action: 'write' }), assertCode(ERROR_CODES.INVALID_ARGUMENT));
+});
+
+test('CSS live capture and baseline comparison require only page observation', () => {
+  for (const action of [undefined, 'read', 'baseline', 'compare']) {
+    assert.deepEqual(operationEffect('browser_devtools_css', { action }), operationEffect('browser_computed_style'));
+  }
 });
 
 test('effect table: network_control shows a read sub-action next to write sub-actions', () => {

@@ -5,13 +5,11 @@
  *  1. 首期 CDP 走 `Network.getCookies({urls:[authorizedUrl]})`；不以 `Storage.getCookies` 兜底。
  *  2. `url` 与当前 Tab Origin 精确一致（协议+主机+端口）；same-site 不等于 same-origin。
  *  3. `metadata` 模式只返回名称/Domain/Path/Expires/Secure/HttpOnly/SameSite 等元数据，永不返回 value。
- *  4. `export` 模式必须有 `out`；授权由人类签发的授权记录（Host 配置目录 security-approvals.json）
- *     提供，绑定 workspace/runtime/tab/origin/HttpOnly/一次性标识和过期时间；Agent 传入的
- *     `confirm` 字符串一律无效（GATE-03）。
- *  5. HttpOnly 默认不导出；需授权记录中 `allowHttpOnly: true` 的专项授权。
+ *  4. `export` 模式必须有 `out`；人工授权来自 DevTools 面板或插件配置目录的文件记录。
+ *  5. HttpOnly 条目需专项授权。
  *  6. Cookie value 不进入工具响应、Agent 上下文、日志或错误消息；明文只写入受控文件。
  *  7. 文件写入走受控持久根 + 防穿越（复用 capture-p0 resolveCapturePath 语义）+ 原子 no-clobber
- *     + 0600；超限整次失败，不截断单个 value，不输出部分快照。
+ *     + POSIX 0600 或 Windows 当前用户专用 DACL；超限整次失败。
  *  8. Network P0 的 Cookie/Set-Cookie 脱敏管线保持不变；本模块不经过它。
  *
  * 纯函数核心（originOf / redactCookieValue / metadataOf / buildApprovalQuery / validateApproval…）
@@ -20,6 +18,7 @@
 import { basename, dirname, isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path';
 import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 
 /** 模块版本：写进导出快照 meta，格式演进时可区分。 */
 export const COOKIE_STORE_VERSION = 1;
@@ -250,23 +249,8 @@ function pathFail(reason, message, details = {}) {
   return { ok: false, code: reason, message, details };
 }
 
-/**
- * 解析导出路径：必须在持久根内、POSIX 相对、无穿越段、扩展名 .json。
- * 语义与 network-p0 resolveEvidencePath 一致（capture-p0 resolveCapturePath 家族）。
- */
-export function resolveCookieExportPath({ root, out, defaultName } = {}) {
-  if (typeof root !== 'string' || root.trim() === '' || !isAbsolute(root)) {
-    return pathFail(COOKIE_ERROR_CODES.ROOT_UNKNOWN, '凭据导出根必须是绝对路径');
-  }
-  let canonicalRoot;
-  try {
-    const info = statSync(root);
-    if (!info.isDirectory()) return pathFail(COOKIE_ERROR_CODES.ROOT_UNKNOWN, '凭据导出根不是目录');
-    canonicalRoot = realpathSync(root);
-  } catch {
-    return pathFail(COOKIE_ERROR_CODES.ROOT_UNKNOWN, '凭据导出根不可用');
-  }
-  const requested = out === undefined || out === null || out === '' ? defaultName : out;
+/** Validate a relative destination before showing it for approval or creating its directory. */
+export function validateCookieExportName(requested) {
   if (typeof requested !== 'string' || requested.trim() === '') {
     return pathFail(COOKIE_ERROR_CODES.OUTPUT_PATH_INVALID, '导出路径不能为空');
   }
@@ -291,6 +275,26 @@ export function resolveCookieExportPath({ root, out, defaultName } = {}) {
   if (!COOKIE_EXPORT_EXTENSIONS.some((extension) => name.endsWith(extension))) {
     return pathFail(COOKIE_ERROR_CODES.OUTPUT_PATH_INVALID, '导出文件扩展名必须是 .json', { extensions: COOKIE_EXPORT_EXTENSIONS });
   }
+  return { ok: true, name };
+}
+
+/** Resolve a POSIX relative .json path under a canonical persistent root. */
+export function resolveCookieExportPath({ root, out, defaultName } = {}) {
+  if (typeof root !== 'string' || root.trim() === '' || !isAbsolute(root)) {
+    return pathFail(COOKIE_ERROR_CODES.ROOT_UNKNOWN, '凭据导出根必须是绝对路径');
+  }
+  let canonicalRoot;
+  try {
+    const info = statSync(root);
+    if (!info.isDirectory()) return pathFail(COOKIE_ERROR_CODES.ROOT_UNKNOWN, '凭据导出根不是目录');
+    canonicalRoot = realpathSync(root);
+  } catch {
+    return pathFail(COOKIE_ERROR_CODES.ROOT_UNKNOWN, '凭据导出根不可用');
+  }
+  const requested = out === undefined || out === null || out === '' ? defaultName : out;
+  const validation = validateCookieExportName(requested);
+  if (!validation.ok) return validation;
+  const { name } = validation;
   const inside = (parent, child) => {
     const rel = relativePath(parent, child);
     return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
@@ -316,10 +320,53 @@ export function resolveCookieExportPath({ root, out, defaultName } = {}) {
   return { ok: true, root: canonicalRoot, dir, name, absolutePath };
 }
 
-/**
- * 原子 no-clobber 写：临时文件 `wx` + fsync + link 提交；EEXIST = 已存在，绝不覆盖。
- * 成功返回 { ok:true, bytes, mode }；失败返回 { ok:false, code, message, details }。
- */
+const WINDOWS_PRIVATE_FILE_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  '$path = $env:DSH_UI_TESTING_COOKIE_STAGE',
+  '$owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User',
+  '$security = [System.Security.AccessControl.FileSecurity]::new()',
+  '$security.SetOwner($owner)',
+  '$security.SetAccessRuleProtection($true, $false)',
+  '$rights = [System.Security.AccessControl.FileSystemRights]::FullControl',
+  '$rule = [System.Security.AccessControl.FileSystemAccessRule]::new($owner, $rights, [System.Security.AccessControl.AccessControlType]::Allow)',
+  '$security.AddAccessRule($rule)',
+  '$file = [System.IO.FileStream]::new($path, [System.IO.FileMode]::CreateNew, $rights, [System.IO.FileShare]::None, 4096, [System.IO.FileOptions]::None, $security)',
+  'try {',
+  '  $observed = $file.GetAccessControl()',
+  '  $rules = $observed.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])',
+  '  if (!$observed.AreAccessRulesProtected -or $observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $owner.Value -or $rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $owner.Value -or $rules[0].IsInherited -or $rules[0].AccessControlType -ne $rule.AccessControlType -or $rules[0].FileSystemRights -ne $rights) { exit 1 }',
+  '  [Console]::OpenStandardInput().CopyTo($file)',
+  '  $file.Flush($true)',
+  '} finally { $file.Dispose() }',
+].join('\n');
+
+function writePrivateCookieStage(path, data, mode) {
+  if (process.platform !== 'win32') {
+    const fd = openSync(path, 'wx', mode);
+    try {
+      writeSync(fd, data);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    return;
+  }
+  // Windows ignores POSIX mode bits. Create the empty staging file with an explicit protected
+  // DACL and verify it on the same handle that will read from the private stdin pipe.
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot || !isAbsolute(systemRoot)) throw new Error('Windows system directory unavailable');
+  const powershell = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const result = spawnSync(powershell, [
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand',
+    Buffer.from(WINDOWS_PRIVATE_FILE_SCRIPT, 'utf16le').toString('base64'),
+  ], {
+    env: { ...process.env, DSH_UI_TESTING_COOKIE_STAGE: path },
+    input: data, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, timeout: 10_000,
+  });
+  if (result.error || result.status !== 0) throw new Error('Windows Cookie file ACL could not be verified');
+}
+
+/** Atomically publish the verified private staging file by hardlinking the same file object. */
 export function publishCookieExport(dir, absolutePath, bytes, { mode = 0o600, now = Date.now } = {}) {
   const name = typeof absolutePath === 'string' ? basename(absolutePath) : null;
   if (typeof dir !== 'string' || !isAbsolute(dir)) {
@@ -335,15 +382,9 @@ export function publishCookieExport(dir, absolutePath, bytes, { mode = 0o600, no
   const fileMode = Number.isInteger(mode) && mode > 0 && mode <= 0o777 ? mode : 0o600;
   const modeString = '0' + (fileMode & 0o777).toString(8).padStart(3, '0');
   const tempPath = join(dir, '.tmp-cookie-' + randomUUID() + '.json');
-  let fd;
   try {
-    fd = openSync(tempPath, 'wx', fileMode);
-    writeSync(fd, data);
-    fsyncSync(fd);
-    closeSync(fd);
-    fd = undefined;
+    writePrivateCookieStage(tempPath, data, fileMode);
   } catch (error) {
-    if (fd !== undefined) { try { closeSync(fd); } catch { /* ignore */ } }
     try { unlinkSync(tempPath); } catch { /* ignore */ }
     return { ok: false, code: COOKIE_ERROR_CODES.OUTPUT_WRITE_FAILED, message: '导出临时文件写入失败', details: { reason: 'temp_write_failed', code: error && error.code ? String(error.code) : null, name } };
   }
@@ -362,7 +403,8 @@ export function publishCookieExport(dir, absolutePath, bytes, { mode = 0o600, no
     const dirFd = openSync(dir, 'r');
     try { fsyncSync(dirFd); dirFsync = true; } finally { closeSync(dirFd); }
   } catch { /* 某些文件系统不支持目录 fsync */ }
-  return { ok: true, path: absolutePath, bytes: data.length, mode: modeString, createdAt: now(), dirFsync };
+  return { ok: true, path: absolutePath, bytes: data.length, mode: modeString,
+    protection: process.platform === 'win32' ? 'windows-owner-dacl' : 'posix-mode', createdAt: now(), dirFsync };
 }
 
 /* -----------------------------------------------------------------------------------------------

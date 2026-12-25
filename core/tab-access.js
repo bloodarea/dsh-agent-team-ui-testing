@@ -850,6 +850,9 @@ const TOOL_EFFECTS = Object.freeze({
   browser_snapshot: () => [OBSERVE_PAGE],
   browser_node_state: () => [OBSERVE_PAGE],
   browser_computed_style: () => [OBSERVE_PAGE],
+  browser_devtools_css: actionTable('browser_devtools_css', {
+    read: [OBSERVE_PAGE], baseline: [OBSERVE_PAGE], compare: [OBSERVE_PAGE],
+  }, 'read'),
   browser_wait_for: () => [OBSERVE_PAGE],
 
   // --- Vision: artifact sources are root-scoped reads, live sources are page reads --------------

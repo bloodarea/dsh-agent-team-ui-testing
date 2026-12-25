@@ -120,7 +120,7 @@ test('target adapter manifest is a legal v1 target manifest', () => {
   assert.equal(typeof adapter.dispose, 'function');
 });
 
-test('capability adapter manifest declares 43 operation specs (name/capability/executionClass)', () => {
+test('capability adapter manifest declares 44 operation specs (name/capability/executionClass)', () => {
   const adapter = createWebCapabilityAdapter({ dispatch: () => ({}) });
   const { manifest } = adapter;
   assert.equal(manifest.contractVersion, 1);
@@ -130,7 +130,7 @@ test('capability adapter manifest declares 43 operation specs (name/capability/e
   assert.deepEqual(manifest.capabilities, WEB_CAPABILITIES);
 
   assert.ok(Array.isArray(manifest.operations));
-  assert.equal(manifest.operations.length, 43);
+  assert.equal(manifest.operations.length, 44);
   const knownClasses = new Set(Object.values(WEB_EXECUTION_CLASSES));
   const declaredClasses = new Set();
   for (const operation of manifest.operations) {
@@ -181,7 +181,7 @@ test('operation inventory matches the shipped capability grouping (T1/P0-D/P0-E/
     counts[capability] = (counts[capability] ?? 0) + 1;
   }
   assert.deepEqual(counts, {
-    'web.t1': 10,
+    'web.t1': 11,
     'web.tabs': 1,
     'web.p0.annotations': 1,
     'web.t2': 7,
@@ -195,12 +195,13 @@ test('operation inventory matches the shipped capability grouping (T1/P0-D/P0-E/
     'web.p0.business': 1,
     'web.t4': 5,
   });
-  assert.equal(WEB_TOOL_OPERATION_NAMES.length, 43);
-  assert.equal(WEB_TOOL_OPERATION_SPECS.length, 43);
+  assert.equal(WEB_TOOL_OPERATION_NAMES.length, 44);
+  assert.equal(WEB_TOOL_OPERATION_SPECS.length, 44);
 });
 
 test('resolveExecutionClass applies the declared action-level refinements', () => {
   assert.equal(resolveExecutionClass('browser_navigate', {}), 'page');
+  assert.equal(resolveExecutionClass('browser_devtools_css', { action: 'baseline' }), 'page');
   assert.equal(resolveExecutionClass('browser_http_request', {}), 'independentHttp');
   assert.equal(resolveExecutionClass('browser_tabs', {}), 'tabs');
   assert.equal(resolveExecutionClass('browser_viewport', { action: 'get' }), 'readOnly');
@@ -553,7 +554,7 @@ async function capabilityFixture({
 const TARGET_BOUND_EXECUTION_CLASSES = new Set(['page', 'tabs']);
 
 function assertTargetFreeMatrix(matrix, expectedAvailability) {
-  assert.equal(Object.keys(matrix).length, 43);
+  assert.equal(Object.keys(matrix).length, 44);
   for (const spec of WEB_TOOL_OPERATION_SPECS) {
     const value = matrix[spec.name];
     assert.equal(value.support, 'supported', spec.name);
@@ -1203,7 +1204,9 @@ function importSpecifiers(source) {
 
 test('targets/web sources keep platform dependencies inside the runtime', () => {
   const files = readdirSync(WEB_DIR).filter((name) => name.endsWith('.js'));
-  assert.deepEqual(files.sort(), ['adapter.js', 'audio-source.js', 'audio-tap.js', 'environment.js', 'frame-transport.js', 'headed-x11.js', 'host.js', 'invoke.js', 'provider.js', 'routes.js', 'scope-target.js', 'tabs.js', 'tools.js', 'transition.js']);
+  assert.deepEqual(files.sort(), ['adapter.js', 'audio-source.js', 'audio-tap.js', 'devtools-css.js', 'devtools-frontend.js',
+    'environment.js', 'frame-transport.js', 'headed-x11.js', 'host.js', 'invoke.js', 'provider.js', 'routes.js',
+    'scope-target.js', 'tabs.js', 'tools.js', 'transition.js']);
 
   // A platform implementation may import `core/`, the neutral platform helpers that are not
   // environment-specific (`browser-safety.js` error/CDP types, `select-control.js` projections) and
@@ -1215,6 +1218,7 @@ test('targets/web sources keep platform dependencies inside the runtime', () => 
     '../../context-menu.js', '../../frame-push.js', '../../select-control.js',
     './adapter.js', './host.js', './invoke.js', './provider.js', './routes.js',
     './scope-target.js', './tabs.js', './transition.js',
+    './devtools-css.js', './devtools-frontend.js',
   ]);
   // `host.js` (the runtime) and `tools.js` (the page-facing tool handlers) *are* the runtime layer:
   // they own the CDP transport through `browser-safety.js` and load the Web-only pipelines lazily.
@@ -1230,7 +1234,8 @@ test('targets/web sources keep platform dependencies inside the runtime', () => 
     'frame-push.js',
   ];
   const forbiddenForRuntime = ['browser-safety.js'];
-  const runtimeLayerFiles = new Set(['frame-transport.js', 'host.js', 'invoke.js', 'routes.js', 'tools.js', 'transition.js']);
+  const runtimeLayerFiles = new Set(['devtools-css.js', 'devtools-frontend.js',
+    'frame-transport.js', 'host.js', 'invoke.js', 'routes.js', 'tools.js', 'transition.js']);
 
   for (const file of files) {
     const source = readFileSync(join(WEB_DIR, file), 'utf8');

@@ -112,17 +112,18 @@ async function main() {
     }
     const netTools = ['browser_network_session', 'browser_network_events', 'browser_network_detail',
       'browser_network_trace', 'browser_network_control', 'browser_network_evidence', 'browser_network_subscribe'];
-    // The shared-viewport tool is the 10th T1 tool (docs/viewport-control.md §7).
     const toolNames = [...registeredTools.keys()];
+    const browserToolNames = toolNames.filter((name) => name.startsWith('browser_'));
     const t4Tools = ['browser_dynamic_session', 'browser_motion_observe', 'browser_motion_analyze',
       'browser_motion_control', 'browser_dynamic_correlate'];
-    record('真实 ctx.plugin 挂载后注册恰好 44 个 browser_* 工具（43 个执行工具 + 1 个发现入口 browser_tools，含 browser_tabs、browser_viewport、browser_annotation、7 个 network、5 个 T4 与 security 组）', toolNames.length === 44
-      && registeredTools.has('browser_tabs')
-      && toolNames.every((name) => name.startsWith('browser_')) && netTools.every((name) => registeredTools.has(name))
+    record('真实 ctx.plugin 挂载后注册 45 个 browser_* 工具和 environment_switch', browserToolNames.length === 45
+      && toolNames.length === 46 && registeredTools.has('environment_switch')
+      && registeredTools.has('browser_tabs') && registeredTools.has('browser_devtools_css')
+      && netTools.every((name) => registeredTools.has(name))
       && registeredTools.has('browser_viewport') && registeredTools.has('browser_annotation')
       && t4Tools.every((name) => registeredTools.has(name)),
       { count: toolNames.length, tabs: registeredTools.has('browser_tabs'), network: netTools.filter((name) => registeredTools.has(name)), viewport: registeredTools.has('browser_viewport'), annotation: registeredTools.has('browser_annotation'), t4: t4Tools.filter((name) => registeredTools.has(name)) });
-    record('40 个注册工具都带 object 参数 schema 与 execute', toolNames.length === 44
+    record('注册工具都带 object 参数 schema 与 execute', toolNames.length === 46
       && [...registeredTools.values()].every((definition) => definition.parameters?.type === 'object'
         && Array.isArray(definition.parameters?.required) && typeof definition.execute === 'function'),
       [...registeredTools.values()].filter((definition) => definition.parameters?.type !== 'object'

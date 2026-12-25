@@ -10,12 +10,6 @@
         if (syncNotice?.retry) {
           notice = syncMessage;
           action = h('button', { type: 'button', className: 'utb-sync-retry', onClick: retrySync }, '重试同步');
-        } else if (devtoolsNotice?.url) {
-          notice = { text: devtoolsNotice.message, className: 'utb-devtools-note' };
-          action = h('a', {
-            href: devtoolsNotice.url, target: '_blank', rel: 'noopener noreferrer',
-            onClick: () => setDevtoolsNotice(null),
-          }, '在新标签页打开调试工具');
         } else if (configError || envNotice) {
           notice = { text: configError || envNotice, attrs: { 'data-uts-config-error': configError ? 'read' : 'select' } };
         } else if (error) {
@@ -35,8 +29,6 @@
             text: pickStatus?.text || '选元素模式：点击画面中的元素加入聊天框 · 滚轮可滚动页面 · Esc 退出',
             className: 'utb-pick-note', attrs: { 'data-utb-pick-status': pickStatus?.kind ?? 'mode' },
           };
-        } else if (devtoolsNotice) {
-          notice = { text: devtoolsNotice.message, className: 'utb-devtools-note' };
         } else if (latestPopupNotice) {
           notice = {
             text: '已阻止新页面：' + (POPUP_REASON_TEXT[latestPopupNotice.reason] || '来源或目标不允许'),
@@ -54,94 +46,220 @@
         }, h('span', { className: 'utb-tab-note-text', title: notice?.text }, notice?.text ?? ''), action);
       }
 
-      /**
-       * 私网网段访问许可（docs/web/browser-runtime.md）。地址栏导航被私网规则拦住时不再静默失败，
-       * 而是弹出这个模态框问人。原生 <dialog> + showModal()，与 Blender 工程选择器同一套做法：
-       * 焦点被困在框内、Esc 视为取消、返回焦点到地址栏。
-       *
-       * 同意 = 把这次命中的网段交给 Host，由该 Web 实例记住到它结束；只放行被问到的那些网段，
-       * 不是「打开私网开关」。拒绝 = 关掉框，什么都不写。
-       */
-      function consentDialog() {
-        if (!consentPrompt) return null;
-        const labelId = 'utb-consent-title';
-        const close = () => setConsentPrompt(null);
-        const decline = () => close();
-        const accept = (inheritChoice) => {
-          const ranges = consentPrompt.ranges;
-          const address = consentPrompt.address;
-          close();
-          // Retry through the normal submit path so ensure/viewport/scope handling is identical.
-          // The Host writes the grant (and the inheritance policy) before it navigates. The
-          // checkbox answer arrives from the component, which owns that input.
-          submit(undefined, address, ranges, inheritChoice === true);
-        };
-        // `showModal()` is what makes this a modal (backdrop + focus trap + Esc). React cannot set
-        // it declaratively, so it is opened in a layout effect keyed to the prompt, and closed on
-        // cleanup; the node is unmounted when `consentPrompt` clears.
-        return h(ConsentDialog, { labelId, prompt: consentPrompt, onAccept: accept, onDecline: decline });
+      function webConsentPrompt() {
+        const prompt = consentPrompt;
+        if (!visible || !prompt || prompt.resetKey !== resetKey) return null;
+        // A declaratively open dialog stays non-modal and preserves the current focus.
+        const dialog = h('dialog', {
+          open: true,
+          className: 'utb-consent',
+          'aria-label': '私网访问确认',
+          'data-utb-consent-prompt': 'true',
+          'data-utb-consent-ranges': prompt.ranges.join(','),
+          onKeyDown: (event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            setConsentPrompt(null);
+          },
+        }, h('form', {
+          onSubmit: (event) => {
+            event.preventDefault();
+            const inherit = event.currentTarget.elements.namedItem('inheritConsent').checked;
+            navigateFromAddress(new URL(prompt.url), prompt, inherit);
+          },
+        },
+          h('h2', null, '私网访问确认'),
+          h('p', { role: 'status' }, '允许访问私网地址后，本标签页关闭前都可访问 ' + prompt.rangesText.join('、') + '。'),
+          h('p', { className: 'utb-consent-url' }, prompt.url),
+          prompt.hard.length > 0 && h('p', null, '本次导航仍会被以下网段拦截：' + prompt.hard.join('、')),
+          h('div', { className: 'utb-consent-controls' },
+            h('label', { className: 'utb-consent-inherit' },
+              h('input', { type: 'checkbox', name: 'inheritConsent', 'data-utb-consent-inherit': 'true' }),
+              '本页之后打开的子标签页继承本次授权'),
+            h('div', { className: 'utb-consent-actions' },
+              h('button', { type: 'button', onClick: () => setConsentPrompt(null) }, '不允许'),
+              h('button', { type: 'submit', className: 'utb-consent-accept', disabled: busy || annotOn || identity.paused }, '允许并打开')))));
+        return reactDom?.createPortal ? reactDom.createPortal(dialog, document.body, 'web-address-consent') : dialog;
       }
 
-      /**
-       * One native <dialog> bound to the current consent prompt. Kept as its own component so
-       * `showModal()` runs against the mounted node (a bare `h('dialog')` in an array would open
-       * before React attached it).
-       */
-      function ConsentDialog({ labelId, prompt, onAccept, onDecline }) {
-        const dialogRef = React.useRef(null);
-        // The component owns the checkbox ref and hands the value to `onAccept`, so the dialog and
-        // its approval are one self-contained unit: no outer ref has to be written or read back.
-        const inheritRef = React.useRef(null);
-        React.useLayoutEffect(() => {
-          const node = dialogRef.current;
-          if (!node || typeof node.showModal !== 'function') return undefined;
-          node.showModal();
-          return () => { if (typeof node.close === 'function' && node.open) node.close(); };
-        }, []);
-        const inheritId = labelId + '-inherit';
-        return h('dialog', {
-          ref: dialogRef,
-          className: 'utb-consent-dialog',
-          'aria-labelledby': labelId,
-          'data-utb-consent-dialog': 'true',
-          'data-utb-consent-ranges': prompt.ranges.join(','),
-          onCancel: (event) => { event.preventDefault(); onDecline(); },
-        }, h('h2', { id: labelId }, '这个地址在默认禁止的网段里'),
-        h('p', null, '你要打开的地址属于私网段：'),
-        h('p', { className: 'utb-consent-range' }, prompt.rangesText.join('、')),
-        h('p', null, '允许后，本标签页关闭前都可以访问这些网段。'),
-        prompt.hard && prompt.hard.length
-          ? h('p', { className: 'utb-consent-hard' }, '另外，' + prompt.hard.join('、')
-            + ' 属于始终禁止的网段，即使允许也不能访问，导航仍会被拒绝。')
-          : null,
-        // The human's call, not the code's: inheriting is convenient, not inheriting is strict.
-        // Unchecked by default, and the answer travels with this approval only.
-        //
-        // The wording states exactly what the code does, because each part is a distinct fact:
-        //   * "之后再打开" — the copy happens ONCE, when a child Runtime is constructed
-        //     (`inheritConsentFrom`); a child that already exists is never retro-fitted.
-        //   * "从本页" — only children born from THIS runtime inherit; sibling tabs do not.
-        //   * "本次授权" — the ranges approved in this very answer, not every private range.
-        //   * "本页关闭后失效" — the policy and the grants live on this runtime; closing it
-        //     destroys both. Nothing is written to config or to a later instance.
-        h('label', { className: 'utb-consent-inherit', htmlFor: inheritId },
-          h('input', { ref: inheritRef, type: 'checkbox', id: inheritId, 'data-utb-consent-inherit': 'true' }),
-          '本页之后再打开的子标签页/弹窗继承本次授权（本页关闭后失效）'),
-        h('p', { className: 'utb-consent-url' }, prompt.url),
+      const [devtoolsStatus, setDevtoolsStatus] = React.useState(null);
+      const devtoolsReferenceToken = React.useRef(null);
+      devtoolsReferenceToken.current = visible && devtoolsAnchor
+        ? `${scopeEpoch}:${ui?.annotationContext?.documentKey || ''}` : null;
+
+      async function appendDevtoolsReference(context, reference, isCurrent) {
+        const token = `${scopeEpoch}:${context.documentKey}`;
+        const current = () => isCurrent() && devtoolsReferenceToken.current === token;
+        if (!current()) return;
+        try {
+          const result = await callHost('devtools/reference', { context, reference }, { scope });
+          if (!current()) return;
+          let appended;
+          const sessionId = baseIdentity.kind === 'session' ? baseIdentity.sessionId : '';
+          if (result.element) {
+            const payload = pickElementPayload(result.element, '');
+            appended = pickInsertElementChip(sessionId, payload);
+            if (!appended.ok) appended = pickAppendToChat(pickElementModelText(payload));
+            if (appended.ok) elementRefRemember(sessionId, payload);
+          } else if (result.request) {
+            appended = insertNetworkReference(sessionId, result.request);
+          }
+          setDevtoolsStatus({ token, text: appended?.ok ? '' : pickChatFailureText(appended?.reason) });
+        } catch (error) {
+          if (current()) setDevtoolsStatus({ token, text: '无法加入聊天框，请重新选择该项' });
+        }
+      }
+
+      const [cookieConsent, setCookieConsent] = React.useState(null);
+      const cookieConsentButton = React.useRef(null);
+      const cookieConsentPanel = React.useRef(null);
+      const cookieConsentPanelId = React.useId();
+      const cookieContext = ui?.annotationContext;
+      const devtoolsSupported = envHasFeature(env, 'devtools');
+      const devtoolsOpen = visible && devtoolsSupported && devtoolsAnchor?.workspaceKey === baseIdentity.key;
+      const cookieConsentReady = Boolean(visible && running && activeView && activeView.id === activeViewId
+        && ui?.runtimeId && ui.runtimeId === activeView.runtimeId && cookieContext?.runtimeId === ui.runtimeId
+        && ui.devtools?.available === true && guiCanLoadDevtools()
+        && remoteRef.current === remote && remoteScopeEpochRef.current === scopeEpoch);
+      const consentTarget = cookieConsent?.target;
+      const cookieConsentOpen = Boolean(cookieConsentReady && devtoolsOpen && consentTarget
+        && consentTarget.scope.binding === ui.runtimeId && consentTarget.scopeEpoch === scopeEpoch
+        && consentTarget.pageGeneration === cookieContext.pageGeneration && consentTarget.documentEpoch === cookieContext.documentEpoch);
+
+      React.useLayoutEffect(() => {
+        const panel = cookieConsentPanel.current;
+        if (!cookieConsentOpen || !panel) return;
+        panel.showPopover();
+        panel.focus({ preventScroll: true });
+        const dismissOutside = (event) => {
+          if (!event.composedPath().includes(panel) && !event.composedPath().includes(cookieConsentButton.current)) {
+            setCookieConsent(null);
+          }
+        };
+        const dismissWithEscape = (event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          setCookieConsent(null);
+          cookieConsentButton.current?.focus({ preventScroll: true });
+        };
+        const dismissOnBlur = () => setCookieConsent(null);
+        document.addEventListener('pointerdown', dismissOutside, true);
+        document.addEventListener('keydown', dismissWithEscape, true);
+        window.addEventListener('blur', dismissOnBlur);
+        return () => {
+          document.removeEventListener('pointerdown', dismissOutside, true);
+          document.removeEventListener('keydown', dismissWithEscape, true);
+          window.removeEventListener('blur', dismissOnBlur);
+          if (panel.matches(':popover-open')) panel.hidePopover();
+        };
+      }, [cookieConsentOpen]);
+
+      React.useEffect(() => {
+        if (!cookieConsentOpen && consentTarget) {
+          setCookieConsent((current) => current?.target === consentTarget ? null : current);
+        }
+      }, [cookieConsentOpen, consentTarget]);
+
+      async function updateCookieConsent(target, action, request, allowHttpOnly) {
+        try {
+          const result = await callHost('cookie-consent', {
+            action, pageGeneration: target.pageGeneration, documentEpoch: target.documentEpoch,
+            ...(request && { requestId: request.requestId, allowHttpOnly }),
+          }, { scope: target.scope, headers: { 'X-UI-Testing-Cookie-Consent': '1' } });
+          setCookieConsent((current) => current?.target === target ? {
+            target, loading: false,
+            requests: action === 'list' ? result.requests : current.requests.filter((item) => item.requestId !== request.requestId),
+            message: action === 'approve' ? '已批准。Agent 可以用相同参数重试。'
+              : action === 'deny' ? '已拒绝这次导出请求。' : '',
+          } : current);
+        } catch (error) {
+          setCookieConsent((current) => current?.target === target
+            ? { ...current, loading: false, error: error.message } : current);
+        }
+      }
+
+      function openCookieConsent() {
+        if (!cookieConsentReady) return;
+        const buttonRect = cookieConsentButton.current?.getBoundingClientRect();
+        if (!buttonRect) return;
+        const target = {
+          scope: scopeSnapshot('recent', '', ui.runtimeId, false), scopeEpoch,
+          pageGeneration: cookieContext.pageGeneration, documentEpoch: cookieContext.documentEpoch,
+          anchor: { right: buttonRect.right, bottom: buttonRect.bottom },
+        };
+        setCookieConsent({ target, loading: true, requests: [] });
+        void updateCookieConsent(target, 'list');
+      }
+
+      function decideCookieConsent(event, request, action) {
+        if (!event.nativeEvent?.isTrusted || !cookieConsent || cookieConsent.loading || !cookieConsentReady) return;
+        const allowHttpOnly = event.currentTarget.form.elements.namedItem('allowHttpOnly')?.checked === true;
+        if (action === 'approve' && request.allowHttpOnly && !allowHttpOnly) {
+          setCookieConsent({ ...cookieConsent, error: '请勾选 HttpOnly 专项授权，或拒绝该请求。' });
+          return;
+        }
+        setCookieConsent({ ...cookieConsent, loading: true, error: '', message: '' });
+        void updateCookieConsent(cookieConsent.target, action, request, allowHttpOnly);
+      }
+
+      function webCookieConsentPrompt() {
+        if (!cookieConsentOpen) return null;
+        const { anchor } = consentTarget;
+        return h('div', {
+          ref: cookieConsentPanel, id: cookieConsentPanelId, popover: 'manual', tabIndex: -1,
+          className: 'utb-consent utb-cookie-consent', 'aria-label': 'Cookie 导出授权', 'data-utb-cookie-consent': 'true',
+          role: 'region',
+          style: { '--utb-cookie-consent-right': `${anchor.right}px`, '--utb-cookie-consent-bottom': `${anchor.bottom}px` },
+        },
+        cookieConsent.error && h('p', { role: 'alert' }, cookieConsent.error),
+        cookieConsent.message && h('p', { role: 'status' }, cookieConsent.message),
+        cookieConsent.loading && h('p', { role: 'status' }, '正在处理…'),
+        cookieConsent.requests.length > 0 && h('p', null, '导出文件包含登录凭据。批准后，发起会话可以用相同参数执行一次导出。'),
+        cookieConsent.requests.map((request) => h('form', { key: request.requestId, onSubmit: (event) => event.preventDefault() },
+          h('p', { className: 'utb-consent-url', dir: 'ltr' }, request.origin),
+          h('p', null, '请求会话 ', h('bdi', null, request.sessionId)),
+          h('p', null, request.rootSource === 'env' ? '配置的导出目录 / ' : '请求会话的工作区 / ', h('bdi', null, request.out)),
+          h('div', { className: 'utb-consent-controls' },
+            request.allowHttpOnly && h('label', { className: 'utb-consent-inherit' },
+              h('input', { type: 'checkbox', name: 'allowHttpOnly', disabled: cookieConsent.loading }),
+              '同时授权导出 HttpOnly Cookie'),
+            h('div', { className: 'utb-consent-actions' },
+              h('button', { type: 'button', disabled: cookieConsent.loading, onClick: (event) => decideCookieConsent(event, request, 'deny') }, '拒绝'),
+              h('button', { type: 'button', className: 'utb-consent-accept', disabled: cookieConsent.loading,
+                onClick: (event) => decideCookieConsent(event, request, 'approve') }, '批准一次'))))),
+        !cookieConsent.requests.length && !cookieConsent.loading && !cookieConsent.message && !cookieConsent.error
+          && h('p', { role: 'status' }, '当前页面没有待批准的导出请求。'),
         h('div', { className: 'utb-consent-actions' },
-          h('button', { type: 'button', className: 'utb-consent-decline', onClick: onDecline }, '不允许'),
-          h('button', {
-            type: 'button',
-            className: 'utb-consent-accept',
-            // The checkbox answer is read here, at the moment of approval, and passed up. An
-            // unticked box still sends an explicit `false`: absent would mean "no opinion".
-            onClick: () => onAccept(inheritRef.current ? inheritRef.current.checked === true : false),
-            autoFocus: true,
-          }, '允许访问'),
-        ));
+          h('button', { type: 'button', disabled: cookieConsent.loading, onClick: openCookieConsent }, '刷新列表')));
       }
 
       function webViewBody() {
+        const devtoolsWindow = devtoolsOpen && h(WebDevtoolsWindow, {
+          anchor: devtoolsAnchor,
+          scope, scopeEpoch, context: ui?.annotationContext,
+          onReference: appendDevtoolsReference,
+          status: devtoolsStatus?.token === devtoolsReferenceToken.current ? devtoolsStatus.text : '',
+          target: webDevtoolsTarget({ activeView, activeViewId, ui, running,
+            snapshotCurrent: remoteRef.current === remote && remoteScopeEpochRef.current === scopeEpoch }),
+          cookieConsentAction: h('button', {
+            ref: cookieConsentButton, type: 'button', className: 'utb-devtools-consent-button', disabled: !cookieConsentReady,
+            title: '查看当前页面的 Cookie 导出请求', 'aria-expanded': cookieConsentOpen,
+            'aria-controls': cookieConsentOpen ? cookieConsentPanelId : undefined,
+            'data-utb-cookie-consent-open': 'true',
+            onClick: (event) => {
+              if (!event.nativeEvent?.isTrusted) return;
+              if (cookieConsentOpen) setCookieConsent(null);
+              else openCookieConsent();
+            },
+          }, '凭据访问', h('span', { className: 'utb-devtools-consent-chevron', 'aria-hidden': true })),
+          onClose: () => {
+            setCookieConsent(null);
+            setDevtoolsAnchor(null);
+            devtoolsAnchor.trigger?.focus({ preventScroll: true });
+          },
+        });
         return [
 h('div', { className: 'utb-bar' },
           button('后退', h(IconArrow, { dir: 'back' }), () => move('back'), backDisabled),
@@ -244,18 +362,26 @@ h('div', { className: 'utb-bar' },
           h('div', { className: 'utb-more' },
             button('更多', h(IconMore, null), () => setMenu((v) => !v), annotOn, { 'aria-expanded': menu, 'aria-haspopup': 'menu' }),
             menu && h('div', { className: 'utb-pop', role: 'menu' },
-              h('button', {
+              devtoolsSupported && h('button', {
                 type: 'button',
                 className: 'utb-menu-item',
                 role: 'menuitem',
-                disabled: !devtoolsInfo.enabled,
-                title: devtoolsInfo.title,
-                'data-utb-devtools': devtoolsInfo.enabled ? 'ready' : 'disabled',
-                onClick: openDevtools,
+                'aria-haspopup': 'dialog',
+                'aria-expanded': devtoolsOpen,
+                'data-utb-devtools': 'open-window',
+                onClick: (event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const trigger = event.currentTarget.closest('.utb-more')?.querySelector('button');
+                  setDevtoolsAnchor({ x: rect.left, y: rect.bottom + 4, trigger, workspaceKey: baseIdentity.key });
+                  setMenu(false);
+                },
               }, '打开调试工具'),
               openUrl
                 ? h('a', { className: 'utb-menu-item', role: 'menuitem', href: openUrl, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' }, onClick: () => setMenu(false) }, '在默认浏览器中打开')
                 : h('button', { type: 'button', className: 'utb-menu-item', role: 'menuitem', disabled: true }, '在默认浏览器中打开')))),
+        devtoolsWindow && (reactDom?.createPortal ? reactDom.createPortal(devtoolsWindow, document.body, 'web-devtools') : devtoolsWindow),
+        webConsentPrompt(),
+        webCookieConsentPrompt(),
         shellAnnotBar(),
         shellSizeBar(),
         // The whole preview area swallows the host context menu (page clicks only); see
@@ -534,7 +660,6 @@ h('div', { className: 'utb-bar' },
             : h('div', { className: 'utb-empty' },
               h('strong', null, '预览网页'),
               '在上方输入 HTTP 或 HTTPS 网址。页面由内嵌的无头浏览器渲染，不会抢占桌面焦点；尺寸模式可模拟 393 × 852 等移动视口。')),
-        consentDialog(),
         ];
       }
       const envOption = envOptions.find((item) => item.id === env) ?? { id: env, label: env, short: env };

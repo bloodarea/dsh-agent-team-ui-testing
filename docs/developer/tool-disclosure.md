@@ -18,7 +18,7 @@
 
 ## 2. Web 环境披露（`browser_tools`）
 
-Web 环境注册 **43 个执行工具 + 1 个发现工具 `browser_tools`，共 44 个**。默认向模型发送的插件定义只有 **3 个**：`browser_tools`、`browser_state`、`browser_capabilities`。需要页面、网络、安全、静态图像或动态帧能力时，先通过 `browser_tools` 激活能力组，宿主在下一 step 发送对应定义。
+Web 环境注册 **44 个执行工具 + 1 个发现工具 `browser_tools`，共 45 个**。默认向模型发送的插件定义只有 **3 个**：`browser_tools`、`browser_state`、`browser_capabilities`。需要页面、网络、安全、静态图像或动态帧能力时，先通过 `browser_tools` 激活能力组，宿主在下一 step 发送对应定义。
 
 ### `browser_tools` 的用法
 
@@ -39,19 +39,19 @@ Web 环境注册 **43 个执行工具 + 1 个发现工具 `browser_tools`，共 
 
 | 组 | 本组工具数 | 自动依赖 | 用途 | 从默认状态仅选本组后总数（含初始 3 个） |
 | --- | ---: | --- | --- | ---: |
-| `basic` | 15 | 无 | 页面导航、JS、截图、输入、样式、视口、标签、标注与 T2 结构化操作 | 18 |
-| `network` | 9 | `basic` | 轻量网络、独立 HTTP 及网络 P0 七工具 | 27 |
-| `security` | 6 | `basic` | 安全边界、Cookie 受控读写、攻击面、JS 静态/运行时分析、Finding、业务逻辑 | 24 |
-| `vision` | 6 | `basic` | 静态图像处理、定位、差异、视觉输入、基线、断言 | 24 |
-| `dynamic` | 5 | `basic` | 动态采帧、观察、分析、WAAPI 控制与事件关联 | 23 |
+| `basic` | 16 | 无 | 页面导航、JS、截图、输入、样式、视口、标签、标注与 T2 结构化操作 | 19 |
+| `network` | 9 | `basic` | 轻量网络、独立 HTTP 及网络 P0 七工具 | 28 |
+| `security` | 6 | `basic` | 安全边界、Cookie 受控读写、攻击面、JS 静态/运行时分析、Finding、业务逻辑 | 25 |
+| `vision` | 6 | `basic` | 静态图像处理、定位、差异、视觉输入、基线、断言 | 25 |
+| `dynamic` | 5 | `basic` | 动态采帧、观察、分析、WAAPI 控制与事件关联 | 24 |
 
-- `basic`：`browser_navigate`、`browser_eval`、`browser_screenshot`、`browser_input`、`browser_computed_style`、`browser_viewport`、`browser_tabs`、`browser_annotation`、`browser_snapshot`、`browser_click`、`browser_type`、`browser_scroll`、`browser_fill_form`、`browser_node_state`、`browser_wait_for`。
+- `basic`：`browser_navigate`、`browser_eval`、`browser_screenshot`、`browser_input`、`browser_computed_style`、`browser_devtools_css`、`browser_viewport`、`browser_tabs`、`browser_annotation`、`browser_snapshot`、`browser_click`、`browser_type`、`browser_scroll`、`browser_fill_form`、`browser_node_state`、`browser_wait_for`。
 - `network`：`browser_network`、`browser_http_request`、`browser_network_session`、`browser_network_events`、`browser_network_detail`、`browser_network_trace`、`browser_network_control`、`browser_network_evidence`、`browser_network_subscribe`。
 - `security`：`browser_security_scope`、`browser_cookies`、`browser_surface`、`browser_script`、`browser_findings`、`browser_biz`。
 - `vision`：`browser_vision_image`、`browser_vision_find`、`browser_vision_compare`、`browser_vision_act`、`browser_vision_baseline`、`browser_vision_check`。
 - `dynamic`：`browser_dynamic_session`、`browser_motion_observe`、`browser_motion_analyze`、`browser_motion_control`、`browser_dynamic_correlate`。
 
-普通截图只需 `basic`；像素分析/视觉输入选 `vision`；纯视觉动态任务选 `dynamic`；**纯网络动态视图、视觉与网络关联需同时选 `network` 和 `dynamic`**；安全评估选 `security`。全部五组激活且无策略过滤时，共发送 **44 个**插件定义（初始 3 个 + 五组共 41 个）。
+普通截图只需 `basic`；像素分析/视觉输入选 `vision`；纯视觉动态任务选 `dynamic`；**纯网络动态视图、视觉与网络关联需同时选 `network` 和 `dynamic`**；安全评估选 `security`。全部五组激活且无策略过滤时，共发送 **45 个**插件定义（初始 3 个 + 五组共 42 个）。
 
 ### 返回值与错误
 

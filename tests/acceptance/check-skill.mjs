@@ -147,14 +147,10 @@ async function main() {
   assertDiscovery: {
     if (/name:\s*DISCOVERY_TOOL/.test(indexSource)) actualTools.add('browser_tools');
   }
-  // 37 = 10 T1 + 1 P0-D (`browser_annotation`) (docs/architecture.md + docs/viewport-control.md)
-  //      + 1 P0-E (`browser_tabs`)
-  //      + 7 T2 (docs/t2-structured-gui.md §2.2) + 6 T3 (docs/t3-vision.md §2.1)
-  //      + 7 network (docs/network-p0.md §2).
   const expectedTools = [
     'browser_tools',
     'browser_navigate', 'browser_eval', 'browser_screenshot', 'browser_input', 'browser_network',
-    'browser_computed_style', 'browser_http_request', 'browser_viewport', 'browser_state', 'browser_capabilities',
+    'browser_computed_style', 'browser_devtools_css', 'browser_http_request', 'browser_viewport', 'browser_state', 'browser_capabilities',
     'browser_tabs', 'browser_annotation',
     'browser_snapshot', 'browser_click', 'browser_type', 'browser_scroll', 'browser_fill_form',
     'browser_node_state', 'browser_wait_for',
@@ -168,7 +164,7 @@ async function main() {
     'browser_security_scope', 'browser_cookies', 'browser_surface', 'browser_script', 'browser_findings',
     'browser_biz',
   ];
-  record(`可解析出 ${expectedTools.length} 个实际注册的 browser_* 工具（43 个执行工具 + 1 个发现入口 browser_tools）`,
+  record(`可解析出 ${expectedTools.length} 个实际注册的 browser_* 工具（44 个执行工具 + 1 个发现入口 browser_tools）`,
     actualTools.size === expectedTools.length && expectedTools.every((name) => actualTools.has(name))
       && [...actualTools].every((name) => expectedTools.includes(name)), [...actualTools]);
 

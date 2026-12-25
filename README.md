@@ -18,7 +18,7 @@ Give a single Agent or an Agent Team in [DeepSeekHarness (DSH)](https://github.c
   <a href="LICENSE"><img src="https://img.shields.io/github/license/bloodarea/dsh-agent-team-ui-testing?style=flat-square" alt="License: MIT"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22-339933?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white" alt="Plugin requires Node.js >= 22"></a>
   <a href="docs/web/browser-runtime.md"><img src="https://img.shields.io/badge/Web%20host-Linux%20%7C%20macOS%20%7C%20Windows-0078D6?style=flat-square" alt="Host systems for the Web adapter"></a>
-  <a href="docs/web/tools.md"><img src="https://img.shields.io/badge/Web%20tools-44-brightgreen?style=flat-square" alt="44 tools in the current Web adapter"></a>
+  <a href="docs/web/tools.md"><img src="https://img.shields.io/badge/Web%20tools-45-brightgreen?style=flat-square" alt="45 tools in the current Web adapter"></a>
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/DSH-plugin-4B32C3?style=flat-square" alt="DSH plugin"></a>
   <a href="https://github.com/bloodarea/dsh-agent-team-ui-testing/releases"><img src="https://img.shields.io/badge/status-pre--release-orange?style=flat-square" alt="Pre-release"></a>
 </p>
@@ -31,7 +31,7 @@ The project brings Web, desktop, mobile, terminal, mini program, game and 3D app
 
 | Target environment | Intended scope | Current real adapter |
 | --- | --- | --- |
-| Web | Browser pages and Web applications | Chrome / Chromium integrated, with 44 `browser_*` tools (43 execution tools plus the discovery entry) |
+| Web | Browser pages and Web applications | Chrome / Chromium integrated, with 45 `browser_*` tools (44 execution tools plus the discovery entry) |
 | Linux | Native desktop, Electron, Tauri and similar applications | Pending |
 | Windows | Native desktop, .NET, WinUI, Electron, Tauri and similar applications | Pending |
 | macOS | Native desktop, Electron, Tauri and similar applications | Pending |
@@ -89,7 +89,7 @@ Choose and combine T1–T4 by question. They do not require every environment to
 
 ## Web capabilities available today
 
-- **43 execution tools:** state inspection, structured interaction, static vision, dynamic behaviour, networking, tabs and annotations. Parameters are in the [tool reference (tools.md)](docs/web/tools.md).
+- **44 execution tools:** state inspection, structured interaction, static vision, dynamic behaviour, networking, tabs and annotations. Parameters are in the [tool reference (tools.md)](docs/web/tools.md).
 - **A shared human/agent debug panel:** live preview, size controls, canvas pan and zoom, element references in chat and shared annotations. See the [Web debug panel](docs/web/debug-panel.md).
 - **Team page collaboration:** page groups are scoped by workspace, provider and team root, with per-agent work/observation selections, ownership, and Lead acquire/release/transfer controls. See [Web multi-tab access](docs/web/multi-tab.md).
 - **Capture and visual evidence:** validated PNGs, explicit regions and scale, annotation overlays, pixel comparison and managed baselines. See [capture (capture-p0.md)](docs/web/capture-p0.md) and [Chrome T3 (capability-tiers.md)](docs/web/capability-tiers.md#web-chrome-t3).

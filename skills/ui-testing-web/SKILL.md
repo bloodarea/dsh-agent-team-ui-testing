@@ -16,6 +16,7 @@ description: 调试与测试已授权 Web 页面的默认入口——下列常�
 | 打开/点开/进到这个页面、点一下那个按钮、帮我填一下、滚动到底 | `browser_navigate` → `browser_state` → `browser_snapshot` → 动作 | T1+T2 |
 | 这个按钮点了没反应、点了没跳转、提交报错 | snapshot → click → 回读 state/节点状态；必要时开网络 | T2 + 网络 |
 | 这个元素为什么不见了、被谁挡住、什么颜色/字号/间距、布局错位、文字截断 | `browser_node_state` + `browser_computed_style` + snapshot(boxes) | T1+T2 |
+| 读 Elements 临时调过的样式或 HTML，比较修改前后 | `browser_devtools_css`，唯一 selector，`includeHtml:true` 读取标签属性、直接文本与普通表单当前值，可用同一元素基线对比 | T1 |
 | 截个图、放大看看、和设计稿/上一版对比、这块颜色对不对 | `browser_screenshot` / `vision_image` / `vision_compare` / `vision_baseline` | T3 |
 | 这个动画卡不卡、过渡顺不顺、有没有闪烁、拖拽跟手吗 | `dynamic_session` → `motion_observe/analyze/control` | T4 |
 | 接口返回什么、为什么 404/500、请求发了几次、有没有重复、慢在哪 | `network_session start` → `events`/`detail`/`trace` | 网络 P0 |
@@ -30,9 +31,9 @@ description: 调试与测试已授权 Web 页面的默认入口——下列常�
 
 ## 事实来源与边界
 
-运行时是无头 Chromium + CDP，加上 Host 侧独立 HTTP(S) 客户端；Host 实现入口为 `index.js`，网络纯逻辑在 `network-p0.js`。**执行工具面 43 个**：T1 10 个（含共享视口 `browser_viewport`）+ P0-E 1 个（`browser_tabs`）+ P0-D 1 个（`browser_annotation`）+ T2 7 个（`browser_snapshot`、`browser_click`、`browser_type`、`browser_scroll`、`browser_fill_form`、`browser_node_state`、`browser_wait_for`）+ T3 6 个（`browser_vision_image`、`browser_vision_find`、`browser_vision_compare`、`browser_vision_act`、`browser_vision_baseline`、`browser_vision_check`）+ 网络 P0 7 个（`browser_network_session`、`browser_network_events`、`browser_network_detail`、`browser_network_trace`、`browser_network_control`、`browser_network_evidence`、`browser_network_subscribe`）+ T4 5 个（`browser_dynamic_session`、`browser_motion_observe`、`browser_motion_analyze`、`browser_motion_control`、`browser_dynamic_correlate`）+ 安全组 6 个（`browser_security_scope`、`browser_cookies`、`browser_surface`、`browser_script`、`browser_findings`、`browser_biz`）。共享视口的权威契约是 `docs/viewport-control.md`（§3 数据模型、§4 Host 应用/兼容、§5 面板坐标映射与滚轮、§6 截图比例、§7 工具/schema/错误/limits、§8 验收）；T2 的权威接口契约是本仓库 [Web 能力实现 · Chrome T2](../../docs/web/capability-tiers.md#web-chrome-t2)（工具表、Ref、动作/表单/等待、证据与错误）；T3 的权威契约是 [Web 能力实现 · Chrome T3](../../docs/web/capability-tiers.md#web-chrome-t3)（工具表、坐标/证据/错误、算法、识别、act、缺陷与基线/回归）；网络 P0 的权威契约是 `docs/network-p0.md`（§2 七工具、§4 事件 schema/配额/完整性、§5 分析、§6 链路、§7 控制、§8 证据/安全/隔离、§9 靶机、§10 验收 C1–C52、§13 R1 裁决）。共享视口、T2、T3 与网络 P0 的可用性以运行态为准，不以文档推断。
+运行时是无头 Chromium + CDP，加上 Host 侧独立 HTTP(S) 客户端；Host 实现入口为 `index.js`，网络纯逻辑在 `network-p0.js`。**执行工具面 44 个**：T1 11 个（含共享视口 `browser_viewport`）+ P0-E 1 个（`browser_tabs`）+ P0-D 1 个（`browser_annotation`）+ T2 7 个（`browser_snapshot`、`browser_click`、`browser_type`、`browser_scroll`、`browser_fill_form`、`browser_node_state`、`browser_wait_for`）+ T3 6 个（`browser_vision_image`、`browser_vision_find`、`browser_vision_compare`、`browser_vision_act`、`browser_vision_baseline`、`browser_vision_check`）+ 网络 P0 7 个（`browser_network_session`、`browser_network_events`、`browser_network_detail`、`browser_network_trace`、`browser_network_control`、`browser_network_evidence`、`browser_network_subscribe`）+ T4 5 个（`browser_dynamic_session`、`browser_motion_observe`、`browser_motion_analyze`、`browser_motion_control`、`browser_dynamic_correlate`）+ 安全组 6 个（`browser_security_scope`、`browser_cookies`、`browser_surface`、`browser_script`、`browser_findings`、`browser_biz`）。共享视口的权威契约是 `docs/viewport-control.md`（§3 数据模型、§4 Host 应用/兼容、§5 面板坐标映射与滚轮、§6 截图比例、§7 工具/schema/错误/limits、§8 验收）；T2 的权威接口契约是本仓库 [Web 能力实现 · Chrome T2](../../docs/web/capability-tiers.md#web-chrome-t2)（工具表、Ref、动作/表单/等待、证据与错误）；T3 的权威契约是 [Web 能力实现 · Chrome T3](../../docs/web/capability-tiers.md#web-chrome-t3)（工具表、坐标/证据/错误、算法、识别、act、缺陷与基线/回归）；网络 P0 的权威契约是 `docs/network-p0.md`（§2 七工具、§4 事件 schema/配额/完整性、§5 分析、§6 链路、§7 控制、§8 证据/安全/隔离、§9 靶机、§10 验收 C1–C52、§13 R1 裁决）。共享视口、T2、T3 与网络 P0 的可用性以运行态为准，不以文档推断。
 
-- **实现范围**：T1–T4、网络 P0、P0-E 与 P0-D 共 43 个执行工具均已注册，另有一个发现入口 `browser_tools`；默认只披露发现与诊断，按任务激活分组；T4 的 44 条门槛中 12 条通过、20 条部分通过、12 条未运行，未运行项不得写成通过。
+- **实现范围**：T1–T4、网络 P0、P0-E 与 P0-D 共 45 个执行工具均已注册，另有一个发现入口 `browser_tools`；默认只披露发现与诊断，按任务激活分组；T4 的 44 条门槛中 12 条通过、20 条部分通过、12 条未运行，未运行项不得写成通过。
 - **工程状态与运行态分开**：静态文档、manifest 与台账只记录工程状态，不构成可用性证明；是否可用以注册表与 `browser_capabilities` 为准。
 - **能力报告不能自证**：若 `browser_capabilities` 抛错或字段与注册 schema 不符，按证据不足处理（`BLOCKED`/`INCONCLUSIVE`），不要反向推断某能力可用或不可用。
 - 独立 HTTP 请求由 `browser_http_request` 提供：Host 侧 HTTP(S) 客户端，不启动 Chromium、不依赖页面/页面 Cookie、不受页面租约与串行队列约束；默认不跟随重定向、默认 5s 总超时与 64 KiB 保留上限，每跳重定向都复验目标策略。`browser_eval` 内的页面 `fetch` 仍属页面上下文（受 CORS/Cookie/CSP/导航状态影响），不能替代它。
@@ -67,7 +68,7 @@ description: 调试与测试已授权 Web 页面的默认入口——下列常�
 
 ## 按需披露与工具分组
 
-插件注册 **43 个执行工具 + 1 个发现入口 `browser_tools`**，但**默认每个模型请求只带 3 个定义**：`browser_tools`、`browser_state`、`browser_capabilities`。需要什么能力，先激活对应组；宿主在**下一模型 step** 才发送该组的完整 schema。权威说明见[按任务披露工具](../../docs/tool-disclosure.md)。
+插件注册 **44 个执行工具 + 1 个发现入口 `browser_tools`**，但**默认每个模型请求只带 3 个定义**：`browser_tools`、`browser_state`、`browser_capabilities`。需要什么能力，先激活对应组；宿主在**下一模型 step** 才发送该组的完整 schema。权威说明见[按任务披露工具](../../docs/tool-disclosure.md)。
 
 | 组 | 本组工具 | 自动依赖 | 选择后请求内插件定义数 |
 | --- | --- | --- | --- |

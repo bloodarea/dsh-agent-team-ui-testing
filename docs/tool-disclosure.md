@@ -18,6 +18,6 @@
 
 每个激活组都附加 `blender_job`。披露仅决定模型是否收到工具定义，不授予目标写入权限，也不启动实例；直接调用、显式参数校验和暂停边界见 [Blender 工具与 Skill](three-d/blender-agent.md#免租约直调与显式参数校验)。
 
-- **开发者**如需了解工具组划分（Web 5 组共 44 个工具、3D 6 组共 13 个 `blender_*` 工具）、`WeakMap` 生命周期、错误码与复现测试，请查阅：
+- **开发者**如需了解工具组划分（Web 5 组共 45 个工具、3D 6 组共 13 个 `blender_*` 工具）、`WeakMap` 生命周期、错误码与复现测试，请查阅：
   - **[按任务披露工具机制（开发者文档）](developer/tool-disclosure.md)**
   - **[Web 工具与 Skill](web/tools.md)** · **[3D（Blender）工具与 Skill](three-d/blender-agent.md)**

@@ -149,6 +149,10 @@ export function createWebInvoker({
     // take the page queue, the lease or ensure a page (docs/t4-dynamic-behavior.md).
     const hostOnly = typeof definition.hostOnly === 'function' && definition.hostOnly(args, runtime) === true;
     const pageOperation = !readOnly && !hostOnly && !diagnostic && !isHttpRequest && !isNetworkRead && !isFakeTool;
+    // This live observation dispatches fixed CDP reads, so a timeout cannot leave a pending
+    // browser mutation. Preserve the page and its existing action/error projection in that case.
+    const liveReadOnly = definition.liveReadOnly === true;
+    const reportPageActivity = pageOperation && !liveReadOnly;
     const currentUrl = (value) => (value && value.url ? redactUrl(value.url) : null);
     const actionTarget = definition.name === 'browser_navigate'
       ? redactUrl(String((args && args.url) || ''))
@@ -180,9 +184,11 @@ export function createWebInvoker({
       }
     }
 
-    const tabFact = selection
-      ? { id: selection.tabId, runtimeId: runtime ? runtime.runtimeId : null, selectionRevision: selection.revision }
-      : (runtime ? { id: 'primary', runtimeId: runtime.runtimeId, selectionRevision: 0 } : null);
+    const tabFact = runtime ? {
+      id: entry?.tabId || (entry?.kind === 'popup' ? entry.viewId : 'primary'),
+      runtimeId: runtime.runtimeId,
+      selectionRevision: selection?.revision ?? 0,
+    } : null;
     const controlFact = autoAcquired
       ? { autoAcquired: true, projection: registry.controlProjection(entry) }
       : null;
@@ -245,7 +251,7 @@ export function createWebInvoker({
         if (!recheck.allowed) throw recheck.error;
       }
       meta.target = currentUrl(runtime) || '';
-      if (pageOperation) {
+      if (reportPageActivity) {
         runtime.touchAgent(definition.name === 'browser_navigate'
           ? '正在打开 ' + redactUrl(String(args?.url || ''))
           : PAGE_ACTION_LABELS[definition.name]);
@@ -274,9 +280,10 @@ export function createWebInvoker({
       agent: pageOperation && !observeOnlyCall,
       // An all-observe call must not bring the page to the front.
       activate: !observeOnlyCall,
-      action: pageOperation ? { actionId: meta.actionId, target: actionTarget } : undefined,
+      action: reportPageActivity ? { actionId: meta.actionId, target: actionTarget } : undefined,
+      mayMutatePage: !liveReadOnly,
     });
-    if (pageOperation) {
+    if (reportPageActivity) {
       registry.touch(entry);
       registry.markRecent(entry);
       // T4 page-action bridge (Lead-authorized): identity and a bounded timestamp only.
@@ -292,7 +299,7 @@ export function createWebInvoker({
     }
     // An operation-level failure (eval/style return {ok:false,error}) is a real failure, not a
     // success that clears the projection.
-    if (pageOperation && value && value.ok === false && value.error) {
+    if (reportPageActivity && value && value.ok === false && value.error) {
       runtime.setError(value.error.message || '操作失败', { actionId: meta.actionId, target: actionTarget });
     }
     return facts(value, currentUrl(runtime) || '');

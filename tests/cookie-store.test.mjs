@@ -6,6 +6,7 @@
  * canary scan. Every check maps to an acceptance row in the security-testing acceptance list.
  */
 import { mkdtempSync, readFileSync, rmSync, statSync, existsSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -176,21 +177,55 @@ test('CRED-03 approvals file read is fail-closed and consume marking is atomic',
  * CRED-05/06/07：受控文件写入
  * ---------------------------------------------------------------------------------------------- */
 
-test('CRED-05 export file is written with POSIX 0600, no-clobber', () => {
+test('CRED-05 export file is owner-only and cannot be overwritten', () => {
   const root = tempRoot();
   try {
     const resolved = resolveCookieExportPath({ root, out: 'output/cookies/snap.json', defaultName: 'output/cookies/auto.json' });
     ok(resolved.ok === true, 'path resolves inside root');
     const published = publishCookieExport(resolved.dir, resolved.absolutePath, Buffer.from('{"kind":"x"}'));
-    ok(published.ok === true && published.mode === '0600', 'publish reports 0600');
-    const mode = statSync(resolved.absolutePath).mode & 0o777;
-    ok(mode === 0o600, 'actual file mode is 0600, got 0' + mode.toString(8));
-    const again = publishCookieExport(resolved.dir, resolved.absolutePath, Buffer.from('{"kind":"x"}'));
+    ok(published.ok === true, 'publish succeeded');
+    if (process.platform === 'win32') {
+      ok(published.protection === 'windows-owner-dacl', 'publish reports owner DACL');
+      const check = [
+        "$ErrorActionPreference = 'Stop'",
+        '$acl = Get-Acl -LiteralPath $env:DSH_UI_TEST_COOKIE_ACL_PATH',
+        '$sid = [System.Security.Principal.SecurityIdentifier]',
+        '$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+        '$rules = $acl.GetAccessRules($true, $true, $sid)',
+        'if (!$acl.AreAccessRulesProtected -or $acl.GetOwner($sid).Value -ne $user -or $rules.Count -ne 1) { exit 1 }',
+        "if ($rules[0].IdentityReference.Value -ne $user -or $rules[0].IsInherited -or $rules[0].AccessControlType -ne 'Allow' -or $rules[0].FileSystemRights -ne 'FullControl') { exit 2 }",
+      ].join('\n');
+      const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const probe = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', check], {
+        env: { ...process.env, DSH_UI_TEST_COOKIE_ACL_PATH: resolved.absolutePath },
+        encoding: 'utf8', timeout: 10_000, windowsHide: true,
+      });
+      assert.equal(probe.status, 0, probe.stderr || probe.error?.message);
+    } else {
+      assert.equal(published.protection, 'posix-mode');
+      assert.equal(published.mode, '0600');
+      assert.equal(statSync(resolved.absolutePath).mode & 0o777, 0o600);
+    }
+    const again = publishCookieExport(resolved.dir, resolved.absolutePath, Buffer.from('{"kind":"second"}'));
     ok(again.ok === false && again.code === COOKIE_ERROR_CODES.OUTPUT_EXISTS, 'second write refused (no-clobber)');
     ok(readFileSync(resolved.absolutePath, 'utf8') === '{"kind":"x"}', 'first content intact');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('CRED-05 Windows failure to create a verified DACL publishes no bytes', { skip: process.platform !== 'win32' }, (t) => {
+  const root = tempRoot();
+  const systemRoot = process.env.SystemRoot;
+  t.after(() => {
+    process.env.SystemRoot = systemRoot;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.SystemRoot = root;
+  const output = join(root, 'blocked.json');
+  const result = publishCookieExport(root, output, Buffer.from('{"kind":"synthetic-fixture"}'));
+  assert.equal(result.code, COOKIE_ERROR_CODES.OUTPUT_WRITE_FAILED);
+  assert.equal(existsSync(output), false);
 });
 
 test('CRED-06 path traversal escapes are refused', () => {

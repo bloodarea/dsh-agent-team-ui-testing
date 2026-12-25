@@ -1,30 +1,30 @@
 # Web 工具与 Skill
 
-插件为 Web 环境向 Agent 注册 **43 个执行工具 + 1 个发现入口 `browser_tools`，共 44 个**，并随插件提供专属 Skill [`ui-testing-web`](../../skills/ui-testing-web/SKILL.md)。工具名即调用名，返回值统一以 `{ok:true,…}` 表示工具执行完成，失败抛类型化 `BrowserError`。跨环境的 Tools 与 Skills 组织架构见[Tools 与 Skills 组织架构与目标环境索引](../tools.md)。
+插件为 Web 环境向 Agent 注册 **44 个执行工具 + 1 个发现入口 `browser_tools`，共 45 个**，并随插件提供专属 Skill [`ui-testing-web`](../../skills/ui-testing-web/SKILL.md)。工具名即调用名，返回值统一以 `{ok:true,…}` 表示工具执行完成，失败抛类型化 `BrowserError`。跨环境的 Tools 与 Skills 组织架构见[Tools 与 Skills 组织架构与目标环境索引](../tools.md)。
 
 > 能力分层、支持/可用/执行/通过的区别，以及证据判读统一见[能力分层接口](../developer/capability-tiers.md#2-共同约束与选路)。`integrity` 报告采集完整性，业务结论仍需具体断言。
 
-工具声明与执行由 Host 配置驱动：默认只暴露当前环境的专用 schema（Web 默认 44 个）；未启用/非当前环境的工具不会出现在模型请求中，旧调用与 GUI 旁路在执行时仍会被拒绝（`ADAPTER_DISABLED`，未注册的工具报 `unknown tool`）。`browser_tools`、`browser_state` 与 `browser_capabilities` 是**环境中立入口**：任何环境（含被禁用）都保留，用于发现能力组和回答"支持什么/为什么被拒"，它们不启动目标；被禁用环境的六轴报告为 `support=supported` + `enabled=false`，不再退化成"未注册"或 `INTERNAL`。另有一个不属于 `browser_*` 系列的 Host 中立工具 `environment_switch`：它让 Agent 自己查看并切换目标运行环境（与当前会话调试面板的选择器同步），在 `default` 空视图与环境被禁用时同样可用——否则 Agent 一旦落在空视图就只能等人类去设置页。切换只写配置，不启动浏览器、不加载 Web 模块链。成功/失败 envelope 额外携带 `configRevision`、`environment`、`adapterId`，用于核对本次执行使用的配置版本；`browser_capabilities.adapter` 报告 adapter 契约版本、能力矩阵、P0 family 状态、六轴就绪，以及 `declaration`：`registeredTools`（当前注册面＝模型请求能看到的插件 schema）、`admittedTools`（逐 Agent 准入集合）、`isolated`（两者是否一致）。
+工具声明与执行由 Host 配置驱动：默认只暴露当前环境的专用 schema（Web 完整目录为 45 个）；未启用/非当前环境的工具不会出现在模型请求中，旧调用与 GUI 旁路在执行时仍会被拒绝（`ADAPTER_DISABLED`，未注册的工具报 `unknown tool`）。`browser_tools`、`browser_state` 与 `browser_capabilities` 是**环境中立入口**：任何环境（含被禁用）都保留，用于发现能力组和回答"支持什么/为什么被拒"，它们不启动目标；被禁用环境的六轴报告为 `support=supported` + `enabled=false`，不再退化成"未注册"或 `INTERNAL`。另有一个不属于 `browser_*` 系列的 Host 中立工具 `environment_switch`：它让 Agent 自己查看并切换目标运行环境（与当前会话调试面板的选择器同步），在 `default` 空视图与环境被禁用时同样可用——否则 Agent 一旦落在空视图就只能等人类去设置页。切换只写配置，不启动浏览器、不加载 Web 模块链。成功/失败 envelope 额外携带 `configRevision`、`environment`、`adapterId`，用于核对本次执行使用的配置版本；`browser_capabilities.adapter` 报告 adapter 契约版本、能力矩阵、P0 family 状态、六轴就绪，以及 `declaration`：`registeredTools`（当前注册面＝模型请求能看到的插件 schema）、`admittedTools`（逐 Agent 准入集合）、`isolated`（两者是否一致）。
 
 **工具布局由设置页的面板配置作为唯一权威**：启用了哪些环境，就只注册这些环境的工具，不会额外带入其它环境的 schema。
 
 | 面板里启用 | 注册面（模型请求可见的插件工具） |
 | --- | --- |
-| 只 Web | 44 个 `browser_*`（43 个执行工具 + `browser_tools`；其中 `browser_tools`/`browser_state`/`browser_capabilities` 为三个环境中立入口）+ 中立的 `environment_switch` |
-| Web + fake（测试环境） | 上述 44 个 + `browser_fake_probe` = 45 |
+| 只 Web | 45 个 `browser_*`（44 个执行工具 + `browser_tools`；其中 `browser_tools`/`browser_state`/`browser_capabilities` 为三个环境中立入口）+ 中立的 `environment_switch` |
+| Web + fake（测试环境） | 上述 45 个 + `browser_fake_probe` = 46 |
 | 只 fake | `browser_tools` + `browser_fake_probe` + `browser_state` + `browser_capabilities` = 4 |
 | 全关 | `browser_tools` + `browser_state` + `browser_capabilities` = 3（环境中立入口在任何环境保持可用） |
-| Web + 3D（Blender） | 上述 44 个 Web 工具 + 13 个 `blender_*` 工具 = 57（各会话按当前环境与能力组通过 `when(agent)` 隔离披露） |
+| Web + 3D（Blender） | 上述 45 个 Web 工具 + 13 个 `blender_*` 工具 = 58（各会话按当前环境与能力组通过 `when(agent)` 隔离披露） |
 
-被禁用或不允许选择的环境，其工具**根本不注册**，因此不可能出现在任何模型请求里。`when(agent)` 仍是第二道闸门（会话级执行准入、按任务披露与 Skill 发现都按会话解析），但**声明面以注册范围为准**：实测本机 3080 的 `request/header` 按"已注册"构建请求，`when=false` 不会移除声明，所以 `declaration.surface=host-tool-registration`、`registration=enabled-union`；两者不一致时 `isolated=false` 并给出说明。三个环境的真实请求头实测：44 → 3 → 44（关闭/重开 Web）。`browser_fake_probe` 仅在 `DSH_UI_TESTING_TEST_HOOKS=1`/`DSH_UI_TESTING_ALLOW_TEST_ENV=1` 的测试配置中注册，不属于生产 44 工具面。
+被禁用或不允许选择的环境，其专用工具不会注册。`when(agent)` 仍负责会话级执行准入、按任务披露与 Skill 发现。宿主按注册范围构建声明时，`declaration.surface` 为 `host-tool-registration`，`registration` 为 `enabled-union`。声明与准入集合不一致时，`isolated=false` 会附说明。`browser_fake_probe` 仅在启用对应测试配置时注册。
 
 ## 按任务披露分组
 
-每个模型 step 默认只向 Web 会话发送 **3 个**定义：`browser_tools`、`browser_state`、`browser_capabilities`；其余 41 个工具按 5 个任务配方组激活，下一 step 生效（详见[按任务披露工具机制](../developer/tool-disclosure.md)）：
+每个模型 step 默认只向 Web 会话发送 **3 个**定义：`browser_tools`、`browser_state`、`browser_capabilities`；其余 42 个工具按 5 个任务配方组激活，下一 step 生效（详见[按任务披露工具机制](../developer/tool-disclosure.md)）：
 
 | 披露组 | 工具数 | 自动依赖 | 涵盖能力 |
 | --- | ---: | --- | --- |
-| `basic` | 15 | 无 | T1 页面控制/求值/截图/输入/样式/视口(6) + P0-E 多标签(1) + P0-D 标注(1) + T2 结构化 GUI(7)（T1 两个诊断常驻、两个网络工具归 `network`） |
+| `basic` | 16 | 无 | T1 页面控制/求值/截图/输入/样式/视口(7) + P0-E 多标签(1) + P0-D 标注(1) + T2 结构化 GUI(7)（T1 两个诊断常驻、两个网络工具归 `network`） |
 | `network` | 9 | `basic` | `browser_network`、`browser_http_request` + 网络 P0 七工具 |
 | `security` | 6 | `basic` | `browser_security_scope`、`browser_cookies`、`browser_surface`、`browser_script`、`browser_findings`、`browser_biz` |
 | `vision` | 6 | `basic` | T3 静态视觉六工具 |
@@ -37,12 +37,22 @@
 | 发现入口（discovery） | 1 | `browser_tools` |
 | P0-E 多标签（tabs） | 1 | `browser_tabs` |
 | P0-D 标注（annotations） | 1 | `browser_annotation` |
-| 程序化（T1） | 10 | `browser_navigate` `browser_eval` `browser_screenshot` `browser_input` `browser_network` `browser_computed_style` `browser_http_request` `browser_viewport` `browser_state` `browser_capabilities` |
+| 程序化（T1） | 11 | `browser_navigate` `browser_eval` `browser_screenshot` `browser_input` `browser_network` `browser_computed_style` `browser_devtools_css` `browser_http_request` `browser_viewport` `browser_state` `browser_capabilities` |
 | 结构化 GUI（T2） | 7 | `browser_snapshot` `browser_click` `browser_type` `browser_scroll` `browser_fill_form` `browser_node_state` `browser_wait_for` |
 | 静态视觉（T3） | 6 | `browser_vision_image` `browser_vision_find` `browser_vision_compare` `browser_vision_act` `browser_vision_baseline` `browser_vision_check` |
 | 动态行为（T4） | 5 | `browser_dynamic_session` `browser_motion_observe` `browser_motion_analyze` `browser_motion_control` `browser_dynamic_correlate` |
 | 网络（P0-B） | 7 | `browser_network_session` `browser_network_events` `browser_network_detail` `browser_network_trace` `browser_network_control` `browser_network_evidence` `browser_network_subscribe` |
 | 安全（security 组） | 6 | `browser_security_scope` `browser_cookies` `browser_surface` `browser_script` `browser_findings` `browser_biz` |
+
+### Cookie 导出授权
+
+`browser_cookies {action:"metadata"}` 返回当前标签页精确 Origin 的 Cookie 元数据，包括 `HttpOnly` 标记。`export` 把 Cookie 写入持久根下的 `.json` 文件，需要人工授权。
+
+1. Agent 调用 `browser_cookies`，传入 `action:"export"` 和相对路径 `out`。如果需要 HttpOnly 条目，同时传入 `allowHttpOnly:true`。
+2. 人类在当前标签页的 Chrome DevTools 浮层右上角点击「凭据访问」，核对 Origin、请求会话和输出文件，再点「批准一次」或「拒绝」。包含 HttpOnly 的请求需要额外勾选。
+3. Agent 获得确认后，在同一标签页用相同参数重试。授权自请求发出起两分钟内有效，绑定发起会话、当前文档、精确 Origin、输出路径和 HttpOnly 选项。一次授权只允许一次读取。
+
+也可由人类在插件配置目录的 `security-approvals.json` 中签发一次性文件授权，绑定 workspace、runtime、tab 和 Origin。该方式包含 HttpOnly 时需要 `allowHttpOnly:true`。Cookie 明文只写入受保护的导出文件。POSIX 写入权限为 `0600`，Windows 写入前验证文件的 DACL 仅授权当前用户。工具回复包含导出状态、相对路径及计数等元数据。
 
 ### 环境切换（Host 中立，非 `browser_*`）
 
@@ -117,10 +127,15 @@ P0-E 的[多目标管理接口](../developer/multi-tab.md#1-公共抽象)由各�
 | `browser_input` | `events[]` | 原始鼠标/滚轮/键盘事件，单批 ≤ 200 条（超出 `INVALID_ARGUMENT`）；`applied` 只是数组长度，不能证明生效。**带按键状态机**：`keyDown` 记位、`keyUp` 清位，按住 Shift/Ctrl/Alt/Meta 时后续 key/mouse/wheel 自动带上对应位（页面 `e.shiftKey` 等为真），`synthesizeModifiers:false` 可显式关掉；`mouse` 事件给 `deltaX/deltaY` 时按相对位移移动一个虚拟光标（点积锁定/转视角类调用不需要知道绝对坐标，光标被 clamp 在视口内）；返回 `{ok,applied,modifiers,held,cursor}`，`held` 是当前仍按住的键。导航/关闭会清空状态 |
 | `browser_network` | `limit` | 轻量请求列表（默认 50、上限 300）；**只读**：不取页面队列、不取也不校验单 owner 租约（owner 持租约时仍可读），因此信封里 `sessionId` 是采集会话、agent 会话见 `agentSessionId`；深度分析用网络 P0 七工具 |
 | `browser_computed_style` | `selector` `properties` | 首个匹配元素的计算样式；简写属性（如 `border-color`/`margin`/`font`）经页面 `getComputedStyle` 回退读取，未知属性不返回；不证明视觉结果 |
+| `browser_devtools_css` | `selector` `properties?` `includeHtml?` `action?` `baselineId?` | 读取当前标签页唯一元素的即时 CSS 声明与计算值，可同时读取 HTML，并保存基线对比 |
 | `browser_http_request` | `url` `method` `headers` `body` `timeoutMs` `maxBytes` … | 独立 HTTP(S) 客户端，不启动浏览器、不占页面租约；`ok:true` **不等于 2xx** |
 | `browser_viewport` | `action:"get"\|"set"` `mode` `x` `y` `canvasX` `canvasY` `width` `height` `scale` `expectedRevision` | `get` 是只读缓存诊断；`set` 是页面操作，走队列与租约 |
 | `browser_state` | — | URL、标题、视口、错误、标注等诊断信息；不保证新鲜 |
 | `browser_capabilities` | — | 能力声明、状态投影、limits 与最近 observed；不启动浏览器；报告结构及其能证明的范围见[能力发现](capability-tiers.md#web-chrome-discovery) |
+
+使用 `browser_devtools_css` 时，先激活 `basic`。如果要读取另一个已打开的标签页，先用 `browser_tabs` 将其选为观察目标。`action: "read"` 读取唯一选择器对应元素的当前值，`action: "baseline"` 为当前会话记录基线，`action: "compare"` 使用相同选择器和属性过滤，并传入 `baselineId`。基线限同一标签页、文档和元素，保留最多十分钟。即时声明包含 DevTools 已应用的修改。既有样式表中哪项由人修改，需要用基线对比确认。计算值缺失或结果被截断、脱敏时，以工具结果为准。
+
+设置 `includeHtml:true` 可选读元素的 `html`。`attributes` 保留 `placeholder` 等属性，`text` 是直接文本节点的内容，`currentValue` 是普通表单控件的当前值，`childTags` 列出直接子元素的标签名。`selector:"html"` 可读取文档根标签。对比时使用和基线相同的 `includeHtml`。`comparison.html` 返回可观察字段的前后值和覆盖情况。HTML 读取有长度与数量限制，凭据和敏感字段会脱敏。
 
 详见[视口、画布与标注](viewport-control.md)、[截图与图片交付](capture-p0.md)。
 

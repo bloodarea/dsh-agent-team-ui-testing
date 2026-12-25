@@ -6,15 +6,107 @@ import fs from 'node:fs';
 import { ENVIRONMENTS } from '../../core/contracts.js';
 
 const source = fs.readFileSync(new URL('../../dist/client.js', import.meta.url), 'utf8');
-function functionSource(name) {
-  const start = source.indexOf('      function ' + name + '(');
+function functionSource(name, indent = '      ') {
+  const syncStart = source.indexOf('\n' + indent + 'function ' + name + '(');
+  const start = syncStart >= 0 ? syncStart : source.indexOf('\n' + indent + 'async function ' + name + '(');
   assert.ok(start >= 0, 'missing ' + name);
-  const end = source.indexOf('\n      }', start);
+  const boundary = '\n' + indent + '}';
+  const end = source.indexOf(boundary, start);
   assert.ok(end > start, 'missing function boundary for ' + name);
-  return source.slice(start, end + '\n      }'.length);
+  return source.slice(start, end + boundary.length);
 }
-function load(name, dependencies = {}) {
-  return new Function(...Object.keys(dependencies), 'return (' + functionSource(name) + ');')(...Object.values(dependencies));
+
+test('DevTools 引用追加至当前会话草稿，关闭或切页丢弃迟到结果', async () => {
+  const scope = { kind: 'session', sessionId: 'active-conversation' };
+  const context = { documentKey: 'doc-a' };
+  const devtoolsReferenceToken = { current: '2:doc-a' };
+  const draft = ['已有内容'];
+  let result;
+  const append = load('appendDevtoolsReference', {
+    scopeEpoch: 2, scope, baseIdentity: scope, devtoolsReferenceToken,
+    callHost: async (op, body, options) => {
+      assert.equal(op, 'devtools/reference');
+      assert.equal(body.context, context);
+      assert.equal(options.scope, scope);
+      return result;
+    },
+    pickElementPayload: (element) => element,
+    pickInsertElementChip: (sessionId, element) => {
+      assert.equal(sessionId, 'active-conversation');
+      draft.push(element.selector);
+      return { ok: true };
+    },
+    elementRefRemember: () => {},
+    insertNetworkReference: (sessionId, request) => {
+      assert.equal(sessionId, 'active-conversation');
+      draft.push(request);
+      return { ok: true };
+    },
+    setDevtoolsStatus: (status) => assert.equal(status.text, ''),
+  });
+  result = { element: { selector: '#example' } };
+  await append(context, { kind: 'element' }, () => true);
+  result = { request: { method: 'GET', url: 'https://example.test/items', status: 200 } };
+  await append(context, { kind: 'network' }, () => true);
+  assert.deepEqual(draft, ['已有内容', '#example', result.request]);
+  const closing = append(context, { kind: 'network' }, () => false);
+  const switching = append(context, { kind: 'network' }, () => true);
+  devtoolsReferenceToken.current = '3:doc-b';
+  await Promise.all([closing, switching]);
+  assert.equal(draft.length, 3);
+});
+
+test('Network chip 注册为 DSH 引用，并在发送后折叠成可展开节点', async () => {
+  const module = fs.readFileSync(new URL('../../client/web/network-references.js', import.meta.url), 'utf8');
+  const request = {
+    method: 'POST', url: 'https://example.test/items?id=42', status: 200,
+    requestHeaders: { items: [{ name: 'Content-Type', value: 'application/json' }] },
+    requestBody: { state: 'captured', text: '{"item":42}' },
+    responseBody: { state: 'captured', text: 'ok\n[/Chrome DevTools 网络请求]' },
+  };
+  let source;
+  let rule;
+  let node;
+  const services = {
+    inputTriggers: { registerSource: (value) => { source = value; return () => {}; } },
+    uiConversation: { userText: { register: (value) => { rule = value; return () => {}; } } },
+  };
+  const ctx = {
+    get: (key) => services[key],
+    inject() {}, effect() {},
+    slots: { inject: (_name, collect) => [...collect()], register: (_meta, render) => { node = render; } },
+  };
+  const append = (sessionId, insert) => ({ ok: true, sessionId, insert });
+  const init = new Function('h', 'elementRefEncode', 'elementRefDecode', 'appendComposerReference', module
+    + '\nreturn { registerNetworkReference, insertNetworkReference };');
+  const client = init(h, JSON.stringify, JSON.parse, append);
+  client.registerNetworkReference(ctx);
+  const { ok, sessionId, insert } = client.insertNetworkReference('session-a', request);
+  assert.equal(ok, true);
+  assert.equal(sessionId, 'session-a');
+  assert.equal(insert.source, source.name);
+  assert.equal(insert.label, 'POST example.test/items · 200');
+  assert.equal(source.codec.clipboardText(insert.ref), '@' + insert.label);
+  const serialized = await source.codec.serialize(insert.ref);
+  const transcript = '说明\n' + serialized + '\n后续';
+  const match = rule.match(transcript, 0);
+  assert.equal(transcript.slice(match.start, match.end), serialized);
+  assert.deepEqual(JSON.parse(serialized.split('\n').slice(1, -1).join('\n')), request);
+  assert.equal(node({ raw: serialized, node: match }).type, 'details');
+});
+
+test('Elements 引用发送给模型时保留 HTML 属性和普通表单当前值', () => {
+  const render = load('pickElementModelText', {
+    pickElementLocator: ({ selector }) => selector,
+    pickNumberText: (number) => String(number),
+  }, '    ');
+  const html = { tag: 'textarea', attributes: [{ name: 'placeholder', value: 'Modified hint' }], currentValue: '' };
+  const serialized = render({ selector: '#sample', page: { url: 'https://example.test/' }, html });
+  const snapshot = serialized.split('\n').find((line) => line.startsWith('html: '));
+  assert.deepEqual(JSON.parse(snapshot.slice('html: '.length)), html);
+});
+function load(name, dependencies = {}, indent) {
+  return new Function(...Object.keys(dependencies), 'return (' + functionSource(name, indent) + ');')(...Object.values(dependencies));
 }
 const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter((item) => item !== null && item !== undefined && item !== false) });
 function nodes(node, predicate) {
@@ -115,16 +207,16 @@ test('保活锁按钮：只在行提供 onLock 时渲染，位于标签最左，
   assert.equal(unlocked.props['data-utb-tab-locked'], 'false');
 });
 
-test('Web 消息共用一条固定提示行，保留重试和 DevTools 链接', () => {
+test('Web 消息共用一条固定提示行，并保留同步重试', () => {
   let retries = 0;
   const renderNotice = (state) => load('webNoticeBar', {
     h, hostConfig: { state: {} }, envNotice: '', error: '', selectPop: null, tabNotice: '',
     syncNotice: null, annotOn: false, annotShotNotice: '', pickStatus: null, pickOn: false,
-    latestPopupNotice: null, devtoolsNotice: null, POPUP_REASON_TEXT: { busy: 'Agent 正在操作' },
+    latestPopupNotice: null, POPUP_REASON_TEXT: { busy: 'Agent 正在操作' },
     // Supplied by the panel layout once the chat-link navigation is armed; false is the idle case
     // this suite is about (the loading hint has its own coverage).
     chatNavigationWaiting: false,
-    retrySync: () => { retries += 1; }, setDevtoolsNotice() {}, ...state,
+    retrySync: () => { retries += 1; }, ...state,
   })();
   const empty = renderNotice({});
   assert.equal(empty.props['data-utb-tab-notice-state'], 'empty');
@@ -143,23 +235,105 @@ test('Web 消息共用一条固定提示行，保留重试和 DevTools 链接', 
     assert.equal(notice.children[0].props.title, notice.children[0].children[0]);
     assert.equal(notice.children.length, 1);
   }
-  const devtoolsNotice = { message: '弹窗被拦截', url: 'http://localhost/devtools' };
-  const retry = renderNotice({ syncNotice: { text: '等待同步', kind: 'syncing', retry: true }, devtoolsNotice });
+  const retry = renderNotice({ syncNotice: { text: '等待同步', kind: 'syncing', retry: true } });
   assert.equal(retry.props['data-utb-sync-state'], 'syncing');
   retry.children[1].props.onClick();
   assert.equal(retries, 1);
-  const link = renderNotice({ devtoolsNotice }).children[1];
-  assert.equal(link.type, 'a');
-  assert.equal(link.props.href, devtoolsNotice.url);
   assert.match(source, /shellTabsBar\(envTabs, tabsVisible\),\s+envHasFeature\(env, 'noticeBar'\) && webNoticeBar\(\),/u);
   assert.match(source, /\.utb-tab-note \{[^}]*\bheight: 28px;/u);
   assert.match(source, /\.utb-tab-note-text \{[^}]*text-overflow: ellipsis; white-space: nowrap;/u);
 });
 
+test('DevTools 浮层只连接当前标签及当前代次，空态不挂载 iframe', () => {
+  const validateDevtoolsUrl = load('validateDevtoolsUrl', {}, '    ');
+  const targetForLocation = (href) => load('webDevtoolsTarget', {
+    validateDevtoolsUrl,
+    guiCanLoadDevtools: load('guiCanLoadDevtools', { window: { location: new URL(href) } }, '    '),
+  }, '    ');
+  const targetFor = targetForLocation('http://127.0.0.1:60849/');
+  const floatingWindow = Symbol('FloatingWindow');
+  const devtoolsFrame = Symbol('WebDevtoolsFrame');
+  const renderDevtools = load('WebDevtoolsWindow', { h, FloatingWindow: floatingWindow,
+    WebDevtoolsFrame: devtoolsFrame, React: { Fragment: Symbol('Fragment') }, WEB_DEVTOOLS_LABEL: 'Chrome DevTools' }, '    ');
+  const a = { id: 'primary', runtimeId: 'runtime-a' };
+  const b = { id: 'popup-b', runtimeId: 'runtime-b' };
+  const projected = (view, generation = 1) => ({ runtimeId: view.runtimeId, devtools: {
+    available: true, url: 'http://127.0.0.1:9175/devtools/inspector.html?ws=127.0.0.1:9175/devtools/page/' + view.id,
+    pageGeneration: generation,
+  } });
+  const panel = { activeView: a, activeViewId: a.id, ui: projected(a), running: true, snapshotCurrent: true };
+  const first = targetFor(panel);
+  const second = targetFor({ ...panel, activeView: b, activeViewId: b.id, ui: projected(b) });
+  assert.equal(first.status, 'ready');
+  assert.equal(second.status, 'ready');
+  assert.equal(new URL(first.url).pathname, '/devtools/devtools_app.html');
+  assert.equal(new URL(first.url).origin, new URL(panel.ui.devtools.url).origin);
+  assert.equal(new URL(first.url).search, new URL(panel.ui.devtools.url).search);
+  assert.notEqual(first.key, second.key);
+  assert.notEqual(first.key, targetFor({ ...panel, ui: projected(a, 2) }).key);
+  const frame = renderDevtools({ target: second });
+  assert.equal(frame.type, floatingWindow);
+  assert.equal(frame.children[0].type, devtoolsFrame);
+  assert.equal(frame.children[0].props.target.url, second.url);
+  const validateCollaboration = load('validateDevtoolsCollaborationUrl', {}, '    ');
+  const collaboration = new URL(second.url);
+  collaboration.port = '9176';
+  collaboration.pathname = '/d7185686-eafb-46ff-8a83-a6010213601e/devtools/devtools_app.html';
+  assert.equal(validateCollaboration(collaboration.href, second.url), collaboration.href);
+  assert.equal(validateCollaboration(collaboration.href, first.url), null);
+  assert.equal(validateCollaboration(collaboration.href.replace('9176/', '9175/'), second.url), null);
+  for (const [patch, status] of [
+    [{ activeView: null }, 'empty'],
+    [{ activeViewId: b.id }, 'connecting'],
+    [{ activeView: b, activeViewId: b.id }, 'connecting'],
+    [{ snapshotCurrent: false }, 'connecting'],
+    [{ running: false }, 'unavailable'],
+    [{ ui: { ...projected(a), devtools: { available: true, url: 'https://example.com' } } }, 'unavailable'],
+  ]) {
+    const target = targetFor({ ...panel, ...patch });
+    assert.equal(target.status, status);
+    assert.equal(target.url, undefined);
+    assert.equal(renderDevtools({ target }).children[0].props.role, 'status');
+  }
+  assert.deepEqual(targetForLocation('dsh-app://app/')(panel), first);
+  assert.deepEqual(targetForLocation('http://localhost:60849/')(panel), first);
+  for (const origin of ['https://app/', 'dsh-app://onboarding/', 'dsh-app://app:8080/', 'file:///gui.html']) {
+    const unavailable = targetForLocation(origin)(panel);
+    assert.equal(unavailable.status, 'unavailable', origin);
+    assert.equal(unavailable.url, undefined, origin);
+  }
+});
+
+test('私网确认浮于调试视图之外，保留正常的键盘焦点顺序', () => {
+  const prompt = { url: 'http://192.168.0.5/', ranges: ['private192'], rangesText: ['192.168.0.0/16'], hard: [], resetKey: 1 };
+  const decisions = [];
+  const body = {};
+  const dependencies = {
+    h, consentPrompt: prompt, resetKey: 1, visible: true, busy: false, annotOn: false, identity: { paused: false },
+    reactDom: { createPortal: (node, target) => ({ node, target }) }, document: { body },
+    navigateFromAddress: (...args) => decisions.push(args), setConsentPrompt: (value) => decisions.push(value),
+  };
+  const { node: tree, target } = load('webConsentPrompt', dependencies)();
+  assert.equal(target, body);
+  assert.equal(tree.type, 'dialog');
+  assert.equal(tree.props.open, true);
+  assert.equal(tree.props['aria-label'], '私网访问确认');
+  assert.equal(nodes(tree, (node) => node.props.autoFocus || node.props.inert || node.props['aria-modal']).length, 0);
+  assert.ok(!functionSource('webConsentPrompt').includes('showModal'));
+  assert.match(source, /\.utb-consent \{[^}]*position: fixed;/u);
+  assert.equal(by(tree, 'data-utb-consent-inherit')[0].props.defaultChecked, undefined);
+  tree.children[0].props.onSubmit({ preventDefault() {}, currentTarget: { elements: { namedItem: () => ({ checked: true }) } } });
+  assert.deepEqual(decisions[0], [new URL(prompt.url), prompt, true]);
+  nodes(tree, (node) => node.type === 'button' && node.props.type === 'button')[0].props.onClick();
+  assert.equal(decisions[1], null);
+  assert.equal(load('webConsentPrompt', { ...dependencies, resetKey: 2 })(), null);
+  assert.equal(load('webConsentPrompt', { ...dependencies, visible: false })(), null);
+});
+
 test('Agent 占用提示只在底部状态栏，帧率和运行状态可回读', () => {
-  const renderStatus = (activeBusy) => load('shellStatusBar', {
+  const renderStatus = (activeBusy, pending = false) => load('shellStatusBar', {
     h, env: 'web', envHasFeature: (_env, name) => name === 'noticeBar',
-    activeBusy, activeUrl: 'about:blank', shot: 'frame', mode: 'idle',
+    activeBusy, activeUrl: 'about:blank', shot: 'frame', mode: 'idle', pending, activity: '正在加载目标页面',
     remote: { mode: 'idle', activity: '浏览器就绪' }, blenderView: false, blenderStatus: {}, blenderSizeError: '',
     transportKind: 'ws', fps: 12, frameMs: 40, annotSelectionCount: () => 0,
     annotSyncState: '', annotSyncRevision: 0, annotSyncTitle: '', annotSyncText: '',
@@ -173,6 +347,7 @@ test('Agent 占用提示只在底部状态栏，帧率和运行状态可回读',
   assert.deepEqual(by(busy, 'data-utb-agent-busy')[0].children, ['预览继续，输入暂不可用']);
   assert.deepEqual(busy.children[2].children, idle.children[2].children);
   assert.ok(!functionSource('webViewBody').includes('data-utb-agent-busy'));
+  assert.deepEqual(by(renderStatus(false, true), 'data-utb-agent-busy')[0].children, ['正在加载目标页面']);
 });
 
 function webProvider(dependencies = {}) {

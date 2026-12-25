@@ -1,7 +1,7 @@
 /**
  * Web page routes of the debug panel: `/frame`, `/state`, `/metrics`, `/element`, `/select`,
  * `/annotations`, `/input`, `/context-menu`, `/screenshot`, `/tabs`, `/close`, `/navigate`,
- * `/display`, `/reload`, `/history`, `/viewport`.
+ * `/display`, `/reload`, `/history`, `/viewport`, `/cookie-consent`.
  *
  * These are page semantics — resolve a page runtime, read its frames/state, drive its input, export
  * its canvas — so they belong to the Web environment. The Host keeps what is genuinely public:
@@ -24,9 +24,10 @@ import { BrowserError, asBrowserError } from '../../browser-safety.js';
 import { applyPageContextAction, openPageContextMenu } from '../../context-menu.js';
 import { normalizeSelectWriteRequest } from '../../select-control.js';
 import { resolveScopedEntry } from './scope-target.js';
+import { devtoolsNetworkReference } from './devtools-frontend.js';
 import {
   ANNOTATION_LIMITS, Runtime, elementPickRequest, ensureWebHostModules, expandViewPatch, headerValue,
-  normalizeAnnotationPublish, normalizeViewportRequest, pickElementAt, readAnnotationBody,
+  network, normalizeAnnotationPublish, normalizeViewportRequest, pickElementAt, readAnnotationBody,
 } from './host.js';
 
 /**
@@ -136,6 +137,53 @@ export function createWebRoutes({
     if (req.method !== 'POST') {
       const error = new BrowserError('INVALID_ARGUMENT', '只支持 GET /frame、/state、/metrics 与 POST 指令');
       sendJson(res, 405, { ok: false, ...error.payload(), error: error.message });
+      return true;
+    }
+    if (action === '/devtools/open' || action === '/devtools/reference') {
+      if (!scoped) throw new BrowserError('SCOPE_FORBIDDEN', 'DevTools 协作需要已鉴权的调试面板');
+      assertGuiAllowed(scopeRequest);
+      const body = await readJson(req);
+      const { entry } = await select({ create: false });
+      if (!entry) throw new BrowserError('TAB_NOT_FOUND', '当前标签页已关闭');
+      const runtime = entry.runtime;
+      if (action === '/devtools/open') {
+        sendJson(res, 200, { url: runtime.devtoolsFrontendUrl(body?.context) });
+      } else if (body?.reference?.kind === 'element') {
+        sendJson(res, 200, { element: await runtime.devtoolsElementReference(body.context, body.reference.backendNodeId) });
+      } else if (body?.reference?.kind === 'network') {
+        runtime.devtoolsDocument(body.context);
+        sendJson(res, 200, { request: devtoolsNetworkReference(body.reference, network) });
+      } else {
+        throw new BrowserError('INVALID_ARGUMENT', '未知的 DevTools 引用类型');
+      }
+      return true;
+    }
+    if (action === '/cookie-consent') {
+      // The owning GUI must name the displayed runtime. Decisions do not read CDP, claim a lease,
+      // update page activity, or travel through the Agent operation surface.
+      // Desktop's authenticated custom-scheme proxy strips Fetch Metadata. The dedicated
+      // non-safelisted header plus scoped owner admission work on both browser transports.
+      const fetchSite = headerValue(req.headers, 'sec-fetch-site');
+      if (!scoped || scopeRequest?.mode !== 'binding'
+        || headerValue(req.headers, SCOPE_HEADER_FOREGROUND) !== '1'
+        || headerValue(req.headers, 'x-ui-testing-cookie-consent') !== '1'
+        || (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
+        const error = new BrowserError('SCOPE_FORBIDDEN', 'Cookie 导出授权只接受当前可见调试视图中的操作');
+        sendJson(res, 403, { ok: false, ...error.payload(), error: error.message });
+        return true;
+      }
+      assertGuiAllowed(scopeRequest);
+      const body = await readJson(req);
+      const { entry } = await select({ create: false });
+      if (!entry) throw new BrowserError('SCOPE_NOT_FOUND', 'Cookie 导出授权所指的标签页已关闭');
+      try {
+        sendJson(res, 200, { ok: true, ...entry.runtime.cookieConsentGui(body) });
+      } catch (error) {
+        const classified = asBrowserError(error);
+        const statuses = { COOKIE_APPROVAL_INVALID: 409, COOKIE_HTTPONLY_FORBIDDEN: 403, COOKIE_INVALID_ARGUMENT: 400 };
+        const status = statuses[classified.code] ?? scopeHttpStatus(classified.code);
+        sendJson(res, status, { ok: false, ...classified.payload(), error: classified.message });
+      }
       return true;
     }
     if (action === '/annotations') {
@@ -250,25 +298,21 @@ export function createWebRoutes({
       // Legacy HTTP callers keep the historical no-lease path; authenticated GUI page writes
       // are the ones P0-E gates per tab.
       if (scoped) assertGuiPageWrite(entry.runtime, scopeRequest.mode === 'session' ? scopeRequest.sessionId : null);
-      // `allowRanges` is the human's answer to the consent prompt (docs/web/browser-runtime.md):
-      // the panel submits the exact range ids it was asked about, and the runtime records them for
-      // its own lifetime before the navigation is retried. It is a GUI-only write — an Agent tool
-      // call can never fabricate consent, because this route is not on the tool surface.
-      //
-      // A refused grant (a hard range, or an unknown id) must NOT abort this route: the
-      // navigation still runs and answers with the authoritative "not allowed" refusal, which
-      // carries `ranges`/`consentable`. Turning a bad grant into its own 400 here would hide that
-      // answer and make a forged attempt look like a different failure than a real block.
-      if (Array.isArray(body.allowRanges) && body.allowRanges.length) {
-        try { entry.runtime.allowPrivateRanges(body.allowRanges); } catch { /* recorded below by navigate */ }
+      const hasGrant = Array.isArray(body.allowRanges) && body.allowRanges.length > 0;
+      const changesConsent = hasGrant || typeof body.inheritConsent === 'boolean';
+      if (changesConsent && body.expectedRuntimeId !== undefined && body.expectedRuntimeId !== entry.runtime.runtimeId) {
+        throw new BrowserError('SCOPE_NOT_FOUND', '发起访问确认的标签页已更换，请重新打开网址');
       }
-      // The inheritance checkbox next to the prompt: whether tabs/popups opened from THIS page
-      // start with the same private-range grants. Absent = leave the current policy untouched
-      // (the default is off; this only records an explicit human answer).
-      if (typeof body.inheritConsent === 'boolean') {
-        entry.runtime.setInheritConsent(body.inheritConsent);
-      }
-      await entry.runtime.run(() => entry.runtime.navigate(String(body.url || '')));
+      await entry.runtime.run(() => {
+        // Apply the human's decision at the same queue boundary as the corresponding navigation.
+        // An earlier page operation in the queue must not observe the new grant.
+        if (changesConsent && scoped) assertGuiPageWrite(entry.runtime, scopeRequest.mode === 'session' ? scopeRequest.sessionId : null);
+        if (hasGrant) {
+          try { entry.runtime.allowPrivateRanges(body.allowRanges); } catch { /* navigate reports the address refusal */ }
+        }
+        if (typeof body.inheritConsent === 'boolean') entry.runtime.setInheritConsent(body.inheritConsent);
+        return entry.runtime.navigate(String(body.url || ''));
+      });
       registry.markRecent(entry);
       sendJson(res, 200, { ok: true, state: projected(entry.runtime) });
       return true;

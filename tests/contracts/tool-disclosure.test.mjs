@@ -29,7 +29,7 @@ test('groups partition the real operation inventory, dependencies terminate and 
   assert.equal(new Set(grouped).size, grouped.length);
   assert.deepEqual([...grouped, ...DIAGNOSTIC_TOOLS].sort(), [...WEB_TOOL_OPERATION_NAMES].sort());
   assert.deepEqual(Object.fromEntries(Object.entries(TOOL_GROUPS).map(([id, group]) => [id, group.tools.length])),
-    { basic: 15, network: 9, security: 6, vision: 6, dynamic: 5 });
+    { basic: 16, network: 9, security: 6, vision: 6, dynamic: 5 });
   const { a, disclosure } = fixture();
   const initial = disclosure.status(a);
   // The switcher is host-owned rather than part of the Web operation inventory, so it is listed
@@ -68,6 +68,7 @@ test('unknown/unavailable activation is atomic and permissions are never expande
   blocked.set(a, ['browser_eval']);
   const selected = disclosure.execute({ action: 'activate', groups: ['basic'] }, a);
   assert.ok(!selected.nextRequestTools.includes('browser_eval'));
+  assert.ok(selected.nextRequestTools.includes('browser_devtools_css'));
   assert.deepEqual(blocked.get(a), ['browser_eval']);
   settings.set(a, { environment: 'fake' });
   assert.throws(() => disclosure.execute({ action: 'activate', groups: ['network'] }, a),
@@ -96,8 +97,8 @@ test('effective environment/provider/admission changes reset only affected Agent
 test('reset and plugin disposal retire only presentation state, dynamic has no needless network dependency', () => {
   const { a, disclosure } = fixture();
   const result = disclosure.execute({ action: 'activate', groups: ['dynamic'] }, a);
-  // 23 group tools + the neutral entries (discovery, two diagnostics, environment switcher).
-  assert.equal(result.nextRequestTools.length, 24);
+  // 21 group tools + the neutral entries (discovery, two diagnostics, environment switcher).
+  assert.equal(result.nextRequestTools.length, 25);
   assert.equal(disclosure.disclosed(a, 'browser_network_session'), false);
   assert.equal(disclosure.disclosed(a, 'browser_dynamic_session'), true);
   disclosure.dispose();

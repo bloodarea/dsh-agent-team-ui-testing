@@ -32,6 +32,8 @@ import {
 import { classifySelectWrite, normalizeSelectProjection, selectProbeDeclaration, selectWriteExpression } from '../../select-control.js';
 import { WEB_PROVIDER_REASONS } from '../../core/contracts.js';
 import { resolveProviderExecutable, verifyProviderProduct } from './adapter.js';
+import { compareDevtoolsCss, DevtoolsCssBaselines, observeDevtoolsHtml, projectDevtoolsCss } from './devtools-css.js';
+import { startDevtoolsFrontend } from './devtools-frontend.js';
 import {
   AUTHORIZE_REASON, CONTROL_EVENT, CONTROL_STATE, EFFECT, PAGE_GROUP_KEY_PREFIX, RESOURCE,
   applyControlTransition, authorize, makeActorSelectionKey, makeControl, makePageAccess,
@@ -2681,6 +2683,8 @@ export class BrowserHost {
     this.initialTargetId = undefined;
     const targetIds = [...this.ownedTargets.keys()];
     this.ownedTargets.clear();
+    const frontend = this.devtoolsFrontend;
+    this.devtoolsFrontend = undefined;
     this.autoAttached.clear();
     this.pendingAttach.clear();
     this.popupSessions.clear();
@@ -2708,6 +2712,7 @@ export class BrowserHost {
         await waitForExit(proc, 500);
       }
     }
+    frontend?.close();
     if (dir && !this.profilePersistent) await this.#removeProfileDir(dir);
     this.profilePersistent = false;
     this.windowHidden = false;
@@ -2740,6 +2745,7 @@ export class BrowserHost {
       let proc;
       let browserCdp;
       let stderr;
+      let frontend;
       try {
         const candidate = await this.#pickDevtoolsPort(Math.min(overallDeadline, Date.now() + DEVTOOLS_STARTUP.attemptTimeoutMs));
         if (!candidate) throw devtoolsStartupError('port-unavailable', attempts);
@@ -2756,7 +2762,10 @@ export class BrowserHost {
           this.profilePersistent = false;
         }
         this.profileDir = profileDir;
-        proc = this.#spawnChrome(chromeBin, profileDir, candidate.port);
+        frontend = await startDevtoolsFrontend(candidate.port).catch(() => undefined);
+        this.#assertSpawnGeneration(generation);
+        this.devtoolsFrontend = frontend;
+        proc = this.#spawnChrome(chromeBin, profileDir, candidate.port, frontend?.origin);
         this.proc = proc;
         stderr = this.#watchChromeStderr(proc);
         proc.on('exit', () => {
@@ -2765,6 +2774,8 @@ export class BrowserHost {
           this.proc = undefined;
           this.browserCdp = undefined;
           this.port = 0;
+          frontend?.close();
+          if (this.devtoolsFrontend === frontend) this.devtoolsFrontend = undefined;
           this.windowHidden = false;
         });
         const ready = await this.#awaitDevtoolsReady({
@@ -2836,8 +2847,10 @@ export class BrowserHost {
         this.log(`chromium ready on devtools port ${candidate.port} (generation ${generation})`);
         return browserCdp;
       } catch (error) {
+        if (this.devtoolsFrontend === frontend) this.devtoolsFrontend = undefined;
         const classified = asBrowserError(error);
         const cleanupFailed = await this.#disposeAttempt({ proc, profileDir, browserCdp, persistent: this.profilePersistent });
+        frontend?.close();
         if (this.proc === proc) this.proc = undefined;
         if (this.profileDir === profileDir) this.profileDir = undefined;
         if (this.browserCdp === browserCdp) this.browserCdp = undefined;
@@ -2866,15 +2879,15 @@ export class BrowserHost {
     }
   }
 
-  /** One Chrome process with the exact loopback port + matching Origin allow-list. */
-  #spawnChrome(chromeBin, profileDir, port) {
+  /** One Chrome process with exact loopback origins for Chromium and the bundled menu UI. */
+  #spawnChrome(chromeBin, profileDir, port, frontendOrigin) {
     const args = [
       ...(this.displayMode === 'headed' ? [] : ['--headless=new']),
       '--remote-debugging-address=127.0.0.1',
       `--remote-debugging-port=${port}`,
       // Chrome 111+ rejects a CDP WebSocket whose Origin is not allow-listed (even same-origin
       // DevTools). The wildcard `*` is forbidden: it would admit any website's Origin.
-      `--remote-allow-origins=http://127.0.0.1:${port}`,
+      `--remote-allow-origins=${[`http://127.0.0.1:${port}`, frontendOrigin].filter(Boolean).join(',')}`,
       `--user-data-dir=${profileDir}`,
       '--no-first-run',
       '--no-default-browser-check',
@@ -5326,6 +5339,7 @@ export class Runtime {
   #net = null;
   #netCtl = null;
   #securityScope = null;
+  #devtoolsCssBaselines = null;
   /** FR-09/FR-10: findings collected for this workspace scope (survives page navigation). */
   securityFindings = null;
   /** FR-03: collected Debugger.scriptParsed descriptors, or null while analysis is not armed. */
@@ -5773,7 +5787,7 @@ export class Runtime {
    * non-destructive-observation rule forbids. It still enters this queue (serialised with writes) —
    * only the foreground switch is skipped.
    */
-  async run(operation, { signal, sessionId = 'anonymous', agent = false, action, activate = true } = {}) {
+  async run(operation, { signal, sessionId = 'anonymous', agent = false, action, activate = true, mayMutatePage = true } = {}) {
     signal = this.#effectiveSignal(signal);
     checkAbort(signal);
     this.inflight += 1;
@@ -5816,7 +5830,7 @@ export class Runtime {
       }
       // A rejected CDP wait cannot retract an already dispatched command. Close before allowing
       // the next writer, rather than letting that command mutate a later operation's page.
-      if (entered && ['ABORTED', 'CDP_TIMEOUT', 'CDP_DISCONNECTED'].includes(classified.code)) await this.close();
+      if (entered && mayMutatePage && ['ABORTED', 'CDP_TIMEOUT', 'CDP_DISCONNECTED'].includes(classified.code)) await this.close();
       throw classified;
     } finally {
       this.inflight = Math.max(0, this.inflight - 1);
@@ -7905,6 +7919,53 @@ export class Runtime {
     return { available: true, url: url.toString(), pageGeneration: this.page.generation, reason: null };
   }
 
+  /** Authenticated GUI routes resolve a document in the selected tab before opening its tools. */
+  devtoolsDocument(context) {
+    const document = this.annotationContext();
+    if (!this.#devtoolsProjection().available || this.runtimeId !== context?.runtimeId
+      || document.documentKey !== context.documentKey) {
+      throw new BrowserError('TAB_NOT_FOUND', '当前标签页已变化，请重新打开调试工具');
+    }
+    return { cdp: this.cdp, page: this.page, documentKey: document.documentKey };
+  }
+
+  devtoolsFrontendUrl(context) {
+    const identity = this.devtoolsDocument(context);
+    const host = this.host;
+    const url = host.devtoolsFrontend?.open(identity.page.targetId, () => this.host === host
+      && this.page === identity.page && this.cdp === identity.cdp && this.running
+      && this.annotationContext().documentKey === identity.documentKey && host.running);
+    if (!url) throw new BrowserError('SCOPE_UNAVAILABLE', '当前标签页的调试工具暂不可用');
+    return url;
+  }
+
+  async devtoolsElementReference(context, backendNodeId) {
+    if (!Number.isSafeInteger(backendNodeId) || backendNodeId <= 0) {
+      throw new BrowserError('INVALID_ARGUMENT', '无效的 DevTools 元素引用');
+    }
+    const { cdp } = this.devtoolsDocument(context);
+    const send = (method, params) => cdp.send(method, params, { timeoutMs: ELEMENT_CDP_TIMEOUT_MS });
+    const { node } = await send('DOM.describeNode', { backendNodeId, depth: 0 });
+    if (!node || node.nodeType !== 1) throw new BrowserError('TAB_NOT_FOUND', '元素已离开页面');
+    const [facts, metrics, box, html] = await Promise.all([
+      elementDetailFacts(cdp, backendNodeId),
+      send('Page.getLayoutMetrics', {}),
+      send('DOM.getBoxModel', { backendNodeId }).catch(() => ({})),
+      observeDevtoolsHtml(send, { backendNodeId }, (objectId) =>
+        send('Runtime.releaseObject', { objectId }).catch(() => {})).catch(() => null),
+    ]);
+    this.devtoolsDocument(context);
+    const { pageX = 0, pageY = 0 } = metrics.cssLayoutViewport || {};
+    const attributes = elementAttributes(node);
+    return {
+      tag: node.localName, id: attributes.id || '', classes: (attributes.class || '').split(/\s+/u).filter(Boolean),
+      selector: facts.selector, selectorQuality: facts.selectorQuality, role: facts.role, name: facts.name,
+      rect: elementQuadRect(box.model, pageX, pageY), frameId: this.mainFrameId,
+      page: { url: redactUrl(this.url), title: this.title },
+      ...(html && { html }),
+    };
+  }
+
   /* -------------------------------------------------------------------------------------------
    * P0-D annotations — Agent-visible human notes (docs/viewport-control.md).
    *
@@ -8440,15 +8501,28 @@ export class Runtime {
       this.navigationError = undefined;
       // A write navigation invalidates metadata reads that started before it.
       this.metadataGeneration += 1;
-      let result;
+      // The CDP response and the commit event can arrive in either order. Match the loader so
+      // title, history and the final URL are read from this navigation's document.
+      let loaderId;
+      const committedLoaders = new Set();
+      const waiter = this.#commitWaiter((message) => {
+        if (message.method !== 'Page.frameNavigated' || !this.#isMainFrameNavigation(message)) return false;
+        const committed = message.params.frame.loaderId;
+        if (committed) committedLoaders.add(committed);
+        return Boolean(loaderId && committed === loaderId);
+      }, { signal });
       try {
-        result = await this.send('Page.navigate', { url: target }, signal);
+        const result = await this.send('Page.navigate', { url: target }, signal);
+        if (result.errorText || this.navigationError) {
+          throw this.navigationError || new BrowserError('NAV_FAILED', result.errorText, { url: redactUrl(target) });
+        }
+        loaderId = result.loaderId;
+        if (loaderId && !result.isDownload && !committedLoaders.has(loaderId)) await waiter.promise;
       } catch (error) {
         if (error && typeof error.details === 'object') error.details = { ...error.details, targetId: this.page?.targetId, scope: this.scope.id };
         throw error;
-      }
-      if (result.errorText || this.navigationError) {
-        throw this.navigationError || new BrowserError('NAV_FAILED', result.errorText, { url: redactUrl(target) });
+      } finally {
+        waiter.dispose();
       }
       // The write path publishes fresh title *and* history: the response's ui.history drives the
       // panel's back/forward buttons, so waiting for the next poll would hand the client a stale
@@ -8459,8 +8533,8 @@ export class Runtime {
       historyRead.catch(() => { /* observed below; avoid an unhandled rejection on early throw */ });
       await titleRead;
       if (this.url.startsWith('chrome-error://')) throw new BrowserError('NAV_FAILED', '页面进入错误页', { url: redactUrl(target) });
-      // Page.navigate returns at commit, not at load completion. Fetch interception also checks
-      // subsequent Document redirects and link/history navigations before dispatch.
+      // A commit can precede load completion. Fetch interception also checks Document redirects
+      // and link/history navigations before dispatch.
       try {
         await validateTarget(this.url, { origins: [...this.origins], signal, allowedRanges: this.allowedPrivateRanges });
       }
@@ -9386,6 +9460,77 @@ export class Runtime {
     return { ok: true, style: picked };
   }
 
+  async devtoolsCss(request, { caller, signal } = {}) {
+    signal = this.#effectiveSignal(signal);
+    const cdp = this.cdp;
+    if (!cdp || cdp.closed || this.starting || this.closing) {
+      throw new BrowserError('OBSERVATION_UNAVAILABLE', 'CSS 观察需要已打开并就绪的浏览器标签');
+    }
+    const pageGeneration = this.pageGeneration();
+    const documentEpoch = this.documentEpoch();
+    const assertCurrent = () => {
+      checkAbort(signal);
+      if (this.cdp !== cdp || cdp.closed || this.closing
+        || this.pageGeneration() !== pageGeneration || this.documentEpoch() !== documentEpoch) {
+        throw new BrowserError('TAB_OBSERVATION_STALE', '读取 CSS 期间标签文档已变化，请重新观察');
+      }
+    };
+    const send = async (method, params) => {
+      assertCurrent();
+      try {
+        const result = await cdp.send(method, params, { signal, timeoutMs: 5000 });
+        assertCurrent();
+        return result;
+      } catch (error) {
+        assertCurrent();
+        if (error.code !== 'INTERNAL') throw error;
+        if (method === 'DOM.querySelectorAll' && !/node|document/i.test(error.message)) {
+          throw new BrowserError('INVALID_ARGUMENT', '无效的 CSS selector', { field: 'selector' });
+        }
+        throw new BrowserError('OBSERVATION_UNAVAILABLE', 'Chromium 暂时无法读取当前元素的 CSS', { method });
+      }
+    };
+
+    let baseline;
+    if (request.action === 'compare') {
+      if (!this.#devtoolsCssBaselines) throw new BrowserError('TARGET_NOT_FOUND', '当前标签与文档中没有此 CSS 基线');
+      baseline = this.#devtoolsCssBaselines.read(request.baselineId, caller, documentEpoch, request, Date.now());
+    }
+    const { root } = await send('DOM.getDocument', { depth: 0, pierce: false });
+    const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: request.selector });
+    if (nodeIds.length === 0) throw new BrowserError('TARGET_NOT_FOUND', '主文档中没有匹配的元素');
+    if (nodeIds.length > 1) throw new BrowserError('TARGET_NOT_UNIQUE', 'selector 必须在主文档中唯一匹配');
+    const [nodeId] = nodeIds;
+    let backendNodeId;
+    if (request.action !== 'read') {
+      const { node } = await send('DOM.describeNode', { nodeId, depth: 0 });
+      backendNodeId = node.backendNodeId;
+      if (!Number.isSafeInteger(backendNodeId) || backendNodeId < 1) {
+        throw new BrowserError('OBSERVATION_UNAVAILABLE', 'Chromium 未返回匹配元素的身份');
+      }
+      if (baseline && backendNodeId !== baseline.backendNodeId) {
+        throw new BrowserError('REF_STALE', '匹配元素已替换，请重新采集 CSS 基线');
+      }
+    }
+    const matched = await send('CSS.getMatchedStylesForNode', { nodeId });
+    const computed = await send('CSS.getComputedStyleForNode', { nodeId });
+    const projection = projectDevtoolsCss(matched, computed, request.properties);
+    if (request.includeHtml) {
+      projection.html = await observeDevtoolsHtml(send, { nodeId }, async (objectId) => {
+        if (!cdp.closed) await cdp.send('Runtime.releaseObject', { objectId }, { timeoutMs: 1000 }).catch(() => {});
+      });
+      assertCurrent();
+    }
+    const observedAt = Date.now();
+    const result = { ok: true, source: 'chromium-cdp-css', observedAt, pageGeneration, documentEpoch, ...projection };
+    if (request.action === 'baseline') {
+      this.#devtoolsCssBaselines ??= new DevtoolsCssBaselines();
+      result.baseline = this.#devtoolsCssBaselines.save(caller, documentEpoch, request, backendNodeId, projection, observedAt);
+    }
+    if (baseline) result.comparison = compareDevtoolsCss(request.baselineId, baseline, projection);
+    return result;
+  }
+
   /* -------------------------------------------------------------------------------------------
    * Web P0 network tool support (docs/network-p0.md). Every method is a thin wrapper over
    * the pure `network` module: the Runtime only resolves scope/page/lease concerns and the durable
@@ -9637,8 +9782,8 @@ export class Runtime {
    * FR-11 Cookie Store（cookie-store.js）。三条硬边界：
    *  1. 只读当前 Tab 精确 Origin（CDP Network.getCookies({urls:[origin]})），same-site 不通过。
    *  2. metadata 视图走白名单投影，value 结构性排除；HttpOnly 与普通 Cookie 都只回元数据。
-   *  3. export/import 必须有人类签发的授权记录（security-approvals.json，绑定四元组+一次性+
-   *     过期+HttpOnly 专项）；Agent 的 confirm 字符串在任何路径上都不参与判定（GATE-03）。
+   *  3. export 必须有人类签发的文件授权或 DevTools 对具体导出请求的一次性授权。
+   *     DevTools 授权额外绑定发起会话、文档、输出文件和 HttpOnly 选项。
    * Cookie value 只出现在导出文件的字节流里；工具响应、日志、错误消息全部走遮蔽视图。
    * ------------------------------------------------------------------------------------------- */
 
@@ -9646,15 +9791,90 @@ export class Runtime {
     return this.kind === 'popup' ? (this.viewId || 'primary') : 'primary';
   }
 
-  #cookieScopeQuery(exec) {
-    const workspaceId = this.scope && typeof this.scope.workspaceId === 'string' ? this.scope.workspaceId : null;
+  #cookieConsentRequests = new Map();
+
+  #cookieScopeQuery(allowHttpOnly = false) {
     return cookieStore.buildApprovalQuery({
-      workspaceId,
+      workspaceId: this.scope?.workspaceId ?? null,
       runtimeId: this.runtimeId,
       tabId: this.#cookieTabId(),
       origin: cookieStore.originOf(this.url),
-      allowHttpOnly: false,
+      allowHttpOnly,
     });
+  }
+
+  #cookieConsentContext(query = this.#cookieScopeQuery()) {
+    if (!this.running || !this.page || !query.origin) return null;
+    const pageGeneration = this.pageGeneration();
+    const documentEpoch = this.documentEpoch();
+    return {
+      pageGeneration, documentEpoch,
+      key: JSON.stringify([query.workspaceId, query.runtimeId, query.tabId, query.origin, pageGeneration, documentEpoch]),
+    };
+  }
+
+  #pruneCookieConsent(context, now) {
+    for (const [id, request] of this.#cookieConsentRequests) {
+      if (request.contextKey !== context?.key || request.expiresAt <= now) this.#cookieConsentRequests.delete(id);
+    }
+  }
+
+  /** Called only by the scoped, authenticated foreground GUI route. */
+  cookieConsentGui(body) {
+    assertKnownKeys(body, ['action', 'pageGeneration', 'documentEpoch', 'requestId', 'allowHttpOnly'], 'cookie-consent');
+    const context = this.#cookieConsentContext();
+    if (!context || body.pageGeneration !== context.pageGeneration || body.documentEpoch !== context.documentEpoch) {
+      throw new BrowserError('COOKIE_APPROVAL_INVALID', '当前页面已更换，请重新打开 Cookie 导出授权', { reason: 'document-changed' });
+    }
+    const now = Date.now();
+    this.#pruneCookieConsent(context, now);
+    if (body.action === 'list') {
+      return { requests: [...this.#cookieConsentRequests.values()]
+        .filter((request) => request.status === 'pending')
+        .map(({ requestId, sessionId, origin, out, rootSource, allowHttpOnly, expiresAt }) => ({
+          requestId, sessionId, origin, out, rootSource, allowHttpOnly, expiresAt,
+        })) };
+    }
+    if (body.action !== 'approve' && body.action !== 'deny') {
+      throw new BrowserError('COOKIE_INVALID_ARGUMENT', 'Cookie 导出授权操作无效');
+    }
+    const request = this.#cookieConsentRequests.get(body.requestId);
+    if (request?.status !== 'pending') {
+      throw new BrowserError('COOKIE_APPROVAL_INVALID', '该 Cookie 导出请求已失效或已处理', { reason: 'request-not-pending' });
+    }
+    if (body.action === 'approve' && body.allowHttpOnly !== request.allowHttpOnly) {
+      throw new BrowserError('COOKIE_HTTPONLY_FORBIDDEN', '请单独确认该请求是否包含 HttpOnly Cookie');
+    }
+    request.status = body.action === 'approve' ? 'approved' : 'denied';
+    return { status: request.status, expiresAt: request.expiresAt };
+  }
+
+  #findCookieConsentRequest(args, exec, query, { create }) {
+    const context = this.#cookieConsentContext(query);
+    const now = Date.now();
+    this.#pruneCookieConsent(context, now);
+    const sessionId = exec?.meta?.sessionId;
+    const root = captureRootFor(exec);
+    if (!context || typeof sessionId !== 'string' || !sessionId || sessionId === 'anonymous' || !root.root) return null;
+    const matching = [...this.#cookieConsentRequests.values()].find((request) => request.sessionId === sessionId
+      && request.out === args.out && request.root === root.root && request.rootSource === root.source
+      && request.allowHttpOnly === query.allowHttpOnly);
+    if (matching || !create) return matching ?? null;
+    const destination = cookieStore.validateCookieExportName(args.out);
+    if (!destination.ok) throw new BrowserError(destination.code, destination.message, destination.details);
+    if (/[\p{Cc}\p{Cf}]/u.test(args.out)) {
+      throw new BrowserError('COOKIE_OUTPUT_PATH_INVALID', '导出路径不能包含控制字符');
+    }
+    if (this.#cookieConsentRequests.size >= 16) {
+      throw new BrowserError('COOKIE_APPROVAL_REQUIRED', '当前页面的 Cookie 导出授权请求已达上限，请等待到期', { reason: 'request-limit' });
+    }
+    const request = {
+      requestId: randomUUID(), status: 'pending', expiresAt: now + 120_000,
+      contextKey: context.key, sessionId, origin: query.origin, out: args.out,
+      root: root.root, rootSource: root.source, allowHttpOnly: query.allowHttpOnly,
+    };
+    this.#cookieConsentRequests.set(request.requestId, request);
+    return request;
   }
 
   /**
@@ -9685,7 +9905,7 @@ export class Runtime {
       authScope: { workspaceId: this.scope?.workspaceId ?? null, runtimeId: this.runtimeId, tabId: this.#cookieTabId(), origin },
       counts: { total: cookies.length, httpOnly: cookies.filter((entry) => entry.httpOnly === true).length, skipped: raw.length - cookies.length },
       cookies: cookies.map((entry) => cookieStore.metadataOf(entry)),
-      note: 'metadata 模式只返回元数据；value 与 HttpOnly value 永不返回。导出需要人类签发授权（security-approvals.json）。',
+      note: 'metadata 模式只返回元数据；value 与 HttpOnly value 永不返回。导出需要 DevTools 面板或配置文件中的人工授权。',
     };
   }
 
@@ -9705,18 +9925,26 @@ export class Runtime {
     }
     // ---- 1. 人类授权（Agent confirm 字符串不参与判定，甚至不在参数 schema 里）----------------
     const allowHttpOnly = args.allowHttpOnly === true;
-    const query = cookieStore.buildApprovalQuery({
-      workspaceId: this.scope?.workspaceId ?? null,
-      runtimeId: this.runtimeId,
-      tabId: this.#cookieTabId(),
-      origin,
-      allowHttpOnly,
-    });
+    const query = this.#cookieScopeQuery(allowHttpOnly);
     const approvalsDir = cookieApprovalsDir();
     const found = cookieStore.findApproval(cookieStore.readApprovals(approvalsDir), query);
-    if (!found.ok) {
-      throw new BrowserError(found.code, '没有匹配当前 workspace/runtime/tab/origin 的有效人类授权；'
-        + '导出被拒绝。请由人类在插件配置目录 security-approvals.json 签发授权记录。', {
+    const request = this.#findCookieConsentRequest(args, exec, query, { create: !found.ok });
+    const guiApproved = !found.ok && request?.status === 'approved';
+    if (!found.ok && !guiApproved) {
+      if (request) {
+        const message = {
+          pending: '请在当前标签页的 Chrome DevTools 右上角点击「凭据访问」。批准后用相同参数重试。',
+          denied: '人类已拒绝这次 Cookie 导出请求。',
+          used: '这次 Cookie 导出授权已使用。',
+        }[request.status];
+        const code = request.status === 'used' ? 'COOKIE_APPROVAL_CONSUMED' : found.code;
+        throw new BrowserError(code, message, {
+          reason: 'gui-' + request.status, requestId: request.requestId, expiresAt: request.expiresAt,
+          authScope: { ...query, allowHttpOnly: undefined },
+        });
+      }
+      throw new BrowserError(found.code, '没有匹配当前 workspace/runtime/tab/origin 的有效人类授权。'
+        + '请由人类在插件配置目录 security-approvals.json 签发授权记录。', {
         reason: found.reason,
         authScope: { ...query, allowHttpOnly: undefined },
       });
@@ -9724,12 +9952,18 @@ export class Runtime {
     // ---- 2. CDP 读取（精确 Origin，same-site 不通过）----------------------------------------
     // FR-01: an active scope session counts this CDP read as a dispatch (budget/stop apply);
     // the finally-side complete keeps the inFlight counter leak-free on any outcome.
+    const approvalId = guiApproved ? request.requestId : found.approval.approvalId;
+    const guiConsumedAt = guiApproved ? Date.now() : null;
     this.#scopeCheckDispatch(origin + '/', { kind: 'cookie-export' });
+    if (request) request.status = 'used'; // Reserve synchronously before CDP; retries cannot reuse consent.
     let result;
     try {
       result = await this.send('Network.getCookies', { urls: [origin] }, exec?.signal);
     } finally {
       this.#scopeCompleteDispatch();
+    }
+    if (guiApproved && this.#cookieConsentContext()?.key !== request.contextKey) {
+      throw new BrowserError('COOKIE_APPROVAL_INVALID', 'Cookie 导出期间页面已更换', { reason: 'document-changed' });
     }
     const raw = Array.isArray(result?.cookies) ? result.cookies : [];
     const cookies = [];
@@ -9744,7 +9978,7 @@ export class Runtime {
     // ---- 3. 快照组装（整批失败语义，CRED-07）------------------------------------------------
     const snapshot = cookieStore.buildExportSnapshot(cookies, {
       authScope: { workspaceId: this.scope?.workspaceId ?? null, runtimeId: this.runtimeId, tabId: this.#cookieTabId(), origin },
-      approvalId: found.approval.approvalId,
+      approvalId,
       includeHttpOnly: allowHttpOnly,
     });
     if (!snapshot.ok) {
@@ -9766,18 +10000,19 @@ export class Runtime {
       throw new BrowserError(published.code, published.message, published.details ?? {});
     }
     // ---- 5. 一次性授权消耗（成功导出后才标记）----------------------------------------------
-    const consumed = cookieStore.markApprovalConsumed(approvalsDir, found.approval.approvalId);
+    const consumed = guiApproved ? { ok: true, consumedAt: guiConsumedAt } : cookieStore.markApprovalConsumed(approvalsDir, approvalId);
     if (!consumed.ok) {
       // 文件已导出但授权未能标记消耗：如实报告（下一条相同授权仍可用，但这是授权文件的写失败，
       // 不是泄漏）。不回滚导出——回滚并不能收回已写出的字节。
-      this.#cookieAudit('approval-consume-failed', { approvalId: found.approval.approvalId, reason: consumed.message });
+      this.#cookieAudit('approval-consume-failed', { approvalId, reason: consumed.message });
     }
     // ---- 6. canary 自检（CRED-08）：确认工具响应不含任何 Cookie value/name ------------------
     const responseView = {
       ok: true, action: 'export', origin,
       authScope: { workspaceId: this.scope?.workspaceId ?? null, runtimeId: this.runtimeId, tabId: this.#cookieTabId(), origin },
-      file: { pathKind: 'persist', persistence: rootInfo.source, relativePath: resolved.absolutePath.slice(rootInfo.root.length + 1), bytes: published.bytes, mode: published.mode },
-      approval: { approvalId: found.approval.approvalId, allowHttpOnly, consumedAt: consumed.ok ? consumed.consumedAt : null },
+      file: { pathKind: 'persist', persistence: rootInfo.source, relativePath: resolved.absolutePath.slice(rootInfo.root.length + 1),
+        bytes: published.bytes, mode: published.mode, protection: published.protection },
+      approval: { approvalId, allowHttpOnly, consumedAt: consumed.ok ? consumed.consumedAt : null },
       counts: snapshot.snapshot.counts,
       canary: cookieStore.canaryScan({ file: resolved.absolutePath.slice(rootInfo.root.length + 1), origin }, cookies),
     };
@@ -9785,9 +10020,9 @@ export class Runtime {
     const selfScan = cookieStore.canaryScan(responseView, cookies);
     if (selfScan !== null) {
       // 理论不可达（响应只含元数据与相对路径）；若发生则说明投影泄漏，必须整次报错而不是返回。
-      throw new BrowserError('COOKIE_SCOPE_FORBIDDEN', '导出响应 canary 自检命中 Cookie 明文；响应被拦截，未返回', { hits: selfScan.hits });
+      throw new BrowserError('COOKIE_SCOPE_FORBIDDEN', '导出响应 canary 自检命中 Cookie 明文；响应被拦截，未返回', {});
     }
-    this.#cookieAudit('export', { approvalId: found.approval.approvalId, origin, relativePath: responseView.file.relativePath, bytes: published.bytes, counts: snapshot.snapshot.counts });
+    this.#cookieAudit('export', { approvalId, origin, relativePath: responseView.file.relativePath, bytes: published.bytes, counts: snapshot.snapshot.counts });
     return responseView;
   }
 
@@ -13914,6 +14149,7 @@ export class Runtime {
   #t2BumpDocumentEpoch() {
     this.t2.documentEpoch += 1;
     this.#t2ClearRefs();
+    this.#devtoolsCssBaselines = null;
     // The panel's annotations belong to the document that was just replaced (docs/viewport-control.md
     // §11.2): rotate the navigation token and drop the stored document with it, so a late publish
     // can only be refused as `annotation-context-stale`.

@@ -1,6 +1,6 @@
 # 能力贯通手册（T1 / T2 / T3 / T4 / P0 怎么组合用）
 
-> 执行工具面 **43 个**（另有发现入口 `browser_tools`，共 44 个；默认只发送 3 个定义）：T1 10 + P0-E 1（`browser_tabs`）+ P0-D 1（`browser_annotation`）+ T2 7 + T3 6 + 网络 P0 7 + 动态 T4 5 + 安全组 6。
+> 执行工具面 **44 个**（另有发现入口 `browser_tools`，共 45 个；默认只发送 3 个定义）：T1 11 + P0-E 1（`browser_tabs`）+ P0-D 1（`browser_annotation`）+ T2 7 + T3 6 + 网络 P0 7 + 动态 T4 5 + 安全组 6。
 > 本文是**选路 + 组合配方**；单层细节见 `references/tiers/*.md`，动画调试全流程见 `references/scenarios/visual-motion.md`。
 
 ## 0. 先探能力，别假设
@@ -15,7 +15,7 @@ browser_capabilities {}
 
 | 层 | 工具数 | 回答什么 | 唯一可信证据 | 不能证明 |
 | --- | --- | --- | --- | --- |
-| **T1 程序化** | 10 | 地址/标题/运行时错误、JS 值、计算样式、原始输入、独立 HTTP、共享视口、预览网络 | `browser_state`、`browser_eval` 返回值、`computed_style`、`http_request` 的 status/headers/body | 像素正确性、动画流畅性、语义可访问性 |
+| **T1 程序化** | 11 | 地址/标题/运行时错误、JS 值、计算样式、原始输入、独立 HTTP、共享视口、预览网络 | `browser_state`、`browser_eval` 返回值、`computed_style`、`http_request` 的 status/headers/body | 像素正确性、动画流畅性、语义可访问性 |
 | **T2 结构化** | 7 | 元素是什么（role/name）、能不能点、点了有没有派发、表单填对没 | `snapshot` 的 AX 树、`node_state` 回读、`dispatch` 证据、页面真值 | `dispatched:true` ≠ 业务生效；ref 只在本 workspace Runtime 有效 |
 | **T3 静态视觉** | 6 | 像素差异、颜色/区域/遮挡/溢出/截断、基线回归、图像内定位 | `vision_compare` 的差异图+比值+阈值、`vision_check` 的 verdict、`vision_find` 候选 | 时长/流畅度/闪烁；`vision_act` 的 `dispatched` 只是派发 |
 | **T4 动态行为** | 5 | 帧序列、间隔/抖动、冻结、闪烁、轨迹、过渡、跨域关联 | 帧 `sourceTimestamp`+hash+`integrity`、`motion_analyze` 的 verdict+metrics | 技术身份（CSS/Canvas/WebGL/video）、属性值、语义命名 |

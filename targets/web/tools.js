@@ -1,5 +1,5 @@
 /**
- * Web environment tool surface: the 43 execution tools plus the discovery entry, with their
+ * Web environment tool surface: execution tools plus the discovery entry, with their
  * schemas and handlers.
  *
  * This is Web code: every handler drives a Chromium page through the runtime and the P0 data
@@ -33,6 +33,7 @@ import {
   projectAttachment, projectCaptureMapping, publishCapture, resolveCapturePath, t2BooleanField, t2IntegerField,
   t2ModifierList, t2NumberField, t2Object, t2RejectUnknown, t2StringField, vision, webHostModuleFacts,
 } from './host.js';
+import { DEVTOOLS_CSS_LIMITS, normalizeDevtoolsCssRequest } from './devtools-css.js';
 
 export function createWebToolSurface({
   log = () => {},
@@ -3318,6 +3319,12 @@ export function createWebToolSurface({
             status: name === 'network' ? 'available' : (busy ? 'unavailable' : 'available'),
             ...(name !== 'network' && busy ? { reason: 'BUSY: browser owned by another session' } : {}),
             ...(name === 'network' ? { reason: null, constraints: [...pageConstraints, 'read-only: no page queue and no single-owner lease'] } : { constraints: pageConstraints }) })),
+          { id: 'web.t1.devtools_css', tool: 'browser_devtools_css',
+            status: running ? 'available' : 'unavailable',
+            ...(running ? {} : { reason: 'OBSERVATION_UNAVAILABLE: requires an open browser tab' }),
+            constraints: ['reads live author declarations and computed values on the selected tab; no page start, foreground switch or write lease',
+              'changes are relative to an explicit CSS baseline; Chromium does not attribute ordinary declaration edits to the editor'],
+            limits: DEVTOOLS_CSS_LIMITS },
           ...t2Tools.map((name) => ({ id: 'web.t2.' + name, tool: 'browser_' + name,
             status: busy ? 'unavailable' : 'available',
             ...(busy ? { reason: 'BUSY: browser owned by another session' } : {}),
@@ -3401,11 +3408,8 @@ export function createWebToolSurface({
               'partial: iframe/OOPIF/dedicated worker only; shared/service worker refused when attribution is unprovable',
               'HTTPS capture is mechanism-identical (same Network domain) but NOT independently verified (no local TLS target)',
             ] },
-          // FR-11 Cookie Store (cookie-store.js): metadata is a plain CDP read of the current
-          // tab's exact origin; export/import additionally need a *human-issued* approval record
-          // (security-approvals.json in the plugin config dir) bound to
-          // workspace/runtime/tab/origin, one-shot, with expiry, and with allowHttpOnly:true for
-          // HttpOnly entries. No Agent-supplied confirm string participates anywhere.
+          // FR-11 Cookie Store: metadata reads the current tab's exact origin. Export requires
+          // either an authenticated panel decision or a human-issued file approval.
           { id: 'web.p0.cookies.metadata', tool: 'browser_cookies',
             status: busy ? 'unavailable' : 'available',
             ...(busy ? { reason: 'BUSY: browser owned by another session' } : {}),
@@ -3418,9 +3422,10 @@ export function createWebToolSurface({
             status: busy ? 'unavailable' : 'available',
             ...(busy ? { reason: 'BUSY: browser owned by another session' } : {}),
             constraints: [
-              'Requires a human-issued approval record (security-approvals.json) matching workspace/runtime/tab/origin exactly; one-shot; expiry enforced',
-              'HttpOnly cookies need allowHttpOnly:true in the approval record; the Agent confirm string is never accepted',
-              'Plaintext is written only to the controlled file (persistent root, traversal-safe, atomic no-clobber, POSIX 0600)',
+              'File approval (security-approvals.json) matches workspace/runtime/tab/origin exactly, is single-use, and expires',
+              'DevTools panel approval binds the requesting session, document, origin, output path, and HttpOnly choice and is single-use for two minutes',
+              'HttpOnly cookies require explicit human approval; Agent confirm strings do not grant access',
+              'Plaintext is written only to the controlled file (persistent root, traversal-safe, atomic no-clobber, POSIX 0600 or verified owner-only Windows DACL)',
               'Over-budget exports fail whole (no truncation, no partial snapshot); tool response/log/network evidence stay value-free (canary-checked)',
             ] },
           { id: 'web.p0.cookies.import', tool: 'browser_cookies',
@@ -5025,6 +5030,37 @@ export function createWebToolSurface({
     },
   });
   register({
+    name: 'browser_devtools_css',
+    description: '只读当前已打开标签中唯一元素的实时 CSS，包含 DevTools Elements 已提交的暂改。'
+      + '返回匹配的作者声明（含行内、继承规则、inspector 来源和已禁用声明）及 Chromium 返回的计算值。'
+      + 'includeHtml:true 同时读取选中元素的 HTML 标签、属性（含 placeholder）、直接文本、子标签及普通表单当前值。敏感值脱敏。'
+      + 'read 读取当前事实，baseline 保存本会话临时基线，compare 读取并与同标签、同文档、同元素的基线比较。'
+      + '普通声明的修改者无法由 CDP 确定。URL 与敏感值脱敏。使用 Agent 的观察标签（否则使用工作标签），不启动页面、不抢写租约、不切前台。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['selector'],
+      properties: {
+        action: { type: 'string', enum: ['read', 'baseline', 'compare'], default: 'read' },
+        selector: { type: 'string', minLength: 1, maxLength: DEVTOOLS_CSS_LIMITS.selectorBytes,
+          description: '主文档中唯一匹配的 CSS 选择器' },
+        properties: { type: 'array', minItems: 1, maxItems: DEVTOOLS_CSS_LIMITS.properties,
+          items: { type: 'string', minLength: 1, maxLength: DEVTOOLS_CSS_LIMITS.propertyLength, pattern: '^[A-Za-z_-][A-Za-z0-9_-]*$' },
+          description: '可选属性过滤；compare 使用与 baseline 相同的属性' },
+        includeHtml: { type: 'boolean', default: false, description: '同时读取 HTML；compare 使用与 baseline 相同的选项' },
+        baselineId: { type: 'string', pattern: '^css_[0-9a-f-]{36}$', description: '仅 compare 使用 baseline 返回的 ID' },
+      },
+    },
+    output: { schema: { type: 'object' }, render: (args, value) => text(value) },
+    liveReadOnly: true,
+    preflight: normalizeDevtoolsCssRequest,
+    async execute(args, exec) {
+      const { actorSessionId, executionEpoch, hostEpoch } = exec.principal;
+      const caller = JSON.stringify([actorSessionId, executionEpoch, hostEpoch]);
+      return exec.runtime.devtoolsCss(normalizeDevtoolsCssRequest(args), { caller, signal: exec.signal });
+    },
+  });
+  register({
     name: 'browser_http_request',
     description: '用独立的 HTTP(S) 客户端直接请求接口（不启动 Chromium、不占用页面租约、无 Cookie jar）：'
       + 'ok:true 只表示取得响应，不代表 2xx；默认 GET/5s/64KiB、默认不跟随重定向；响应体按字节上限截断并标记 truncated。',
@@ -5675,9 +5711,9 @@ export function createWebToolSurface({
     readOnly: (args) => Boolean(args) && typeof args === 'object' && args.action === 'metadata',
     hostOnly: (args) => Boolean(args) && typeof args === 'object' && args.action !== 'metadata',    description: 'Cookie Store 读取与受控凭据导出/导入（FR-11）。metadata=当前标签页精确 Origin 的 Cookie 元数据'
       + '（名称/Domain/Path/Expires/Secure/HttpOnly/SameSite；永不返回 value，包括 HttpOnly）；'
-      + 'export=把当前 Origin 的 Cookie 明文导出到受控文件——必须先由人类在插件配置目录的 security-approvals.json 签发授权'
-      + '（绑定 workspace/runtime/tab/origin，一次性、带过期时间；HttpOnly 需记录内 allowHttpOnly:true 专项授权），'
-      + 'Agent 传入的任何 confirm 字符串都无效；明文只写入持久根内 0600 的 .json 文件，工具响应/日志/网络证据零泄漏，'
+      + 'export=把当前 Origin 的 Cookie 明文导出到受控文件；需要 DevTools 标题栏中的人工批准或插件配置目录的 security-approvals.json 文件授权。'
+      + '面板批准只允许发起会话在同一文档用相同参数重试一次；文件批准绑定 workspace/runtime/tab/origin。两者均有时限且 HttpOnly 需专门授权。'
+      + 'Agent 传入的任何 confirm 字符串都无效；明文只写入持久根内的受保护 .json 文件（POSIX 0600 或 Windows 所有者专用 DACL），工具响应、日志和网络证据均无明文。'
       + '超限整次失败不截断；import=把本工具导出的快照回填当前标签页会话（HttpOnly 条目需 importHttpOnly:true 显式开启）。'
       + '注意：获得授权的导出即搬运当前浏览器登录态；请配合站点侧会话撤销使用。',
     parameters: {
@@ -5691,7 +5727,7 @@ export function createWebToolSurface({
           description: 'metadata=读元数据（无授权要求）；export=受控导出（人类授权必需）；import=回填快照',
         },
         out: { type: 'string', description: 'export 专用：持久根内相对路径（.json）；已存在则拒绝（不覆盖）' },
-        allowHttpOnly: { type: 'boolean', description: 'export 专用：请求包含 HttpOnly 条目；仅当授权记录内 allowHttpOnly:true 时生效，否则 COOKIE_HTTPONLY_FORBIDDEN' },
+        allowHttpOnly: { type: 'boolean', description: 'export 专用：请求包含 HttpOnly 条目；面板需勾选 HttpOnly 专项授权，文件授权需记录 allowHttpOnly:true' },
         data: { type: 'string', description: 'import 专用：内联快照 JSON（与 file 二选一）' },
         file: { type: 'string', description: 'import 专用：持久根内相对路径（与 data 二选一）' },
         importHttpOnly: { type: 'boolean', description: 'import 专用：允许回填 HttpOnly 条目（默认 false）' },

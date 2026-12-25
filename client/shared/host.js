@@ -140,7 +140,7 @@
       const signal = options && options.signal;
       const response = await fetch(HOST_BASE + '/' + op, {
         method: 'POST',
-        headers: Object.assign({ 'content-type': 'application/json' }, scopeHeaders(scope)),
+        headers: Object.assign({ 'content-type': 'application/json' }, scopeHeaders(scope), options?.headers),
         credentials: 'same-origin',
         body: JSON.stringify(body || {}),
         signal,
@@ -294,20 +294,18 @@
       console.warn('ui-testing: Host does not expose workspace scope; the panel is using the shared legacy browser (no workspace isolation).');
     }
 
-    /** True when this GUI is served from the user's own loopback (v1 direct-CDP limitation). */
-    function guiHostIsLoopback() {
-      try {
-        const host = String(window.location.hostname || '').toLowerCase();
-        return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
-      } catch (error) {
-        return false;
-      }
+    /** The desktop shell and loopback Web GUI can reach the local Chromium inspector. */
+    function guiCanLoadDevtools() {
+      const { protocol, hostname, port } = window.location;
+      if (protocol === 'dsh-app:') return hostname === 'app' && port === '';
+      return (protocol === 'http:' || protocol === 'https:')
+        && ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
     }
 
     /**
-     * Strict validation of the Host-provided DevTools popup URL (docs/internal/devtools-popup.md §5).
+     * Strict validation of the Host-provided DevTools iframe URL.
      *
-     * The URL is the only thing this panel navigates an external window to, so it accepts exactly:
+     * The iframe accepts exactly:
      * http, 127.0.0.1, a valid explicit port, `/devtools/inspector.html`, one `ws` query whose
      * decoded value is the same host:port and `/devtools/page/<id>`. Credentials, fragments,
      * extra parameters and any other scheme/host are refused (null) instead of normalised.

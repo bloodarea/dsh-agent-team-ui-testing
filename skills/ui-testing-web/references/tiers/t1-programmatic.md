@@ -1,6 +1,6 @@
 # T1 · 程序化接口（M0–M2）
 
-T1 共 10 个工具（含独立 HTTP `browser_http_request` 与共享视口 `browser_viewport`）。注册表决定可调用名字，`browser_capabilities` 报真实运行态三态；静态工程状态不能当 available。详细返回见 [操作契约](../contracts/operation.md)。
+T1 共 11 个工具（含独立 HTTP `browser_http_request` 与共享视口 `browser_viewport`）。注册表决定可调用名字，`browser_capabilities` 报真实运行态三态；静态工程状态不能当 available。详细返回见 [操作契约](../contracts/operation.md)。
 
 | 操作 | 工具 | 关键边界 |
 | --- | --- | --- |
