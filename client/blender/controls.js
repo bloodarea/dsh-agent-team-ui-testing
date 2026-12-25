@@ -87,69 +87,8 @@
       const preferences = id === 'preferences';
       const displaySetting = BLENDER_DISPLAY_SETTINGS[id];
       const label = preferences ? BLENDER_PREFERENCES_LABEL : BLENDER_EDITORS[id]?.label || displaySetting;
-      return h(BlenderFloatingWindow, { ...windowProps, id, label, contentSized: preferences || Boolean(displaySetting) },
+      return h(FloatingWindow, { ...windowProps, 'data-utb-blender-editor': id, label, contentSized: preferences || Boolean(displaySetting) },
         h(BlenderEditorFrame, { id, label, image, onInput, className: 'utb-blender-editor-frame' }));
-    }
-
-    function BlenderFloatingWindow({ id, label, contentSized, stage, anchor, active, onActivate, onClose, autoFocus, children }) {
-      const panel = React.useRef(null);
-      const drag = React.useRef(null);
-      const [initialPosition] = React.useState(() => {
-        if (anchor) return anchor;
-        const top = stage.current?.getBoundingClientRect().top || 0;
-        return { x: Math.max(32, window.innerWidth - 412), y: Math.max(16, top + 48) };
-      });
-      const [dragPosition, setDragPosition] = React.useState(null);
-      const position = dragPosition ?? initialPosition;
-      // Leave room for the title and some content even when the button is near the bottom edge.
-      const minimumClearance = id === 'references' ? 160 : 88;
-      const anchorTop = anchor ? `clamp(0px, ${anchor.y}px, max(0px, calc(100dvh - ${minimumClearance}px)))` : undefined;
-      const [bounds, setBounds] = React.useState({ width: 382, height: 36 });
-      React.useLayoutEffect(() => {
-        const element = panel.current;
-        const measure = () => {
-          const { width, height } = element.getBoundingClientRect();
-          setBounds((current) => current.width === width && current.height === height ? current : { width, height });
-        };
-        const observer = new ResizeObserver(measure);
-        observer.observe(element);
-        measure();
-        return () => observer.disconnect();
-      }, []);
-
-      React.useEffect(() => {
-        if (autoFocus) panel.current?.focus({ preventScroll: true });
-      }, [autoFocus, anchor]);
-
-      return h('section', { ref: panel, className: `utb-blender-editor${contentSized ? ' is-content-sized' : ''}`,
-        role: 'dialog', 'aria-label': label, 'data-utb-blender-editor': id, onPointerDown: onActivate, onFocus: onActivate,
-        tabIndex: autoFocus ? -1 : undefined,
-        onKeyDown: autoFocus ? (event) => {
-          if (event.key !== 'Escape') return;
-          event.preventDefault();
-          event.stopPropagation();
-          onClose();
-        } : undefined,
-        style: { '--utb-blender-editor-anchor-top': anchorTop,
-          left: `clamp(0px, ${position.x}px, max(0px, calc(100vw - ${bounds.width}px)))`,
-          top: !dragPosition && anchorTop ? anchorTop : `clamp(0px, ${position.y}px, max(0px, calc(100dvh - ${bounds.height}px)))`,
-          zIndex: active ? 2901 : 2900 } },
-        h('div', { className: 'utb-blender-editor-bar',
-          onPointerDown: (event) => {
-            if (event.button !== 0 || event.target.closest('button')) return;
-            const rect = panel.current.getBoundingClientRect();
-            drag.current = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          },
-          onPointerMove: (event) => {
-            const start = drag.current;
-            if (start?.id !== event.pointerId) return;
-            setDragPosition({ x: event.clientX - start.x, y: event.clientY - start.y });
-          },
-          onLostPointerCapture: () => { drag.current = null; },
-        }, h('span', null, label),
-        h('button', { type: 'button', className: 'utb-blender-editor-close', 'aria-label': `关闭${label}`, onClick: onClose }, '×')),
-        children);
     }
 
     function BlenderEditorFrame({ id, label, image, onInput, className }) {

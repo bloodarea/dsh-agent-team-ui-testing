@@ -143,6 +143,28 @@ const matrices = {
     numericPaths: ['/location/0', '/rotation/0', '/lens', '/sensorWidth', '/clipStart', '/clipEnd'],
     legal: [['inactive camera', { makeActive: false }]],
   },
+  'sculpt.stroke': {
+    minimal: { sceneId, target: { name: 'Cube' }, stroke: [[0.5, 0.5]] },
+    full: { sceneId, target: { name: 'Cube' }, stroke: [[0.5, 0.5], [0.6, 0.5]],
+      brush: 'SMOOTH', size: 90, strength: 1, maskVertexGroup: 'Mask' },
+    ids: { sceneId: 'obj_wrong' },
+    numericPaths: ['/stroke/0/0', '/size', '/strength'],
+    legal: [
+      ['corner point', { stroke: [[0, 0]] }],
+      ['draw brush', { brush: 'DRAW' }],
+    ],
+  },
+  'paint.image_stroke': {
+    minimal: { sceneId, target: { name: 'Cube' }, image: 'Canvas', stroke: [[0.5, 0.5]] },
+    full: { sceneId, target: { name: 'Cube' }, image: 'Canvas', stroke: [[0.5, 0.5], [0.6, 0.5]],
+      color: [0.5, 0.5, 0.5], size: 64, strength: 1 },
+    ids: { sceneId: 'obj_wrong' },
+    numericPaths: ['/stroke/0/0', '/color/0', '/size', '/strength'],
+    legal: [
+      ['white dab', { color: [1, 1, 1] }],
+      ['upper corner point', { stroke: [[1, 1]] }],
+    ],
+  },
 };
 
 const executionClasses = new Set([
@@ -314,11 +336,21 @@ function illegalCases(opId, matrix) {
       set(`non-positive ${field}`, `/${field}`, 0, 'exclusiveMinimum');
     }
   }
+  if (opId === 'sculpt.stroke' || opId === 'paint.image_stroke') {
+    set('stroke point above one', '/stroke/0/0', 1.5, 'maximum');
+    set('stroke point below zero', '/stroke/0/1', -0.1, 'minimum');
+    set('stroke point wrong arity', '/stroke/0', [0.5], 'minItems');
+    set('stroke too long', '/stroke', Array(4097).fill([0.5, 0.5]), 'maxItems');
+    set('non-positive size', '/size', 0, 'exclusiveMinimum');
+    set('strength above one', '/strength', 1.01, 'maximum');
+  }
+  if (opId === 'sculpt.stroke') set('empty brush', '/brush', '', 'minLength');
+  if (opId === 'paint.image_stroke') set('empty image name', '/image', '', 'minLength');
   return cases;
 }
 
-test('operation matrix covers exactly all fifteen registered and manifest operations', () => {
-  assert.equal(Object.keys(matrices).length, 15);
+test('operation matrix covers exactly all seventeen registered and manifest operations', () => {
+  assert.equal(Object.keys(matrices).length, 17);
   assert.deepEqual([...OP_IDS].sort(), Object.keys(matrices).sort());
   assert.deepEqual(blenderManifest.operations.map(item => item.opId).sort(), Object.keys(matrices).sort());
 });

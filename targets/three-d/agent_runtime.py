@@ -1,6 +1,7 @@
 """Closed Blender main-thread command surface used by viewport.py."""
 import bpy
 import math
+import array
 import hashlib
 import json
 from pathlib import Path
@@ -26,7 +27,7 @@ COMMAND_OPS = {'hello', 'scene.query', 'scene.apply', 'project.save', 'project.l
                'asset.io', 'view.get', 'view.set', 'view.preset', 'view.focus',
                'script.exec', 'control.checkpoint', 'control.rollback', 'control.state', 'control.status', 'render.still'}
 MACRO_OPS = {'modifier.ensure', 'modifier.apply', 'uv.unwrap', 'material.preset',
-             'light.ensure', 'camera.ensure'}
+             'light.ensure', 'camera.ensure', 'sculpt.stroke', 'paint.image_stroke'}
 
 SUPPORTED_OPS = {
     'collection.ensure', 'object.ensure', 'object.parent', 'object.transform',
@@ -109,7 +110,8 @@ def _material_socket(node, identifier):
 
 
 def _op(op_id, args):
-    if op_id in ('modifier.ensure', 'modifier.apply', 'uv.unwrap', 'material.preset', 'light.ensure', 'camera.ensure'):
+    if op_id in ('modifier.ensure', 'modifier.apply', 'uv.unwrap', 'material.preset', 'light.ensure', 'camera.ensure',
+                 'sculpt.stroke', 'paint.image_stroke'):
         return _macro(op_id, args)
     if op_id == 'mesh.primitive' and isinstance(args.get('shape'), dict) and args['shape'].get('kind') in ('sphere', 'icosphere', 'cone', 'torus', 'plane', 'grid'):
         return _primitive(args)
@@ -1162,8 +1164,294 @@ def _targets(target):
     return objects
 
 
+BRUSH_SCULPT_TYPES = frozenset({
+    'DRAW', 'DRAW_SHARP', 'CLAY', 'CLAY_STRIPS', 'CLAY_THUMB', 'LAYER', 'INFLATE', 'BLOB',
+    'CREASE', 'SMOOTH', 'PLANE', 'MULTIPLANE_SCRAPE', 'PINCH', 'GRAB', 'ELASTIC_DEFORM',
+    'SNAKE_HOOK', 'THUMB', 'POSE', 'NUDGE', 'ROTATE', 'TOPOLOGY', 'BOUNDARY', 'SCENE_PROJECT',
+    'CLOTH', 'SIMPLIFY', 'MASK', 'DRAW_FACE_SETS', 'DISPLACEMENT_ERASER', 'DISPLACEMENT_SMEAR',
+    'PAINT', 'SMEAR', 'BLUR',
+})
+
+
+def _brush_viewport():
+    """Return a real (window, screen, area, region) with a VIEW_3D WINDOW region."""
+    manager = getattr(bpy.context, 'window_manager', None)
+    context_window = getattr(bpy.context, 'window', None)
+    windows = ([context_window] if context_window is not None else []) + [
+        window for window in (getattr(manager, 'windows', ()) or ()) if window is not context_window]
+    for window in windows:
+        screen = getattr(window, 'screen', None)
+        for area in getattr(screen, 'areas', ()) or ():
+            if getattr(area, 'type', None) != 'VIEW_3D':
+                continue
+            space = getattr(getattr(area, 'spaces', None), 'active', None)
+            if getattr(space, 'region_3d', None) is None:
+                continue
+            region = next((region for region in area.regions if region.type == 'WINDOW'), None)
+            if region is not None:
+                return window, screen, area, region
+    raise CommandError('CAPABILITY_UNAVAILABLE', 'brush stroke requires a real VIEW_3D window region')
+
+
+def _brush_points(value):
+    if not isinstance(value, list) or not 1 <= len(value) <= 4096:
+        _fail('invalid stroke points')
+    points = []
+    for item in value:
+        if (not isinstance(item, (list, tuple)) or len(item) != 2
+                or any(isinstance(number, bool) or not isinstance(number, (int, float))
+                       or not math.isfinite(number) or not 0 <= number <= 1 for number in item)):
+            _fail('invalid stroke point')
+        points.append((float(item[0]), float(item[1])))
+    return points
+
+
+def _brush_stroke_elements(points, region, size, dabs=False):
+    """Build OperatorStrokeElement dicts from normalized VIEW_3D window points."""
+    width = float(getattr(region, 'width', 0) or 0)
+    height = float(getattr(region, 'height', 0) or 0)
+    if width <= 0 or height <= 0:
+        raise CommandError('CAPABILITY_UNAVAILABLE', 'VIEW_3D window region has no measured size')
+    elements = []
+    for index, (u, v) in enumerate(points):
+        mouse = (u * width, v * height)
+        common = {'name': 'dsh.stroke', 'mouse': mouse, 'mouse_event': mouse,
+                  'location': (0.0, 0.0, 0.0), 'size': float(size), 'pressure': 1.0,
+                  'time': float(index), 'x_tilt': 0.0, 'y_tilt': 0.0}
+        if dabs:
+            elements.append(dict(common, is_start=True))
+            elements.append(dict(common, is_start=False, time=float(index) + 0.01))
+        else:
+            elements.append(dict(common, is_start=index == 0))
+    return elements
+
+
+def _mesh_coordinates(mesh):
+    buffer = array.array('f', bytes(12 * len(mesh.vertices)))
+    mesh.vertices.foreach_get('co', buffer)
+    return buffer
+
+
+def _image_pixels(image):
+    total = int(image.size[0]) * int(image.size[1]) * 4
+    buffer = array.array('f', bytes(4 * total))
+    image.pixels.foreach_get(buffer)
+    return buffer
+
+
+def _coords_change(before, after):
+    if len(before) != len(after):
+        raise CommandError('BLENDER_COMMAND_FAILED', 'mesh vertex count changed during the stroke')
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        left = np.frombuffer(before, dtype=np.float32).reshape(-1, 3).astype(np.float64)
+        right = np.frombuffer(after, dtype=np.float32).reshape(-1, 3).astype(np.float64)
+        distance = np.sqrt(((right - left) ** 2).sum(axis=1))
+        return int((distance > 1e-9).sum()), (float(distance.max()) if distance.size else 0.0)
+    changed, peak = 0, 0.0
+    for i in range(0, len(before), 3):
+        dx = after[i] - before[i]
+        dy = after[i + 1] - before[i + 1]
+        dz = after[i + 2] - before[i + 2]
+        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if distance > 1e-9:
+            changed += 1
+        if distance > peak:
+            peak = distance
+    return changed, peak
+
+
+def _pixels_change(before, after):
+    if len(before) != len(after):
+        raise CommandError('BLENDER_COMMAND_FAILED', 'image size changed during the stroke')
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        left = np.frombuffer(before, dtype=np.float32).reshape(-1, 4).astype(np.float64)
+        right = np.frombuffer(after, dtype=np.float32).reshape(-1, 4).astype(np.float64)
+        delta = np.abs(right - left)
+        return int((delta.max(axis=1) > 0.01).sum()), (float(delta.max()) if delta.size else 0.0)
+    changed, peak = 0, 0.0
+    for i in range(0, len(before), 4):
+        delta = max(abs(after[i + c] - before[i + c]) for c in range(4))
+        if delta > 0.01:
+            changed += 1
+        if delta > peak:
+            peak = delta
+    return changed, peak
+
+
+def _brush_op(op_id, args):
+    if op_id == 'sculpt.stroke':
+        _exact(args, ('sceneId', 'target', 'stroke'), ('brush', 'size', 'strength', 'maskVertexGroup'))
+        points = _brush_points(args['stroke'])
+        brush_type = args.get('brush', 'SMOOTH')
+        if not isinstance(brush_type, str) or brush_type not in BRUSH_SCULPT_TYPES:
+            _fail('invalid sculpt brush type')
+        size = _number(args.get('size', 50), 0, 1000, exclusive_low=True)
+        strength = _number(args.get('strength', 0.5), 0, 1)
+        group_name = args.get('maskVertexGroup')
+        if group_name is not None and (not isinstance(group_name, str) or not group_name):
+            _fail('invalid maskVertexGroup')
+        targets = _targets(args['target'])
+        if any(obj.type != 'MESH' for obj in targets):
+            _fail('sculpt target must be a mesh')
+        window, screen, area, region = _brush_viewport()
+        results = []
+        for obj in targets:
+            mesh = obj.data
+            masked = None
+            if group_name is not None:
+                group = obj.vertex_groups.get(group_name)
+                if group is None:
+                    _fail('maskVertexGroup must name an existing vertex group')
+                attribute = mesh.attributes.get('.sculpt_mask')
+                if attribute is None:
+                    attribute = mesh.attributes.new(name='.sculpt_mask', type='FLOAT', domain='POINT')
+                masked = 0
+                for vertex in mesh.vertices:
+                    inside = any(member.group == group.index for member in vertex.groups)
+                    attribute.data[vertex.index].value = 0.0 if inside else 1.0
+                    if not inside:
+                        masked += 1
+            before = _mesh_coordinates(mesh)
+            with _selection([obj]):
+                bpy.ops.object.mode_set(mode='OBJECT')
+                undo_boundary = False
+                if bpy.ops.ed.undo_push.poll():
+                    bpy.ops.ed.undo_push(message='dsh sculpt.stroke')
+                    undo_boundary = True
+                else:
+                    with bpy.context.temp_override(window=window, screen=screen, area=area, region=region):
+                        if bpy.ops.ed.undo_push.poll():
+                            bpy.ops.ed.undo_push(message='dsh sculpt.stroke')
+                            undo_boundary = True
+                bpy.ops.object.mode_set(mode='SCULPT')
+                settings = bpy.context.tool_settings.sculpt
+                brush = settings.brush
+                if brush is None:
+                    brush = bpy.data.brushes.new('DSH_SculptStroke', mode='SCULPT')
+                    settings.brush = brush
+                if hasattr(brush, 'sculpt_brush_type'):
+                    brush.sculpt_brush_type = brush_type
+                brush.size = size
+                brush.strength = strength
+                if hasattr(brush, 'use_pressure_strength'):
+                    brush.use_pressure_strength = False
+                for attribute_name in ('use_symmetry_x', 'use_symmetry_y', 'use_symmetry_z'):
+                    if hasattr(settings, attribute_name):
+                        setattr(settings, attribute_name, False)
+                stroke = _brush_stroke_elements(points, region, size)
+                viewport_now = [int(getattr(region, 'width', 0)), int(getattr(region, 'height', 0)),
+                                int(getattr(region, 'x', 0)), int(getattr(region, 'y', 0))]
+                started = time.perf_counter()
+                with bpy.context.temp_override(window=window, screen=screen, area=area, region=region,
+                                               object=obj, active_object=obj):
+                    if not bpy.ops.sculpt.brush_stroke.poll():
+                        raise CommandError('CAPABILITY_UNAVAILABLE',
+                                           'sculpt.brush_stroke is unavailable in the current VIEW_3D context')
+                    result = bpy.ops.sculpt.brush_stroke(stroke=stroke, override_location=True)
+                elapsed = (time.perf_counter() - started) * 1000.0
+                bpy.ops.object.mode_set(mode='OBJECT')
+                bpy.context.view_layer.update()
+                update = getattr(bpy.context, 'evaluated_depsgraph_get', None)
+                if callable(update):
+                    update().update()
+            after = _mesh_coordinates(mesh)
+            changed, peak = _coords_change(before, after)
+            results.append({'object': obj.name, 'operator': 'sculpt.brush_stroke',
+                            'result': sorted(str(item) for item in result), 'elapsedMs': round(elapsed, 3),
+                            'strokePoints': len(points), 'vertexCount': len(mesh.vertices),
+                            'viewportPx': viewport_now[:2], 'viewportOffset': viewport_now[2:],
+                            'maskedVertices': masked, 'changedVertices': changed, 'maxDisplacement': peak,
+                            'coordsBeforeSha256': hashlib.sha256(before).hexdigest(),
+                            'coordsAfterSha256': hashlib.sha256(after).hexdigest(),
+                            'undoBoundary': undo_boundary})
+        return {'objects': results, 'brush': brush_type}
+    if op_id == 'paint.image_stroke':
+        _exact(args, ('sceneId', 'target', 'image', 'stroke'), ('color', 'size', 'strength'))
+        points = _brush_points(args['stroke'])
+        if not isinstance(args['image'], str) or not args['image']:
+            _fail('invalid image name')
+        image = bpy.data.images.get(args['image'])
+        if image is None:
+            raise CommandError('SEMANTIC_INVALID', 'image must name a registered bpy image')
+        color = args.get('color')
+        if color is not None:
+            _vector(color, 3)
+            for channel in color:
+                _number(channel, 0, 1)
+        size = _number(args.get('size', 50), 0, 1000, exclusive_low=True)
+        strength = _number(args.get('strength', 1), 0, 1)
+        targets = _targets(args['target'])
+        if any(obj.type != 'MESH' for obj in targets):
+            _fail('image paint target must be a mesh')
+        window, screen, area, region = _brush_viewport()
+        results = []
+        for obj in targets:
+            before = _image_pixels(image)
+            stroke = _brush_stroke_elements(points, region, size, dabs=True)
+            with _selection([obj]):
+                bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
+                settings = bpy.context.scene.tool_settings.image_paint
+                settings.canvas = image
+                unified = settings.unified_paint_settings
+                unified.use_unified_color = False
+                if color is not None:
+                    unified.color = tuple(float(channel) for channel in color)
+                brush = settings.brush
+                if brush is None:
+                    brush = bpy.data.brushes.new('DSH_ImageStroke', mode='TEXTURE_PAINT')
+                    settings.brush = brush
+                if color is not None:
+                    brush.color = tuple(float(channel) for channel in color)
+                    brush.secondary_color = tuple(float(channel) for channel in color)
+                brush.strength = strength
+                brush.size = size
+                if hasattr(brush, 'blend'):
+                    brush.blend = 'MIX'
+                for attribute_name in ('use_pressure_size', 'use_pressure_strength', 'use_pressure_wet_mix',
+                                       'use_pressure_spacing', 'use_pressure_jitter'):
+                    if hasattr(brush, attribute_name):
+                        setattr(brush, attribute_name, False)
+                started = time.perf_counter()
+                finished = 0
+                result = []
+                with bpy.context.temp_override(window=window, screen=screen, area=area, region=region,
+                                               object=obj, active_object=obj):
+                    if not bpy.ops.paint.image_paint.poll():
+                        raise CommandError('CAPABILITY_UNAVAILABLE',
+                                           'paint.image_paint is unavailable in the current VIEW_3D context')
+                    for index in range(len(points)):
+                        result = sorted(str(item) for item in
+                                        bpy.ops.paint.image_paint(stroke=stroke[index * 2:index * 2 + 2]))
+                        if result == ['FINISHED']:
+                            finished += 1
+                elapsed = (time.perf_counter() - started) * 1000.0
+                bpy.ops.object.mode_set(mode='OBJECT')
+            image.update()
+            after = _image_pixels(image)
+            changed, peak = _pixels_change(before, after)
+            results.append({'object': obj.name, 'operator': 'paint.image_paint', 'result': result,
+                            'elapsedMs': round(elapsed, 3), 'dabs': len(points), 'finishedDabs': finished,
+                            'viewportPx': [int(getattr(region, 'width', 0)), int(getattr(region, 'height', 0))],
+                            'image': image.name, 'imageSize': [int(image.size[0]), int(image.size[1])],
+                            'changedPixels': changed, 'maxChannelDelta': peak,
+                            'pixelsBeforeSha256': hashlib.sha256(before).hexdigest(),
+                            'pixelsAfterSha256': hashlib.sha256(after).hexdigest()})
+        return {'objects': results, 'image': image.name}
+    _fail('unsupported brush operation')
+
+
 def _macro(op_id, args):
     scene_id = _identifier(args.get('sceneId'), 'scn_')
+    if op_id in {'sculpt.stroke', 'paint.image_stroke'}:
+        return _brush_op(op_id, args)
     if op_id in {'modifier.ensure', 'modifier.apply'}:
         _exact(args, ('sceneId', 'target', 'modifier') if op_id.endswith('ensure') else ('sceneId', 'target', 'modifierName'), ('index',) if op_id.endswith('ensure') else ())
         targets = _targets(args['target'])

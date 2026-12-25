@@ -21,9 +21,7 @@
        */
       const pageAudio = React.useMemo(() => createPanelAudioPlayer(), []);
       const [audioState, setAudioState] = React.useState(() => pageAudio.snapshot());
-      // Local, panel-only result of the "open DevTools" click. Never written to Runtime lastError:
-      // a blocked popup is a browser decision, not a page failure.
-      const [devtoolsNotice, setDevtoolsNotice] = React.useState(null);
+      const [devtoolsAnchor, setDevtoolsAnchor] = React.useState(null);
       // Canvas sync (barrier) and input-failure feedback: panel-local only. `seedStatus` holds
       // {reason} after a rejected/failed seed so the user gets a real retry entry.
       const [syncMismatch, setSyncMismatch] = React.useState(false);
@@ -47,12 +45,7 @@
       const inputQueueRef = React.useRef(Promise.resolve());
       const [inputNotice, setInputNotice] = React.useState('');
       const [tabNotice, setTabNotice] = React.useState('');
-      /**
-       * 私网网段访问许可（docs/web/browser-runtime.md）。地址栏导航被私网规则拦住时，Host 不再
-       * 只丢一行红字，而是返回它命中的网段与「哪些可以问人」。这里存这次询问的内容：
-       * { url, address, ranges, rangesText, hard }。null = 没有待决询问。
-       * 只有用户明确同意才把 ranges 交给 Host，由 Runtime 记住到该 Web 实例结束。
-       */
+      // A pending private-range decision keeps the URL and the panel scope of the refused navigation.
       const [consentPrompt, setConsentPrompt] = React.useState(null);
       const [tabOpening, setTabOpening] = React.useState(false);
       // The tab group list is cached in a ref (it must survive a transient remote=null): a local
@@ -152,6 +145,7 @@
       // Accepted runtime snapshot + address-bar edit state. Refs are read from effects and
       // network callbacks, so a late poll can never resurrect a retired snapshot or a draft.
       const remoteRef = React.useRef(null);
+      const remoteScopeEpochRef = React.useRef(-1);
       const focusedRef = React.useRef(false);
       const dirtyRef = React.useRef(false);
       const editVersionRef = React.useRef(0);

@@ -60,6 +60,10 @@ test('Windows 通过独立桌面启动 Blender，隔离失败直接返回视口�
   assert.match(source, /result === 'isolation-error'[\s\S]*?BLENDER_DESKTOP_FAILED/u);
 });
 
+test('独立 Win32 桌面使用 OpenGL，Linux 上的 Blender 4.5 使用 Vulkan', () => {
+  assert.match(source, /if \(windows\) args\.push\('--gpu-backend', 'opengl'\);\s*else if \(isBlender45\(version\)\) args\.push\('--gpu-backend', 'vulkan'\);/u);
+});
+
 test('显式 override 不可用时报错，不回退到注册表安装', () => {
   const block = source.match(/if \(override\) \{[\s\S]*?\n  \}/u)?.[0] ?? '';
   assert.ok(block.length > 0, '找不到 override 分支');

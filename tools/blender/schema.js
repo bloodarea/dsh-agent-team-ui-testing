@@ -18,7 +18,7 @@ export const OP_IDS = Object.freeze([
   'collection.ensure', 'object.ensure', 'object.parent', 'object.transform',
   'mesh.primitive', 'object.remove', 'material.ensure', 'material.assign',
   'script.exec', 'modifier.ensure', 'modifier.apply', 'uv.unwrap',
-  'material.preset', 'light.ensure', 'camera.ensure'
+  'material.preset', 'light.ensure', 'camera.ensure', 'sculpt.stroke', 'paint.image_stroke'
 ]);
 
 const files = new Map([

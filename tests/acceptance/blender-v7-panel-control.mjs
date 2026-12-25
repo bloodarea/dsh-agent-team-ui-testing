@@ -11,7 +11,7 @@ import { createBlenderEnvironmentEntry } from '../../targets/three-d/environment
 
 process.env.PYTHONDONTWRITEBYTECODE = '1';
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const reportPath = new URL('../../docs/internal/blender-agent/v7-panel-control-report.md', import.meta.url);
+const reportPath = new URL('../../docs/internal/olds/blender-agent-v1-v8/v7-panel-control-report.md', import.meta.url);
 const startedAt = new Date().toISOString();
 const workspaceKey = `v7-panel-${process.pid}-${Date.now()}`;
 const context = { workspaceKey, workspaceRoot: root, workspaceId: workspaceKey, owner: workspaceKey };

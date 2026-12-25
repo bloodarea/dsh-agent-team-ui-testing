@@ -870,6 +870,52 @@
             "args"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opId": {
+              "const": "sculpt.stroke"
+            },
+            "opVersion": {
+              "const": 1
+            },
+            "args": {
+              "$ref": "urn:dsh:blender:operation:sculpt.stroke:v1"
+            },
+            "stepId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "required": [
+            "opId",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opId": {
+              "const": "paint.image_stroke"
+            },
+            "opVersion": {
+              "const": 1
+            },
+            "args": {
+              "$ref": "urn:dsh:blender:operation:paint.image_stroke:v1"
+            },
+            "stepId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "required": [
+            "opId",
+            "args"
+          ],
+          "additionalProperties": false
         }
       ]
     },

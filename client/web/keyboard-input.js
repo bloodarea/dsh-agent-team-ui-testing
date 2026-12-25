@@ -304,22 +304,10 @@
         syncDraft();
       }
 
-      /**
-       * `submit` is also the retry entry for a consented navigation: `allowRanges` carries the
-       * range ids a human just approved, and is empty on every normal submit (so the Host sees no
-       * consent field at all). It is threaded through to the `navigate` call only.
-       */
-      function submit(event, overrideAddress, allowRanges, inheritConsent) {
+      function submit(event, overrideAddress) {
         if (event) event.preventDefault();
-        if (annotRef.current.on) return; // annotation mode: local navigation is disabled
-        if (pendingRef.current.active) return;
-        if (writesPausedRef.current) {
-          console.warn('ui-testing: navigation paused while the main view is loading or ambiguous');
-          return;
-        }
-        // A local navigation initiated outside the mode invalidates the drawing immediately and
-        // submits a normal empty document under the old identity (§12.1).
-        annotNavigationClear();
+        if (annotRef.current.on || pendingRef.current.active || navBusy || writesPausedRef.current) return;
+        setConsentPrompt(null);
         // `overrideAddress` lets the history dropdown navigate a stored URL without waiting for a
         // React state round-trip through the draft (the go button and Enter pass the draft).
         const source = typeof overrideAddress === 'string' ? overrideAddress : draft;
@@ -334,6 +322,14 @@
           setError((err && err.message) || '请输入有效网址。');
           return;
         }
+        return navigateFromAddress(parsed);
+      }
+
+      async function navigateFromAddress(parsed, approval, inheritConsent) {
+        if (annotRef.current.on || pendingRef.current.active || navBusy || writesPausedRef.current) return;
+        if (approval && approval.resetKey !== resetEpochRef.current) return;
+        // A local navigation invalidates the drawing under the old document identity (§12.1).
+        annotNavigationClear();
         const version = editVersionRef.current + 1;
         editVersionRef.current = version;
         pendingRef.current = { active: true, editVersion: version, address: parsed.href };
@@ -341,20 +337,29 @@
         setPending(true);
         setDraft(parsed.href);
         setError('');
-        // A consent retry must not leave a stale prompt on screen while the granted navigation runs.
-        if (allowRanges && allowRanges.length) setConsentPrompt(null);
+        setConsentPrompt(null);
         setActivity('正在加载 ' + parsed.host);
         requestGenerationRef.current += 1;
         const generation = requestGenerationRef.current;
         const signal = abortRef.current ? abortRef.current.signal : undefined;
-        let scopeNow = scopeRef.current;
-        const needsBinding = scopeNow.kind === 'recent' && !scopeNow.binding && !scopeNow.legacy;
-        const ensure = needsBinding
-          ? callHost('ensure', {}, { scope: scopeNow, signal }).then((payload) => {
-              // A real operation on recent must return the binding used by the rest of the chain.
-              if (generation !== requestGenerationRef.current) return payload;
-              const ensuredState = payload && payload.state ? payload.state : payload;
-              const runtimeId = runtimeIdOf(payload) || runtimeIdOf(ensuredState);
+        const requestResetKey = resetEpochRef.current;
+        const current = () => generation === requestGenerationRef.current && requestResetKey === resetEpochRef.current;
+        let scopeNow = approval ? approval.scope : scopeRef.current;
+        let runtimeId = approval ? approval.runtimeId : '';
+        try {
+          const body = { url: parsed.href };
+          if (approval) {
+            // The refused request already resolved and prepared this target. Submit the decision
+            // and original URL together, using the same scope even if another tab is now recent.
+            body.allowRanges = approval.ranges;
+            body.inheritConsent = inheritConsent;
+            if (runtimeId) body.expectedRuntimeId = runtimeId;
+          } else {
+            const payload = await callHost('ensure', {}, { scope: scopeNow, signal });
+            if (!current()) return;
+            const ensuredState = payload?.state || payload;
+            runtimeId = runtimeIdOf(payload) || runtimeIdOf(ensuredState);
+            if (scopeNow.kind === 'recent' && !scopeNow.binding && !scopeNow.legacy) {
               if (runtimeId && hasScopeEvidence(payload)) {
                 scopeNow = scopeSnapshot('recent', '', runtimeId, false);
                 adoptBinding(runtimeId);
@@ -363,64 +368,50 @@
               } else {
                 throw new Error('运行时不可用');
               }
-              return payload;
-            })
-          : callHost('ensure', {}, { scope: scopeNow, signal });
-        ensure
-          .then((payload) => {
-            // A Host with a shared view is authoritative: navigation must not re-apply this
-            // panel's local 393×852. Only an old Host (no ui.view) keeps the legacy write.
-            const sharedView = viewOf(payload && payload.state ? payload.state : payload)
-              || viewOf(payload);
-            if (sharedView) return null;
-            return callHost('viewport', { width: pageSize.w, height: pageSize.h }, { scope: scopeNow, signal });
-          })
-          .then(() => callHost('navigate', allowRanges
-            ? (typeof inheritConsent === 'boolean'
-              ? { url: parsed.href, allowRanges, inheritConsent }
-              : { url: parsed.href, allowRanges })
-            : { url: parsed.href }, { scope: scopeNow, signal }))
-          .then((payload) => {
-            // A newer action superseded this submit: its response must not touch loading/error.
-            if (generation !== requestGenerationRef.current) return;
-            noteHostScope(payload && payload.state);
-            noteLegacyHost(payload && payload.state);
-            finishNavigation(payload && payload.state, version);
-          })
-          .catch((err) => {
-            if (generation !== requestGenerationRef.current) return;
-            if (err && err.name === 'AbortError') return;
-            pendingRef.current = { active: false };
-            setPending(false);
-            // A blocked private range is a QUESTION, not a failure: the Host answered with the
-            // exact ranges it refused and which of them a human may grant. Keep the draft, drop
-            // the inline error, and raise the consent prompt instead of a silent red line.
-            const details = err && err.payload && err.payload.details;
-            const consentable = details && Array.isArray(details.consentable) ? details.consentable : [];
-            if (consentable.length) {
-              dirtyRef.current = false;
-              setError('');
-              setConsentPrompt({
-                url: parsed.href,
-                address: source,
-                ranges: consentable,
-                rangesText: Array.isArray(details.rangesText) && details.rangesText.length
-                  ? details.rangesText : consentable,
-                // A mixed answer (public + blocked) or an extra hard range is still refused if the
-                // human says yes, so the prompt must say what will remain blocked.
-                hard: Array.isArray(details.ranges)
-                  ? details.ranges.filter((range) => !consentable.includes(range)) : [],
-              });
-              return;
             }
-            dirtyRef.current = true; // keep the failed input until edit / Escape / blur
-            setError((err && err.message) || '运行时不可用');
-          });
+            // The shared view is authoritative. Only legacy Hosts need the local viewport write.
+            const sharedView = viewOf(ensuredState) || viewOf(payload);
+            if (!sharedView) {
+              await callHost('viewport', { width: pageSize.w, height: pageSize.h }, { scope: scopeNow, signal });
+              if (!current()) return;
+            }
+          }
+          const payload = await callHost('navigate', body, { scope: scopeNow, signal });
+          if (!current()) return;
+          noteHostScope(payload?.state);
+          noteLegacyHost(payload?.state);
+          finishNavigation(payload?.state, version);
+        } catch (error) {
+          if (!current()) return;
+          pendingRef.current = { active: false };
+          setPending(false);
+          if (error?.name === 'AbortError' || version !== editVersionRef.current) return;
+          const details = error?.payload?.details;
+          const ranges = Array.isArray(details?.consentable) ? details.consentable : [];
+          dirtyRef.current = true;
+          if (ranges.length && envHasViewRef.current) {
+            setConsentPrompt({
+              url: parsed.href,
+              scope: scopeNow,
+              runtimeId,
+              resetKey: requestResetKey,
+              ranges,
+              rangesText: Array.isArray(details.rangesText) && details.rangesText.length ? details.rangesText : ranges,
+              hard: Array.isArray(details.ranges) ? details.ranges.filter((range) => !ranges.includes(range)) : [],
+            });
+          } else {
+            if (approval && error?.code === 'BUSY' && envHasViewRef.current) setConsentPrompt(approval);
+            setError(error?.message || '运行时不可用');
+          }
+        } finally {
+          if (current()) setActivity('无进行中的操作');
+        }
       }
 
       function reload() {
         if (annotRef.current.on) return; // annotation mode: local navigation is disabled
         if (reloadDisabled || writesPausedRef.current || !readyRef.current) return;
+        setConsentPrompt(null);
         annotNavigationClear();
         cancelDraft();
         setError('');
@@ -450,6 +441,7 @@
         if (annotRef.current.on) return; // annotation mode: local navigation is disabled
         const disabled = direction === 'back' ? backDisabled : forwardDisabled;
         if (disabled || writesPausedRef.current || !readyRef.current) return;
+        setConsentPrompt(null);
         annotNavigationClear();
         cancelDraft();
         setError('');

@@ -4,7 +4,7 @@
         const showWebStatus = envHasFeature(env, 'noticeBar');
         const agentBusy = showWebStatus && activeBusy;
         const controlMode = agentBusy || remote.mode === 'agent' ? 'agent' : mode;
-        const webActivity = agentBusy ? '预览继续，输入暂不可用'
+        const webActivity = showWebStatus && pending ? activity : agentBusy ? '预览继续，输入暂不可用'
           : showWebStatus && activeUrl && !shot ? '等待浏览器画面…' : remote.activity || activity;
         const statusActivity = blenderView ? blenderActivity : webActivity;
         return h('div', { className: 'utb-status' },

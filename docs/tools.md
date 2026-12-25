@@ -19,8 +19,8 @@ Agent 可以随时调用 `environment_switch {"action":"list"}` 查看当前视�
 
 | 目标环境 | 状态 | 有哪些 Tools（及分类） | 内置 Skill（操作手册） | 查看详情 |
 | --- | --- | --- | --- | --- |
-| **Web（浏览器网页）** | 已支持 | **44 个 `browser_*` 工具**（43 个执行工具 + 1 个发现入口 `browser_tools`）：涵盖页面控制与查状态、点按与填表、截图对比、动画过程分析、网络抓包、安全检测、标注与多标签管理 | `ui-testing-web`（主手册 + 分层参考 + 场景配方 + 输出模板） | [Web 工具与 Skill](web/tools.md) |
-| **3D（Blender）** | 已支持 | **13 个 `blender_*` 工具、15 个受控 op**：涵盖发现诊断、暂停/检查点/可选租约、工程全生命周期、图片/HDRI 受控载入与导入导出、节点/动画/物理查询、受限脚本与 Macro 建模、规格修订、白盒参考分析与比对、同屏视图、四视图采集、专业断言与作业管理 | `blender-director` 目录共 **13 条目（1 Director + 8 System + 4 Workflow）**，流程覆盖人物、场景、道具和已有模型修改（`model-editing`） | [3D（Blender）工具与 Skill](three-d/blender-agent.md) |
+| **Web（浏览器网页）** | 已支持 | **45 个 `browser_*` 工具**（44 个执行工具 + 1 个发现入口 `browser_tools`）：涵盖页面控制与查状态、点按与填表、截图对比、动画过程分析、网络抓包、安全检测、标注与多标签管理 | `ui-testing-web`（主手册 + 分层参考 + 场景配方 + 输出模板） | [Web 工具与 Skill](web/tools.md) |
+| **3D（Blender）** | 已支持 | **13 个 `blender_*` 工具、17 个受控 op**：涵盖发现诊断、暂停/检查点/可选租约、工程全生命周期、图片/HDRI 受控载入与导入导出、节点/动画/物理查询、受限脚本与 Macro 建模、原生笔刷（`sculpt.stroke` / `paint.image_stroke`）、规格修订、白盒参考分析与比对、同屏视图、四视图采集、专业断言与作业管理 | `blender-director` 目录共 **14 条目（1 Director + 9 System + 4 Workflow）**，流程覆盖人物、场景、道具和已有模型修改（`model-editing`） | [3D（Blender）工具与 Skill](three-d/blender-agent.md) |
 | **测试夹具（fake）** | 仅测试 | **1 个**测试探针 `browser_fake_probe`（配合公共诊断入口，仅用于开发自测） | `ui-testing-fake`（仅契约检查用） | [测试夹具（fake）工具与 Skill](fake/tools.md) |
 | **其余 8 个环境**（桌面、移动端、TUI、小程序、游戏等） | 规划中 | 暂未接入专属工具；仅保留公共诊断入口用于说明当前不支持或未启用 | 共享公共规则 `ui-testing-common` | [支持哪些目标环境](target-environments.md) |
 

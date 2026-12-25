@@ -1,5 +1,6 @@
 """AST-isolated kernel tests. Does not import bpy, start Blender, or claim GUI evidence."""
 import ast
+import array
 import builtins
 import hashlib
 import importlib
@@ -69,6 +70,23 @@ class Object(dict):
         return id(self)
 
 
+class Vertices(list):
+    """Minimal vertex sequence with Blender's foreach_get('co', buffer) contract."""
+    def foreach_get(self, field, buffer):
+        for index, vertex in enumerate(self):
+            co = vertex.co
+            buffer[index * 3] = co[0]
+            buffer[index * 3 + 1] = co[1]
+            buffer[index * 3 + 2] = co[2]
+
+
+class Pixels(list):
+    """Minimal image pixel buffer with Blender's foreach_get contract."""
+    def foreach_get(self, buffer):
+        for index, value in enumerate(self):
+            buffer[index] = value
+
+
 def kernel():
     tree = ast.parse(SOURCE.read_text(encoding='utf-8'))
     # Keep definitions/constants, omit Blender and optional dependency import effects.
@@ -77,7 +95,7 @@ def kernel():
     bpy = SimpleNamespace(context=SimpleNamespace(scene=SimpleNamespace(objects=objects),
                                                   view_layer=SimpleNamespace(update=lambda: None)),
                           data=SimpleNamespace(objects=objects))
-    namespace = dict(bpy=bpy, math=math, hashlib=hashlib, json=json, Path=Path, Quaternion=list,
+    namespace = dict(bpy=bpy, math=math, hashlib=hashlib, json=json, Path=Path, Quaternion=list, array=array,
                      Vector=Vec, Euler=Euler, kit=None, check_script=None, SandboxError=None,
                      time=time, sys=sys, uuid=uuid, builtins=builtins, importlib=importlib, inspect=inspect)
     exec(compile(ast.Module(body=body, type_ignores=[]), str(SOURCE), 'exec'), namespace)
@@ -370,8 +388,8 @@ class SchemaPayloadTests(unittest.TestCase):
         class Store(list):
             def get(self, name):
                 return next((item for item in self if item.name == name), None)
-            def new(self, *args):
-                item = self.factory(*args)
+            def new(self, *args, **kwargs):
+                item = self.factory(*args, **kwargs)
                 self.append(item)
                 return item
             def remove(self, item, **kwargs):
@@ -386,8 +404,9 @@ class SchemaPayloadTests(unittest.TestCase):
         def mesh(name):
             result = Object('mesh fixture').data
             result.name, result.users = name, 1
+            result.vertices = Vertices()
             def from_pydata(vertices, edges, faces):
-                result.vertices = [SimpleNamespace(co=Vec(point), groups=[]) for point in vertices]
+                result.vertices = Vertices(SimpleNamespace(co=Vec(point), groups=[]) for point in vertices)
                 result.polygons = [SimpleNamespace(vertices=face, material_index=0) for face in faces]
             result.from_pydata = from_pydata
             return result
@@ -433,9 +452,32 @@ class SchemaPayloadTests(unittest.TestCase):
                         energy=0, color=[1, 1, 1], size=1, size_y=1, spot_size=1, spot_blend=0)
         camera_data.factory = lambda name: SimpleNamespace(name=name, object_type='CAMERA', lens=50,
                         sensor_width=36, clip_start=0.1, clip_end=1000)
+        images, brushes = Store(), Store()
+        images.factory = lambda name: SimpleNamespace(name=name, size=[2, 2], pixels=Pixels([0.0] * 16),
+                                                      update=lambda: None, filepath_raw='', file_format='PNG')
+        brushes.factory = lambda name, mode=None: SimpleNamespace(
+            name=name, mode=mode, sculpt_brush_type='DRAW', size=10.0, strength=0.5,
+            color=[0.0, 0.0, 0.0], secondary_color=[0.0, 0.0, 0.0], blend='MIX',
+            use_pressure_strength=False, use_pressure_size=False)
+        images.new('registered')
         ns['bpy'].data = SimpleNamespace(objects=objects, meshes=meshes, materials=materials, collections=collections,
                                         lights=light_data, cameras=camera_data,
-                                        images=SimpleNamespace(get=lambda name: SimpleNamespace(name=name) if name == 'registered' else None))
+                                        images=images, brushes=brushes)
+        region = SimpleNamespace(type='WINDOW', width=960, height=540)
+        area = SimpleNamespace(type='VIEW_3D', regions=[region], width=960, height=540,
+                               spaces=SimpleNamespace(active=SimpleNamespace(region_3d=SimpleNamespace())))
+        window = SimpleNamespace(screen=SimpleNamespace(areas=[area]))
+        ns['bpy'].context.window_manager = SimpleNamespace(windows=[window])
+        ns['bpy'].context.tool_settings = SimpleNamespace(
+            sculpt=SimpleNamespace(brush=None, use_symmetry_x=True, use_symmetry_y=True, use_symmetry_z=True))
+        ns['bpy'].context.scene.tool_settings = SimpleNamespace(
+            image_paint=SimpleNamespace(canvas=None, brush=None,
+                                        unified_paint_settings=SimpleNamespace(use_unified_color=True, color=[0.0, 0.0, 0.0])))
+        class Override:
+            def __init__(self, **kwargs): pass
+            def __enter__(self): return None
+            def __exit__(self, *args): pass
+        ns['bpy'].context.temp_override = Override
         class Selection:
             def __init__(self, *args): pass
             def __enter__(self): return self
@@ -449,12 +491,16 @@ class SchemaPayloadTests(unittest.TestCase):
                     ns['bpy'].context.object.users_collection = []
                 return {'FINISHED'}
             invoke.get_rna_type = lambda: SimpleNamespace(properties={})
+            invoke.poll = lambda: True
             return invoke
         ns['bpy'].ops = SimpleNamespace(
             mesh=SimpleNamespace(**{name: native(name, True) for name in ('primitive_uv_sphere_add', 'primitive_ico_sphere_add',
                         'primitive_cone_add', 'primitive_torus_add', 'primitive_grid_add')}, select_all=native('select_all')),
             object=SimpleNamespace(mode_set=native('mode_set'), modifier_apply=native('modifier_apply')),
-            uv=SimpleNamespace(**{name: native(name) for name in ('smart_project', 'cube_project', 'unwrap', 'pack_islands')}))
+            uv=SimpleNamespace(**{name: native(name) for name in ('smart_project', 'cube_project', 'unwrap', 'pack_islands')}),
+            sculpt=SimpleNamespace(brush_stroke=native('brush_stroke')),
+            paint=SimpleNamespace(image_paint=native('image_paint')),
+            ed=SimpleNamespace(undo_push=native('undo_push')))
         return ns, target, calls
 
     def examples(self):
@@ -500,6 +546,8 @@ class SchemaPayloadTests(unittest.TestCase):
                     'energy': 1, 'color': [1]*3, 'size': 1, 'sizeY': 1, 'spotSize': 45, 'spotBlend': 0.5, 'strength': 1}
         yield 'camera.ensure', {**basic, 'stableId': 'cam_new', 'location': [0, 0, 0], 'rotation': [1, 0, 0, 0],
                     'lens': 50, 'sensorWidth': 36, 'clipStart': 0.1, 'clipEnd': 1000, 'makeActive': True}
+        yield 'sculpt.stroke', {**basic, 'target': target, 'stroke': [[0.5, 0.5], [0.5, 0.6]]}
+        yield 'paint.image_stroke', {**basic, 'target': target, 'image': 'registered', 'stroke': [[0.5, 0.5]]}
 
     def apply(self, op, args):
         ns, target, calls = self.fixture()

@@ -1,0 +1,57 @@
+{
+  "type": "object",
+  "properties": {
+    "sceneId": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+    },
+    "target": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/target"
+    },
+    "image": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "description": "Registered bpy.data.images name used as the texture paint canvas."
+    },
+    "stroke": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 1,
+      "maxItems": 4096,
+      "description": "Normalized VIEW_3D window-region points [u, v] in 0..1, origin bottom-left. Points are resolved against the current VIEW_3D WINDOW region; no mouse or keyboard events are synthesized."
+    },
+    "color": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/colorLinear"
+    },
+    "size": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000
+    },
+    "strength": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "required": [
+    "sceneId",
+    "target",
+    "image",
+    "stroke"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dsh:blender:operation:paint.image_stroke:v1",
+  "title": "paint.image_stroke v1 args",
+  "description": "Closed operation arguments; contract unit is the Blender scene unit unless otherwise specified."
+}

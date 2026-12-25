@@ -6,7 +6,7 @@
 
 ## Blender 参数参考
 
-权威来源是 [manifest](../schemas/blender/manifest.v1.json)、[工具与 op 注册表](../tools/blender/schema.js) 和 [工具 Schema 目录](../schemas/blender/tools/v1/common.schema.json)。当前注册 **13 个工具、15 个受控 op**。多动作工具的 `action` 与单动作工具的动作值同样必填；采集模式由 `source` 选择，场景执行的计划模式由 `mode` 选择。
+权威来源是 [manifest](../schemas/blender/manifest.v1.json)、[工具与 op 注册表](../tools/blender/schema.js) 和 [工具 Schema 目录](../schemas/blender/tools/v1/common.schema.json)。当前注册 **13 个工具、17 个受控 op**。多动作工具的 `action` 与单动作工具的动作值同样必填；采集模式由 `source` 选择，场景执行的计划模式由 `mode` 选择。
 
 直接调用可省略 `grantId`、`leaseId`、`planId`；显式传入的兼容字段仍严格验证。场景执行、视图写入、采集和规格执行要求 `targetId`、`generation`；不要把免租约理解为免目标身份。可选 `expectSceneRevision`、`expectViewRevision`、`expectControlRevision` 提供乐观并发约束；`idemKey` 用于幂等。状态与业务动作的 `timeoutMs` 限额以各自 Schema 为准。
 
@@ -40,7 +40,7 @@
 
 `blender_view` 在无 `VIEW_3D` 的 `rendering/compositing` 工作区返回 `viewAvailable:false`、`viewWarning`、`warning`，不包含 `rotation/location/distance/projection/shading/overlays`。其余含 `VIEW_3D` 工作区返回有限数值数组；不得用 null 元素填充缺失视图。
 
-### 15 个受控 op 的 args
+### 17 个受控 op 的 args
 
 下表每行描述一个注册 op，args 为闭合对象，未知字段会被拒绝。除 `script.exec` 外均使用 `sceneId`；`target` 是 `{stableId}`、`{name}`、`{stableIds:[...]}` 三选一，字符串型对象选择器使用名称或稳定 ID。具体必填字段和嵌套枚举以链接的 Schema 为准。
 
@@ -61,6 +61,8 @@
 | [`material.preset`](../schemas/blender/operations/v1/material.preset.schema.json) | `sceneId,stableId,preset`，可选 `params,assignTo`；预设为 `pbr_metal\|pbr_wood\|pbr_fabric\|pbr_glass\|pbr_skin\|pbr_painted\|pbr_emissive\|from_image_texture`，贴图用已注册 `imageName` |
 | [`light.ensure`](../schemas/blender/operations/v1/light.ensure.schema.json) | `sceneId,stableId,lightType=AREA\|POINT\|SUN\|SPOT\|HDRI`，可选 `location,rotation,energy,color,size,sizeY,spotSize,spotBlend,hdriName,strength`；HDRI 使用已注册图像 |
 | [`camera.ensure`](../schemas/blender/operations/v1/camera.ensure.schema.json) | `sceneId,stableId`，可选 `location,rotation,lens,sensorWidth,clipStart,clipEnd,makeActive`：确保摄影机并可设为活动相机 |
+| [`sculpt.stroke`](../schemas/blender/operations/v1/sculpt.stroke.schema.json) | `sceneId,target,stroke=[[u,v],...]`（当前 `VIEW_3D` 窗口区域归一化坐标，0–1，≤4096 点），可选 `brush`（默认 `SMOOTH`）、`size`（像素，≤1000）、`strength`（0–1）、`maskVertexGroup`（组内可改、组外写入 `.sculpt_mask=1` 保护） |
+| [`paint.image_stroke`](../schemas/blender/operations/v1/paint.image_stroke.schema.json) | `sceneId,target,image,stroke=[[u,v],...]`（同上，每点一笔 dab），可选 `color`（线性 RGB）、`size`、`strength` |
 
 工具输入的 `ops` 最多 100 项，内核单批最多 32 项；按能力限额拆批。脚本默认预算为 2,000,000 个求值后三角面与 30,000 ms，详见 [AST 沙箱与预算](three-d/blender-runtime.md#scriptexec-与-ast-沙箱)。
 

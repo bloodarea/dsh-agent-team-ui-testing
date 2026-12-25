@@ -1,0 +1,59 @@
+{
+  "type": "object",
+  "properties": {
+    "sceneId": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/sceneId"
+    },
+    "target": {
+      "$ref": "urn:dsh:blender:common:1#/$defs/target"
+    },
+    "stroke": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 1,
+      "maxItems": 4096,
+      "description": "Normalized VIEW_3D window-region points [u, v] in 0..1, origin bottom-left. Points are resolved against the current VIEW_3D WINDOW region; no mouse or keyboard events are synthesized."
+    },
+    "brush": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "Sculpt brush type (Brush.sculpt_brush_type), for example SMOOTH, DRAW, INFLATE or GRAB."
+    },
+    "size": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000
+    },
+    "strength": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "maskVertexGroup": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Vertex group name. When present, group members stay editable while every other vertex is masked through the .sculpt_mask attribute."
+    }
+  },
+  "required": [
+    "sceneId",
+    "target",
+    "stroke"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dsh:blender:operation:sculpt.stroke:v1",
+  "title": "sculpt.stroke v1 args",
+  "description": "Closed operation arguments; contract unit is the Blender scene unit unless otherwise specified."
+}

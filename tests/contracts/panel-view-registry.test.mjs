@@ -87,7 +87,8 @@ test('无头/有头切换与 DevTools 由环境能力表决定，外壳不写环
   assert.ok(clientSource.includes("envHasFeature(env, 'chatNavigation')"), '会话链接导航没有跟随环境能力');
   assert.ok(clientSource.includes("envHasFeature(env, 'displayMode') && envViewSupported && h('div', {"),
     '运行模式切换没有跟随环境能力');
-  assert.ok(clientSource.includes("if (!envHasFeature(env, 'devtools') || !running || devtools.available !== true) {"),
+  assert.ok(clientSource.includes("const devtoolsSupported = envHasFeature(env, 'devtools');")
+    && clientSource.includes("devtoolsSupported && h('button', {"),
     'DevTools 门禁没有跟随环境能力');
   // 外壳里不得再有环境 id 比较：新增环境时不应改外壳。
   assert.equal(/env === 'web'|env !== 'web'|tabsEnvRef\.current !== 'web'/u.test(clientSource), false,
@@ -151,7 +152,7 @@ test('视口写入只有一个闸口，且无视图环境直接丢弃补丁', ()
   // 兼容写入（只在 `sharedView` 缺失时、且只由 Web 视图的地址栏提交触发）。
   const direct = [...clientSource.matchAll(/callHost\('viewport'/gu)];
   assert.ok(direct.length <= 2, '出现了新的 /viewport 写入路径');
-  const legacyNav = clientSource.indexOf("if (sharedView) return null;");
+  const legacyNav = clientSource.indexOf('if (!sharedView) {');
   assert.ok(legacyNav > 0 && clientSource.slice(legacyNav, legacyNav + 200).includes("callHost('viewport'"),
     '第二条写入只应是旧宿主导航兼容路径');
 });

@@ -31,7 +31,7 @@ Blender 官方发布版以归档形式提供，解压即用、不写系统目录
 便携版解压到固定位置（例如 `%LOCALAPPDATA%\Programs\blender-5.3`）后，要么把该目录加入 `PATH`，
 要么用 `DSH_UI_TESTING_BLENDER` 指向 `blender.exe`。不要和 Microsoft Store 分发版混用。
 
-Windows 使用系统自带的 Windows PowerShell 启动 Blender GUI。Host 为每次运行创建独立的 Win32 桌面，并从进程创建时就将 Blender 绑定到该桌面。Blender 的窗口在该桌面上保持可绘制，当前用户桌面不会出现 Blender 窗口、任务栏按钮或 Alt-Tab 条目，打开视口也不会抢走前台焦点。
+Windows 使用系统自带的 Windows PowerShell 启动 Blender GUI。Host 为每次运行创建独立的 Win32 桌面，并从进程创建时就将 Blender 绑定到该桌面。调试实例使用 OpenGL，以避开 Blender 5.3 在独立桌面上初始化 Vulkan 时可能触发的 NVIDIA 驱动崩溃。Blender 的窗口在该桌面上保持可绘制，当前用户桌面不会出现 Blender 窗口、任务栏按钮或 Alt-Tab 条目，打开视口也不会抢走前台焦点。
 
 隔离启动失败时，3D 面板显示 `BLENDER_DESKTOP_FAILED`。关闭运行实例会一并回收 Blender 及其子进程。
 
@@ -254,7 +254,7 @@ result = {"bbox": kit.qa.world_bbox(body), "grounded": kit.qa.check_grounded(bod
 | `scene_spatial_ref` | `apply_intrinsics_to_camera`、`build_ground_from_depth`、`build_anchor_proxy_boxes`；归一化内参、深度与世界锚点，`world = source × scale_factor`，不自动猜测 MoGe 倍率 |
 | `cloth_collision` | `build_occluded_vertex_group`、`apply_mask_modifier`、`transfer_weights_corrective_smooth`、`bvh_between_meshes`；遮罩、权重传递及求值后双网格 BVH/signed distance，自碰撞须另测 |
 
-接续前先复核工作区 manifest 的 `qa_preview`，四类条目、标准 NPZ、尺度校正与可解服装验收见[外置 AI 资产交接](external-ai-assets.md)；参数示例在内置 model-editing Workflow。已有常驻 Blender 实例需启动新实例才会导入这些模块，手册文本更新本身无需重启。
+接续已有外部资产前先复核工作区 manifest 的 `qa_preview`、尺度与实际导入结果；参数示例在内置 model-editing Workflow。已有常驻 Blender 实例需启动新实例才会导入这些模块，手册文本更新本身无需重启。
 
 `physics.step_simulation_bounded` 在帧间检查软超时，单次 Blender 求值不能被立即打断；实际耗时可能越过截止点，须以返回帧列表和截断原因判断覆盖范围。`character.humanoid_blockout` 仅提供比例白模，应继续完成细化、拓扑和绑定，不能直接当作人物成品。`anim.sample_pose_frames` 最多接受 1000 个帧，转台相机帧数为 2–10000；工具侧动画查询另有 32 帧入口上限。
 

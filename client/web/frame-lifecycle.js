@@ -324,6 +324,7 @@
         editVersionRef.current += 1;
         pendingRef.current = { active: false };
         setPending(false);
+        setConsentPrompt(null);
         setNavBusy(false);
         setDraft('');
         setRemote({ mode: 'idle', activity: '', url: '', running: false });
@@ -393,6 +394,10 @@
           abortRef.current = null;
         };
       }, [resetKey]);
+
+      React.useEffect(() => {
+        if (!envHasView) setConsentPrompt(null);
+      }, [envHasView]);
 
       // `recent` is pinned once: the first /state (or /ensure) returns ui.runtimeId, and every
       // later request/WS carries that binding. A WS must never start on bare `recent`, because

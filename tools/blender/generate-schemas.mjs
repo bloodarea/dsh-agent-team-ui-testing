@@ -253,6 +253,8 @@ const materialParams = {
   ior:positive,transmission:{type:'number',minimum:0,maximum:1},emissionColor:ref('colorLinear'),emissionStrength:nonNegative
 };
 const materialPresets = ['pbr_metal','pbr_wood','pbr_fabric','pbr_glass','pbr_skin','pbr_painted','pbr_emissive','from_image_texture'];
+const strokePoints = {type:'array',items:{type:'array',items:{type:'number',minimum:0,maximum:1},minItems:2,maxItems:2},minItems:1,maxItems:4096,
+  description:'Normalized VIEW_3D window-region points [u, v] in 0..1, origin bottom-left. Points are resolved against the current VIEW_3D WINDOW region; no mouse or keyboard events are synthesized.'};
 const opArgs = {
   'collection.ensure': obj({sceneId:ref('sceneId')}),
   'object.ensure': obj({sceneId:ref('sceneId'),stableId:{type:'string',pattern:'^(obj|part)_[a-z][a-z0-9_]{0,47}$'},label:str(1024),kind:enumS('empty','mesh')}),
@@ -285,7 +287,16 @@ const opArgs = {
     params:obj({...materialParams,...(preset === 'from_image_texture' ? {imageName:{...str(1024),description:'Registered bpy image name, not a filesystem path.'}} : {})},[]),assignTo:ref('target')
   },['sceneId','stableId','preset']))},
   'light.ensure': obj({sceneId:ref('sceneId'),stableId:{type:'string',pattern:'^lig_[a-z][a-z0-9_]{0,47}$'},lightType:enumS('AREA','POINT','SUN','SPOT','HDRI'),location:ref('vec3'),rotation:ref('quatWxyz'),energy:nonNegative,color:ref('colorLinear'),size:positive,sizeY:positive,spotSize:{type:'number',exclusiveMinimum:0,maximum:180},spotBlend:{type:'number',minimum:0,maximum:1},hdriName:{...str(1024),description:'Registered bpy image name for the HDRI environment.'},strength:nonNegative},['sceneId','stableId','lightType']),
-  'camera.ensure': obj({sceneId:ref('sceneId'),stableId:{type:'string',pattern:'^cam_[a-z][a-z0-9_]{0,47}$'},location:ref('vec3'),rotation:ref('quatWxyz'),lens:positive,sensorWidth:positive,clipStart:positive,clipEnd:positive,makeActive:{type:'boolean'}},['sceneId','stableId'])
+  'camera.ensure': obj({sceneId:ref('sceneId'),stableId:{type:'string',pattern:'^cam_[a-z][a-z0-9_]{0,47}$'},location:ref('vec3'),rotation:ref('quatWxyz'),lens:positive,sensorWidth:positive,clipStart:positive,clipEnd:positive,makeActive:{type:'boolean'}},['sceneId','stableId']),
+  'sculpt.stroke': obj({sceneId:ref('sceneId'),target:ref('target'),stroke:strokePoints,
+    brush:{type:'string',minLength:1,maxLength:32,description:'Sculpt brush type (Brush.sculpt_brush_type), for example SMOOTH, DRAW, INFLATE or GRAB.'},
+    size:{type:'number',exclusiveMinimum:0,maximum:1000},strength:{type:'number',minimum:0,maximum:1},
+    maskVertexGroup:{type:'string',minLength:1,maxLength:64,description:'Vertex group name. When present, group members stay editable while every other vertex is masked through the .sculpt_mask attribute.'}},
+    ['sceneId','target','stroke']),
+  'paint.image_stroke': obj({sceneId:ref('sceneId'),target:ref('target'),
+    image:{type:'string',minLength:1,maxLength:1024,description:'Registered bpy.data.images name used as the texture paint canvas.'},
+    stroke:strokePoints,color:ref('colorLinear'),size:{type:'number',exclusiveMinimum:0,maximum:1000},strength:{type:'number',minimum:0,maximum:1}},
+    ['sceneId','target','image','stroke'])
 };
 const opWrites = [];
 const opsManifest = Object.entries(opArgs).map(([opId, schema]) => {

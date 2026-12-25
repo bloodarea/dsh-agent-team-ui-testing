@@ -19,7 +19,7 @@
 1. **安全打开或导入**：`.blend` 用 `blender_project.action=open`（关闭脚本自启），外部格式用 `blender_project.action=import`；切新工程前若当前工程未保存先落盘。
 2. **读取基线资产树**：用 `blender_scene_query.kind=full`（`includeUnmanaged=true`）拿全场景清单、`bboxWorld`、网格面数、修改器与材质槽；如有带修改器表面同时查 `evaluated=true`。
 3. **记录基线快照并聚焦拍照**：调用 `blender_control.action=checkpoint` 存可恢复基线；用 `blender_view.action=get` 记下当前视角，然后 `blender_view.action=focus` 对准目标对象，拍一张改前 `blender_capture.source=inspection_sheet` 留作对照。
-4. **精准执行修改脚本**：在 `blender_scene_apply` 提交 `script.exec`，开启 `allowUnmanaged=true`、`targetObjects` 列表与 `rollbackOnError: true`。需要加贴图或 HDRI 先经 `blender_project.action=loadAsset` 注册再用 `datablockName` 装配，不碰磁盘路径；位置调整用 `kit.qa.place_on(obj, target_or_z, offset)` 与 `kit.qa.world_bbox(obj)` 按世界坐标算。
+4. **精准执行修改脚本**：在 `blender_scene_apply` 提交 `script.exec`，开启 `allowUnmanaged=true`、`targetObjects` 列表与 `rollbackOnError: true`。需要加贴图或 HDRI 先经 `blender_project.action=loadAsset` 注册再用 `datablockName` 装配，不碰磁盘路径；位置调整用 `kit.qa.place_on(obj, target_or_z, offset)` 与 `kit.qa.world_bbox(obj)` 按世界坐标算。局部平滑/补缝改用 `sculpt.stroke`、手绘贴图补色用 `paint.image_stroke`（轨迹用归一化视口坐标，回读 `changedVertices` / `changedPixels`，详见 [原生笔刷编辑](../references/native-editing.md)）。
 5. **异常恢复（如有翻车）**：脚本报错或超面数自动回滚；若改完看图不满意，调用 `blender_control.action=rollback` 退回已保存 checkpoint 再读回核实基线，不要在烂摊子上叠补丁。
 6. **同视角前后对照与断言**：改完按同样视角重拍四视图对比（有参考图时跑 `reference_diff` 校验轮廓），并用 `blender_verify` 核对目标改动指标（尺寸、贴地、接触、防穿模、拓扑、材质、连通性 `assembly`）和未授权对象是否真保持零变动；动过材质/UV 且要导出时用 `kit.texture.bake_procedural_pbr` 烘培兼容贴图并查 `kit.uv.uv_stats` 与 `kit.qa.check_external_images`。
 7. **保存与回导交付**：原绑定 `.blend` 用 `blender_project.action=save`；需保留原文件或首次落盘导入资产时用 `saveAs`，再按需求 `export` 并经 [优化导出 QA](../systems/optimization-export-qa.md) 回导验真。

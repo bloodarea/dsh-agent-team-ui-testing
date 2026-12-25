@@ -1579,6 +1579,24 @@
       "executionClass": "blender-scene-write",
       "sideEffectClass": "scene-write",
       "timeoutMs": 10000
+    },
+    {
+      "opId": "sculpt.stroke",
+      "opVersion": 1,
+      "schemaRef": "operations/v1/sculpt.stroke.schema.json",
+      "support": "supported",
+      "executionClass": "blender-scene-write",
+      "sideEffectClass": "scene-write",
+      "timeoutMs": 10000
+    },
+    {
+      "opId": "paint.image_stroke",
+      "opVersion": 1,
+      "schemaRef": "operations/v1/paint.image_stroke.schema.json",
+      "support": "supported",
+      "executionClass": "blender-scene-write",
+      "sideEffectClass": "scene-write",
+      "timeoutMs": 10000
     }
   ],
   "errorCodes": [

@@ -5,7 +5,7 @@ description: Blender 3D 资产制作与已有模型修改总控：在未指定�
 
 # Blender Director
 
-用于 `environmentId=three-d`、`providerId=blender` 的同屏 3D 制作与修改。加载前按 [catalog.json](catalog.json) 路由：先读对应 Workflow，再按当前阶段按需读取 `systems/`；成片 Lookdev、人物衣壳及陶瓷/石材材质可继续按需读 [Lookdev 与服装配方](references/lookdev-and-garment.md)，不一次展开全部手册。
+用于 `environmentId=three-d`、`providerId=blender` 的同屏 3D 制作与修改。加载前按 [catalog.json](catalog.json) 路由：先读对应 Workflow，再按当前阶段按需读取 `systems/`；成片 Lookdev、人物衣壳及陶瓷/石材材质可继续按需读 [Lookdev 与服装配方](references/lookdev-and-garment.md)；需要局部笔刷修形或手绘贴图补色时读 [原生笔刷编辑](references/native-editing.md)（`sculpt.stroke` / `paint.image_stroke`）。不一次展开全部手册。
 
 ## 作品质量基准（默认追求高成品质量）
 
@@ -45,7 +45,7 @@ description: Blender 3D 资产制作与已有模型修改总控：在未指定�
 1. **安全加载**：`.blend` 用 `blender_project.action=open`，`.glb/.gltf/.fbx/.obj` 用 `blender_project.action=import`（只传工作区相对路径，不执行工程内嵌脚本）。
 2. **全量盘点**：用 `blender_scene_query.kind=full`（`includeUnmanaged=true`）读取全部对象身份、`bboxWorld`、网格、修改器、材质与骨架关联；若要改共享网格或共享材质中的单个对象，先复制独立数据块再改，避免误伤其他零件。
 3. **打点并聚焦**：调 `blender_control.action=checkpoint` 记录修改前基线，`blender_view.action=focus` 框选目标对象，先拍一张四视图对照基线。
-4. **定点改模**：在 `blender_scene_apply` 的 `script.exec` 中显式传 `allowUnmanaged=true` 与 `targetObjects`，只修改目标及必需依赖，保持原对象层级与命名稳定。人体修形可参考 `kit.character.build_organic_base` 的轮廓，但保留原骨架/UV，不擅自替换本体；获准重做衣物时用 `kit.character.create_garment_shell`，陶瓷/石材表面分别用 `kit.material.pbr_ceramic` / `kit.material.pbr_stone`。仅在授权更新成片展示时，按 `kit.lookdev.frame_camera` → `kit.lookdev.setup_lighting` → `kit.lookdev.clean_world_bg` 更新相机、灯光和背景，并保留原机位用于前后对照。
+4. **定点改模**：在 `blender_scene_apply` 的 `script.exec` 中显式传 `allowUnmanaged=true` 与 `targetObjects`，只修改目标及必需依赖，保持原对象层级与命名稳定。人体修形可参考 `kit.character.build_organic_base` 的轮廓，但保留原骨架/UV，不擅自替换本体；获准重做衣物时用 `kit.character.create_garment_shell`，陶瓷/石材表面分别用 `kit.material.pbr_ceramic` / `kit.material.pbr_stone`。局部平滑/补缝用 `sculpt.stroke`、手绘贴图补色用 `paint.image_stroke`（见 [原生笔刷编辑](references/native-editing.md)；轨迹用归一化视口坐标，回读 `changedVertices` / `changedPixels` 确认生效）。仅在授权更新成片展示时，按 `kit.lookdev.frame_camera` → `kit.lookdev.setup_lighting` → `kit.lookdev.clean_world_bg` 更新相机、灯光和背景，并保留原机位用于前后对照。
 5. **前后对比与交付**：用同视角四视图和 `blender_verify` 验证目标改到位且未改部分保持不变；已绑定工程用 `blender_project.action=save` 保存（需保留原文件或首次落盘用 `saveAs`），再按需 `export` 并回导检查。
 
 ## 执行接口、沙箱与同屏控权

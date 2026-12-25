@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const PLAN = join(ROOT, 'docs/internal/blender-agent/DELIVERY-PLAN.md');
+const PLAN = join(ROOT, 'docs/internal/olds/blender-agent-v1-v8/DELIVERY-PLAN.md');
 
 /** Slices that must each own exactly one row in the §3 table. */
 const REQUIRED = [

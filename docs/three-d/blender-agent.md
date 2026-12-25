@@ -1,6 +1,6 @@
 # 3D（Blender）工具与 Skill
 
-`three-d` 环境的 Blender 运行环境提供 **13 个 `blender_*` 工具、15 个受控 op**，并随插件发布 `blender-director` Skill。Agent 与调试面板共用同一 DSH 工作区的 Blender 实例；场景、工作区、着色和视角的改动都能在面板中看见。跨环境入口见 [Tools 与 Skills 概览](../tools.md)。
+`three-d` 环境的 Blender 运行环境提供 **13 个 `blender_*` 工具、17 个受控 op**，并随插件发布 `blender-director` Skill。Agent 与调试面板共用同一 DSH 工作区的 Blender 实例；场景、工作区、着色和视角的改动都能在面板中看见。跨环境入口见 [Tools 与 Skills 概览](../tools.md)。
 
 ## 启用与发现
 
@@ -84,13 +84,14 @@ Schema 中的 `lens`、`cameraId`、`padding` 等字段是否由当前视图内�
 
 ## 场景执行与查询
 
-15 个受控 op 是 8 个基础操作、`script.exec` 与 6 个 Macro Op：
+17 个受控 op 是 8 个基础操作、`script.exec` 与 8 个 Macro Op：
 
 - 基础：`collection.ensure`、`object.ensure`、`object.parent`、`object.transform`、`mesh.primitive`、`object.remove`、`material.ensure`、`material.assign`。
 - 脚本：`script.exec`，可调用 [dsh_blender_kit](blender-runtime.md#dsh_blender_kit) 14 个子模块；脚本先通过 AST 检查，再按对象范围、超时和求值后三角面预算执行。
-- Macro：`modifier.ensure`、`modifier.apply`、`uv.unwrap`、`material.preset`、`light.ensure`、`camera.ensure`。
+- Macro：`modifier.ensure`、`modifier.apply`、`uv.unwrap`、`material.preset`、`light.ensure`、`camera.ensure`、`sculpt.stroke`、`paint.image_stroke`。
+- 原生笔刷：`sculpt.stroke`（Sculpt 笔刷，默认 `SMOOTH`，可选 `maskVertexGroup` 保护）与 `paint.image_stroke`（Texture Paint 手绘落点）。两者以当前 `VIEW_3D` 窗口区域的归一化坐标 `stroke: [[u, v], ...]`（0–1，原点左下角）给出轨迹，调用 Blender 自带笔刷算子并回读 `changedVertices` / `changedPixels` 等指标；不模拟鼠标或键盘事件，`FINISHED` 不等于生效。`paint.image_stroke` 的 `color` 为线性 RGB，`image` 必须是已存在的 `bpy.data.images` 名。
 
-外部资产接续先检测工作区 `asset_manifest.json`，实际打开 `qa_preview` 复核外部门禁，再按四类条目选算子；缺预览或未通过时不导入。完整交接、NPZ/尺度与 BVH 口径见[外置 AI 资产接续](external-ai-assets.md)，具体调用配方由内置 `blender-director` 的 model-editing Workflow 提供。
+外部资产接续先检测工作区 `asset_manifest.json`，实际打开 `qa_preview` 复核外部门禁，再按四类条目选算子；缺预览或未通过时不导入。相关导入资产仍须按实际 Blender 回读与渲染结果验证；本发行版不提供或推荐本地神经模型生成 Skill。
 
 ### dsh_blender_kit 调用与边界
 
@@ -134,7 +135,7 @@ Schema 中的 `lens`、`cameraId`、`padding` 等字段是否由当前视图内�
 
 `kit.material.pbr_glass` 的透射材质不会替调用方修改场景设置；在 EEVEE 中还需调用方开启场景级 raytracing。新增 kit 模块在常驻 Blender 实例启动时只导入一次；要使用新函数需启动新实例。
 
-操作参数见 [15 个 op 的 args 速查](../tool-parameter-schemas.md#15-个受控-op-的-args)。工具输入允许最多 100 项，内核单批最多 32 项；调用者应遵循能力返回的批量限额，拆分操作并逐批验证。`object.ensure` 的对象类型为 `empty`，网格通过 `mesh.primitive` 或脚本创建。
+操作参数见 [17 个 op 的 args 速查](../tool-parameter-schemas.md#17-个受控-op-的-args)。工具输入允许最多 100 项，内核单批最多 32 项；调用者应遵循能力返回的批量限额，拆分操作并逐批验证。`object.ensure` 的对象类型为 `empty`，网格通过 `mesh.primitive` 或脚本创建。
 
 查询可读取已有非托管模型；`bboxWorld` 表示世界坐标包围盒，`meshSource=original|evaluated` 区分原网格与应用修改器效果后的几何。尺寸、接地和空间关系应使用世界坐标与求值后几何，不能仅根据局部缩放或截图判断。分页与字段投影不会证明未返回对象不存在。
 
@@ -167,7 +168,7 @@ Schema 中的 `lens`、`cameraId`、`padding` 等字段是否由当前视图内�
 
 ## 内置 Skill 与 model-editing 工作流
 
-[目录](../../skills/blender-director/catalog.json) 登记 **13 条目：1 Director + 8 System + 4 Workflow**。Skill 指导制作与验证，通过工具执行，不能绕过脚本沙箱或工具守卫。
+[目录](../../skills/blender-director/catalog.json) 登记 **14 条目：1 Director + 9 System + 4 Workflow**。Skill 指导制作与验证，通过工具执行，不能绕过脚本沙箱或工具守卫。
 
 | 分类 | 入口与职责 |
 | --- | --- |

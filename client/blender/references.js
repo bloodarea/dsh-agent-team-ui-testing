@@ -50,7 +50,7 @@
           h('summary', null, h('span', null, label),
             h('small', { title: item.path || '浏览器仅提供文件名' }, item.path || item.name)),
           open && h(BlenderReferencePreview, { scope, generation, item, label })),
-        h('button', { type: 'button', className: 'utb-blender-editor-close utb-blender-reference-remove',
+        h('button', { type: 'button', className: 'utb-floating-window-close utb-blender-reference-remove',
           'aria-label': `移除${label}`, title: `移除${label}`, disabled: !canRemove,
           onClick: () => void onRemove(item.id),
         }, '×'));
@@ -190,7 +190,8 @@
 
       if (!open) return null;
       const errors = loadError || mutationError;
-      return h(BlenderFloatingWindow, { ...windowProps, id: 'references', label: BLENDER_REFERENCES_LABEL, autoFocus: true },
+      return h(FloatingWindow, { ...windowProps, 'data-utb-blender-editor': 'references',
+        label: BLENDER_REFERENCES_LABEL, autoFocus: true, minimumClearance: 160 },
         h('div', { className: 'utb-blender-reference-body' },
           state?.items.length > 0 && h('div', { className: 'utb-blender-reference-list' },
             state.items.map((item, index) => h(BlenderReferenceRow, {

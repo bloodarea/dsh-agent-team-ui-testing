@@ -195,7 +195,8 @@ const COMMAND_OPS = new Set(['hello', 'scene.query', 'scene.apply', 'project.sav
   'script.exec', 'control.checkpoint', 'control.rollback', 'control.state', 'control.status', 'render.still']);
 const SCENE_OPS = new Set(['collection.ensure', 'object.ensure', 'object.parent', 'object.transform',
   'mesh.primitive', 'object.remove', 'material.ensure', 'material.assign', 'script.exec',
-  'modifier.ensure', 'modifier.apply', 'uv.unwrap', 'material.preset', 'light.ensure', 'camera.ensure']);
+  'modifier.ensure', 'modifier.apply', 'uv.unwrap', 'material.preset', 'light.ensure', 'camera.ensure',
+  'sculpt.stroke', 'paint.image_stroke']);
 const SUPPORTED_OPS = new Set([...COMMAND_OPS, ...SCENE_OPS]);
 
 function versionNumber(version) {
@@ -549,7 +550,9 @@ function createBlenderInstance(options = {}) {
 
     const args = ['--factory-startup', '--disable-autoexec', '--enable-event-simulate', '-noaudio', '-t', '4',
       '-p', '0', '0', ...SIZE.map(String)];
-    if (isBlender45(version)) args.push('--gpu-backend', 'vulkan');
+    // Blender 5.3's Vulkan initialization can crash in the NVIDIA driver on a private Win32 desktop.
+    if (windows) args.push('--gpu-backend', 'opengl');
+    else if (isBlender45(version)) args.push('--gpu-backend', 'vulkan');
     if (project) {
       const info = isAbsolute(project) && /\.blend$/i.test(project) && await stat(project).catch(() => null);
       if (!info?.isFile()) throw new ViewportError('BLENDER_PROJECT_INVALID', 'Blender 工程须为可读的绝对 .blend 路径。', 503);

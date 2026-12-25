@@ -34,7 +34,7 @@ node tests/acceptance/t4-visual-fixtures.mjs   # 动态视觉靶机
 node tests/acceptance/t4-network-fixtures.mjs  # 动态网络靶机
 node tests/acceptance/network-p0.mjs           # 网络 P0
 node tests/acceptance/network-chain.mjs        # 电商链路场景
-node tests/acceptance/devtools.mjs             # DevTools 独立窗口：Host 投影、真实连接、共存与端口重试
+node tests/acceptance/devtools.mjs             # DevTools：Host 投影、iframe 连接、共存与端口重试
 node tests/acceptance/pick-element-host.mjs    # 选元素 Host：坐标空间/命中/详情/可见区边界/只读语义
 node tests/acceptance/context-menu-host.mjs    # 页面右键：真实取消状态/iframe/默认菜单动作/过期令牌
 node tests/acceptance/workspace-isolation.test.mjs
@@ -79,14 +79,16 @@ node tests/acceptance/headed-input-x11.mjs # Linux/X11 有头窗口、面板输�
 node tests/acceptance/canvas-wheel.mjs     # 隔离 DSH + 无头 Chrome 的滚轮消费/命中/A2 瞬态
 node tests/acceptance/popup-tabs.mjs       # 隔离 DSH + 无头 Chrome 的内部标签页/target=_blank/关闭回收
 DSH_UI_TESTING_CHROME=$PWD/tests/acceptance/chrome-wrapper.sh node tests/acceptance/tab-lock.mjs # 保活锁 Host 侧（idle 压到 1s，锁定与解锁对照）
-node tests/acceptance/devtools-gui.mjs     # 隔离 DSH + 无头 Chrome 的 DevTools 弹窗断言
+node tests/acceptance/devtools-gui.mjs     # 隔离 DSH + 无头 Chrome 的 DevTools 浮层断言
 node tests/acceptance/pick-element-gui.mjs # 隔离 DSH + 无头 Chrome 的选元素模式/悬浮/加入聊天框断言
 node tests/acceptance/verify-3081.mjs      # 隔离宿主 HTTP 集成
 ```
 
 `viewport-gui.mjs` 与 `verify-3081.mjs` 复用隔离实例。改 Host 后应先重启该实例。改客户端后按[客户端开发](../developer/verification.md#客户端开发)构建，并在取证前刷新页面。
 
-`devtools.mjs` 在 fake ctx 上驱动真实无头 Chromium：验证 `ui.devtools` 的 scoped-only 投影、固定 loopback 端口与精确 allow-origin、DevTools 前端真实连接（shadow DOM 中出现目标标记）、screencast 与 T2 共存，以及端口冲突/端点身份不符时的有界重试。`devtools-gui.mjs` 自己启动私有隔离 DSH 与无头 Chrome，验证真实「更多 → 打开调试工具」点击、`opener=null`/无 Referer、弹窗被拦截时的本地提示、标注模式禁用与预览共存。它只证明弹窗 target 与内容，不证明真实桌面窗口外观；GUI 内 T2 与非 loopback GUI 按 `NOT_RUN` 原样报告，不要用推断补成通过。
+`devtools.mjs` 在测试 Host 上驱动真实无头 Chromium，验证 `ui.devtools` 的作用域、固定 loopback 端口、精确 allow-origin、iframe 无 Referer、DevTools Elements 显示被检查页面的 DOM，以及预览与 T2 操作共存。Windows 可用 `DSH_ACCEPTANCE_CHROME` 指定 `chrome.exe`。监听地址读回与端口冲突注入用例需要 Linux。
+
+`devtools-gui.mjs` 使用隔离 DSH 和无头 Chrome 检查「更多 → 打开调试工具」入口、原生 DevTools 浮层、标签页切换与空态。
 
 `pick-element-host.mjs` 在 fake-Cordis harness 上驱动真实无头 Chromium 与仓库 fixture：先实证 `DOM.getNodeForLocation` 是文档坐标（且只命中当前可见区）、`DOM.getBoxModel` 是根帧视口坐标，再断言固定/滚动/空白/越界命中、detail 的 selector/selectorQuality、outerHTML/text 的显式截断与长度字段、role/name、shadow（open/closed）、嵌套 same-process frame 命中（顶层视口 rect、该 frame 的 `loaderId`、select 投影与写回、伪造 loaderId 的 `stale-target`）、主帧未知 fail-closed、`scroll`/`loaderId` 回显与导航一致性，以及只读语义（不进 `run` 队列、不 ensure、不占租约、不写 `lastError`、不加页）。要求项计 145 条，`NOT_RUN` 只保留 SSR 文档一项（仓库内没有该 fixture）。不要用「返回了元素」代替「与真实 DOM 读数一致」。
 

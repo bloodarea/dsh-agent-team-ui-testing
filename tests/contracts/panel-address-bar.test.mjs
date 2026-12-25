@@ -135,14 +135,77 @@ test('下拉挂在地址栏内部右侧，条目点击走导航，转在标签�
 });
 
 test('「转到」走与回车完全相同的提交路径', () => {
-  // The panel's submit grew the consent retry arguments (`allowRanges`, `inheritConsent`); the
-  // contract here is only that an explicit address can be passed, not the exact arity.
   assert.ok(/function submit\(event, overrideAddress[,)]/u.test(clientSource), 'submit 要支持指定地址');
   assert.ok(clientSource.includes("const source = typeof overrideAddress === 'string' ? overrideAddress : draft;"),
     '没有指定地址时必须回落到地址栏草稿（= 回车语义）');
   assert.ok(clientSource.includes("button('转到', h(IconGo, null), () => submit(undefined), annotOn || busy"),
     '「转到」必须调用同一个 submit，且标注模式/导航中禁用');
   assert.ok(clientSource.includes("'data-utb-go'"), '「转到」要暴露验收钩子');
+});
+
+test('确认后立即显示加载，使用原标签和网址发一次请求，并采用返回的页面状态', async () => {
+  const start = clientSource.indexOf('      function finishNavigation(');
+  const end = clientSource.indexOf('      function reload()', start);
+  assert.ok(start >= 0 && end > start);
+  const url = 'http://192.168.0.5/example';
+  const scope = { kind: 'session', sessionId: 'original-session' };
+  const scopeRef = { current: scope };
+  const resetEpochRef = { current: 1 };
+  const calls = [];
+  const panel = {};
+  let resolveRetry;
+  const deps = {
+    window: { location: { origin: 'http://127.0.0.1:44500' } },
+    annotRef: { current: { on: false } }, pendingRef: { current: { active: false } },
+    writesPausedRef: { current: false }, envHasViewRef: { current: true },
+    editVersionRef: { current: 0 }, dirtyRef: { current: false },
+    requestGenerationRef: { current: 0 }, abortRef: { current: null },
+    scopeRef, resetEpochRef, draft: url, navBusy: false,
+    annotNavigationClear() {}, noteHostScope() {}, noteLegacyHost() {},
+    setPending(value) { panel.pending = value; },
+    setDraft(value) { panel.draft = value; },
+    setError(value) { panel.error = value; },
+    setConsentPrompt(value) { panel.prompt = value; },
+    setActivity(value) { panel.activity = value; },
+    acceptRemote(state) { panel.remote = state; },
+    syncDraft() { panel.draft = panel.remote?.ui?.address; },
+    runtimeIdOf: (state) => state?.ui?.runtimeId,
+    viewOf: (state) => state?.ui?.view,
+    async callHost(op, body, options) {
+      calls.push({ op, body, scope: options.scope });
+      if (op === 'ensure') return { state: { ui: { runtimeId: 'original-runtime', view: {} } } };
+      if (body.allowRanges) return new Promise((resolve) => { resolveRetry = resolve; });
+      const error = new Error('restricted');
+      error.payload = { details: { consentable: ['private192'] } };
+      throw error;
+    },
+  };
+  const { submit, navigateFromAddress } = new Function(...Object.keys(deps),
+    clientSource.slice(start, end) + '\nreturn { submit, navigateFromAddress };')(...Object.values(deps));
+  await submit();
+  assert.deepEqual(calls.map(({ op }) => op), ['ensure', 'navigate']);
+  const approval = panel.prompt;
+  assert.equal(approval.url, url);
+  scopeRef.current = { kind: 'recent', binding: 'other-recent-runtime' };
+  const retry = navigateFromAddress(new URL(approval.url), approval, true);
+  assert.equal(panel.pending, true);
+  assert.equal(panel.prompt, null);
+  assert.match(panel.activity, /正在加载/);
+  assert.deepEqual(calls.slice(2), [{ op: 'navigate', scope, body: {
+    url, allowRanges: ['private192'], inheritConsent: true, expectedRuntimeId: 'original-runtime',
+  } }]);
+  await navigateFromAddress(new URL(approval.url), approval, true);
+  assert.equal(calls.length, 3, '在途确认不得重复提交');
+  const landed = { ui: { address: url, runtimeId: 'original-runtime' } };
+  resolveRetry({ state: landed });
+  await retry;
+  assert.equal(panel.pending, false);
+  assert.equal(panel.remote, landed);
+  assert.equal(panel.draft, url);
+
+  resetEpochRef.current += 1;
+  await navigateFromAddress(new URL(approval.url), approval, true);
+  assert.equal(calls.length, 3, '切换标签后不得提交上一个标签的确认');
 });
 
 test('历史来自已接受的地址：失败导航不记录，重定向记录最终页', () => {

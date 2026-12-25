@@ -62,7 +62,7 @@
               frameMetaRef.current.delete(previous);
             }, 2000);
           },
-          onState(state) { if (mounted) ingestHostState(state); },
+          onState(state) { if (mounted && scopeRef.current === scopeNow) ingestHostState(state); },
           onTransport(kind) { if (mounted) setTransportKind(kind); },
           onSeedStatus(status) {
             if (!mounted) return;
@@ -87,16 +87,17 @@
           const generation = requestGenerationRef.current;
           try {
             const state = await getHost('/state', scopeNow, controller.signal);
-            if (!cancelled && generation === requestGenerationRef.current) {
+            if (!cancelled && scopeRef.current === scopeNow && generation === requestGenerationRef.current) {
               // The transport needs the (redacted) url before the adopted seed context is published,
               // otherwise a URL change would key one seed request under the previous page.
               if (transportRef.current) transportRef.current.noteState({ url: state.url });
               ingestHostState(state);
             }
           } catch (error) {
-            if (cancelled || (error && error.name === 'AbortError')) return;
+            if (cancelled || scopeRef.current !== scopeNow || (error && error.name === 'AbortError')) return;
             const code = error && error.code ? String(error.code) : '';
-            // A binding whose entry was evicted (idle close) must be re-resolved, not reused.
+            // A binding whose entry was evicted (idle close) must be dropped so the panel can
+            // select the primary view or resolve a fresh recent binding.
             if (scopeNow.kind === 'recent' && scopeNow.binding && /SCOPE_NOT_FOUND|BINDING/i.test(code)) {
               discardBinding(scopeNow.binding);
             }

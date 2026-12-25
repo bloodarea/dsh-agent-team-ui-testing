@@ -41,7 +41,15 @@
 
       function discardBinding(value) {
         const next = value ? String(value) : '';
-        setBindingState((current) => (current.identityKey === identityKey && current.value === next ? { identityKey, value: '' } : current));
+        if (!next || scopeRef.current.binding !== next) return;
+        const child = stableViewsRef.current?.views.find((view) => view.kind === 'popup' && view.runtimeId === next);
+        if (child) {
+          viewSwitchRef.current = true;
+          retiredRuntimeRef.current = '';
+          setActiveViewId((current) => current === child.id ? 'primary' : current);
+          return;
+        }
+        setBindingState((current) => current.value === next ? { ...current, value: '' } : current);
       }
 
       function markLegacyHost() {
@@ -179,11 +187,7 @@
           const primaryRuntimeId = stableViews && stableViews.primaryRuntimeId ? String(stableViews.primaryRuntimeId) : '';
           if (!primaryRuntimeId) return;
           setTabNotice('');
-          callHost('close', {}, { scope: scopeSnapshot('recent', '', primaryRuntimeId, false) }).then(() => {
-            viewSwitchRef.current = true;
-            retiredRuntimeRef.current = '';
-            setActiveViewId('primary');
-          }).catch((error) => {
+          callHost('close', {}, { scope: scopeSnapshot('recent', '', primaryRuntimeId, false) }).catch((error) => {
             const code = String((error && error.code) || '');
             showTabNotice(code === 'BUSY'
               ? '标签正在执行操作，稍后再关闭'
@@ -197,7 +201,7 @@
           // The Host answer is the success signal: retire the view locally so the strip, the
           // active tab and the empty state do not wait one more /state poll to agree.
           dropClosedView(view);
-          if (activeViewId === view.id) {
+          if (scopeRef.current.binding === view.runtimeId) {
             viewSwitchRef.current = true;
             retiredRuntimeRef.current = '';
             setActiveViewId('primary');
@@ -259,83 +263,6 @@
       })();
 
       /**
-       * DevTools menu state (docs/internal/devtools-popup.md §5). Enabled only when this accepted
-       * snapshot carries a strict loopback inspector URL for the live page, the GUI itself is on
-       * loopback, the Web view is active and annotation mode is off. A Host without the field is
-       * "unsupported" — the URL is never guessed from the page address.
-       */
-      const devtoolsInfo = (() => {
-        const devtools = ui && ui.devtools && typeof ui.devtools === 'object' ? ui.devtools : null;
-        if (!devtools) return { enabled: false, url: '', title: '当前运行时不支持调试工具' };
-        if (!guiHostIsLoopback()) {
-          return { enabled: false, url: '', title: '调试工具仅支持浏览器与 DSH 同机访问；远程 GUI 暂不支持' };
-        }
-        if (!envHasFeature(env, 'devtools') || !running || devtools.available !== true) {
-          return { enabled: false, url: '', title: '请先在调试视图中打开页面' };
-        }
-        const validated = validateDevtoolsUrl(devtools.url);
-        if (!validated) return { enabled: false, url: '', title: '当前运行时不支持调试工具' };
-        return { enabled: true, url: validated, title: '在独立窗口中调试当前页面；修改页面或模拟设置会影响自动化' };
-      })();
-      const devtoolsRuntimeId = ui ? String(ui.runtimeId || '') : '';
-      // A scope/runtime switch drops the previous runtime's fallback link (its port may be gone).
-      React.useEffect(() => { setDevtoolsNotice(null); }, [devtoolsRuntimeId]);
-
-      /**
-       * Open one fresh external DevTools window inside the user-activation stack.
-       *
-       * `window.open` must run before any await/fetch, so the accepted URL is used directly. The
-       * features deliberately omit `noopener`: a blocked open and a successful `noopener` open both
-       * return null, which would misreport the result. Instead the blank child is severed from the
-       * opener synchronously. The navigation is performed by the child's own script with a
-       * no-referrer policy — an opener-initiated `location.replace` would still send the GUI URL as
-       * Referer. Only a null handle/exception falls back to a local aria-live hint + real link.
-       */
-      function openDevtools() {
-        setMenu(false);
-        // Same-tick guard: the menu is disabled in annotation mode; a stale render must not bypass it.
-        if (annotOn || !devtoolsInfo.enabled) return;
-        const validatedUrl = devtoolsInfo.url;
-        const unique = globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function'
-          ? globalThis.crypto.randomUUID()
-          : (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
-        // Runtime-scoped and unique per click; never contains the page URL or a filesystem path.
-        const name = 'dsh-ui-testing-devtools-' + (devtoolsRuntimeId || 'runtime') + '-' + unique;
-        let child = null;
-        try {
-          child = window.open('about:blank', name, 'popup=yes,width=1200,height=800,resizable=yes,scrollbars=yes');
-        } catch (error) {
-          child = null;
-        }
-        if (!child) {
-          setDevtoolsNotice({
-            message: '浏览器未返回调试窗口，可允许弹出窗口后重试，或点击链接打开。',
-            url: validatedUrl,
-          });
-          return;
-        }
-        try {
-          child.opener = null;
-          const doc = child.document;
-          if (!doc) throw new Error('no blank document');
-          // `<` is escaped so the URL can never close the script element early.
-          const literal = JSON.stringify(validatedUrl).replace(/</g, '\\u003c');
-          doc.open();
-          doc.write('<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
-            + '<title>DevTools</title><scr' + 'ipt>location.replace(' + literal + ')</scr' + 'ipt>');
-          doc.close();
-          setDevtoolsNotice(null);
-        } catch (error) {
-          // Close only the blank window this click created; never touch an existing DevTools window.
-          try { child.close(); } catch (closeError) { /* ignore */ }
-          setDevtoolsNotice({
-            message: '无法打开调试窗口，可点击链接在新标签页打开调试工具。',
-            url: validatedUrl,
-          });
-        }
-      }
-
-      /**
        * Single entry point for every runtime snapshot (/state, /frame, navigation responses).
        * v1 snapshots are ordered by runtimeId + revision so a late response cannot move the
        * address bar backwards; a retired runtime is dropped. The visible draft is only replaced
@@ -371,6 +298,7 @@
             viewSwitchRef.current = false;
             dirtyRef.current = false;
             editVersionRef.current += 1;
+            setConsentPrompt(null);
             setError('');
           }
           // A document/address change invalidates the drawing (docs/viewport-control.md). The mode
@@ -388,6 +316,7 @@
             annotDropLocalView({ exit: false, discard: true });
           }
         }
+        remoteScopeEpochRef.current = scopeEpochRef.current;
         remoteRef.current = next;
         setRemote(next);
         if (!pendingRef.current.active && !dirtyRef.current) {
@@ -421,6 +350,7 @@
       function changeAddress(event) {
         editVersionRef.current += 1;
         dirtyRef.current = true;
+        setConsentPrompt(null);
         setDraft(event.target.value);
         setError('');
       }
@@ -436,6 +366,7 @@
         event.preventDefault();
         dirtyRef.current = false;
         editVersionRef.current += 1;
+        setConsentPrompt(null);
         setDraft(acceptedAddress());
         setError('');
       }

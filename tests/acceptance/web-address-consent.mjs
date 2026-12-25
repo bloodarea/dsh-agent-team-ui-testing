@@ -20,7 +20,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { createHarness, createFakeConnectionService, startPluginHttpServer } from './harness.mjs';
+import { createHarness, createFakeConnectionService, startPluginHttpServer, waitFor } from './harness.mjs';
 
 /**
  * 被测服务器绑到**本机自己的私网地址**，这样 `http://<私网ip>:port/` 是真的能连上的目标：
@@ -66,7 +66,9 @@ function otherPrivateAddress(address) {
 
 function startPingServer() {
   const host = findPrivateBindAddress();
+  let pageRequests = 0;
   const server = createServer((req, res) => {
+    if (req.url === '/') pageRequests += 1;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end('<!doctype html><title>private-lan-target</title><h1 id="ok">LAN OK</h1>');
   });
@@ -76,6 +78,7 @@ function startPingServer() {
       server,
       host,
       port: server.address().port,
+      get pageRequests() { return pageRequests; },
       close: () => new Promise((done) => server.close(done)),
     }));
   });
@@ -110,15 +113,17 @@ async function mountPanel({ root, agentId, workspaceId }) {
   assert.equal(configured.statusCode, 200, JSON.stringify(configured.body));
   const server = await startPluginHttpServer(harness);
   const headers = { 'x-ui-testing-scope-version': '1', 'x-ui-testing-session-id': agentId };
-  const navigate = (url, extra) => fetch(`${server.url}/plugins/ui-testing/navigate`, {
-    method: 'POST',
-    headers: { ...headers, 'content-type': 'application/json' },
-    body: JSON.stringify(extra ? { url, ...extra } : { url }),
-  }).then(async (response) => ({ status: response.status, body: await response.json() }));
+  const request = async (path, body) => {
+    const response = await fetch(`${server.url}/plugins/ui-testing/${path}`, body === undefined ? { headers } : {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
   return {
     harness,
     server,
-    navigate,
+    request,
+    navigate: (url, extra) => request('navigate', { url, ...extra }),
     dispose: async () => { await server.close(); await harness.dispose(); },
   };
 }
@@ -139,7 +144,12 @@ test('一个 Web 实例内，只放行被问到的那个私网段', async (t) =>
   const otherRange = rangeOf(otherPrivateAddress(ping.host));
   const metadata = 'http://169.254.169.254/';
 
-  // 1) 首次被拦：不是"没反应"，而是给出可供人决定的网段。
+  const ensured = await panel.request('ensure', {});
+  assert.equal(ensured.status, 200);
+  const runtimeId = ensured.body.state.ui.runtimeId;
+  const initialFrame = (await panel.request('frame')).body;
+
+  // 1) 首次被拦，Host 列出可供人决定的网段。
   const first = await panel.navigate(lan);
   assert.equal(first.status, 400, JSON.stringify(first.body));
   const details = first.body.details || {};
@@ -147,9 +157,21 @@ test('一个 Web 实例内，只放行被问到的那个私网段', async (t) =>
   assert.deepEqual(details.consentable, [lanRange]);
   assert.match(String(details.rangesText[0]), /RFC1918/);
 
-  // 2) 人类允许 → 面板带 allowRanges 重试 → 真的打开。
-  const allowed = await panel.navigate(lan, { allowRanges: [lanRange] });
+  const stale = await panel.navigate(lan, { allowRanges: [lanRange], expectedRuntimeId: 'retired-runtime' });
+  assert.equal(stale.status, 404);
+  assert.equal((await panel.navigate(lan)).status, 400, '旧标签授权不得写到当前标签');
+  assert.equal(ping.pageRequests, 0);
+
+  // 2) 同一次授权重试完成页面提交，静态页面自己向预览发出新帧。
+  const allowed = await panel.navigate(lan, { allowRanges: [lanRange], expectedRuntimeId: runtimeId });
   assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+  assert.equal(allowed.body.state.ui.address, lan);
+  const frame = await waitFor(async () => {
+    const next = (await panel.request(`frame?since=${initialFrame.seq}`)).body;
+    return next.image && next.state.ui.address === lan && next.epoch > (initialFrame.epoch ?? 0) && next;
+  }, { label: '新文档的预览帧' });
+  assert.equal(frame.state.title, 'private-lan-target');
+  assert.equal(ping.pageRequests, 1, '授权后只请求一次目标文档');
 
   // 3) 同一实例的另一个私网段仍然要问，且只问它自己。
   const second = await panel.navigate(other);
@@ -166,6 +188,11 @@ test('一个 Web 实例内，只放行被问到的那个私网段', async (t) =>
   // 5) 授权在实例内生效：放行过的段再导航不需要重问。
   const again = await panel.navigate(lan);
   assert.equal(again.status, 200, JSON.stringify(again.body));
+  const pageRequests = ping.pageRequests;
+  const anchor = await panel.navigate(lan + '#ok');
+  assert.equal(anchor.status, 200, JSON.stringify(anchor.body));
+  assert.equal(anchor.body.state.ui.address, lan + '#ok');
+  assert.equal(ping.pageRequests, pageRequests, '同文档锚点导航无需等待跨文档提交');
 });
 
 test('新 Web 实例不继承上一个实例的私网授权', async (t) => {
