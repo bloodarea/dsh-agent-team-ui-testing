@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | 公共外壳 | 会话入口、视图标题、环境选择、共享状态、公共组件组合 | `DebugViewBody` 仍集中持有状态、事件处理器与副作用 |
 | 公共视图组件 | 标注栏、尺寸栏、标注图层、状态栏和无视图回退 | 渲染已复用；部分处理器仍依赖现有 Web Host 状态与路由 |
-| 环境视图 | 环境自己的正文、目标画面与输入方式 | Web 调试正文和 Blender 纯视口 |
-| 环境坐标映射 | 将共享标注画布映射到该环境的显示区域 | 当前 Web 有专用映射，其他环境回退到空白画布映射 |
+| 环境视图 | 环境自己的正文、目标画面与输入方式 | Web 调试正文、Blender 视口和 Android 原生应用视图 |
+| 环境坐标映射 | 将共享标注画布映射到该环境的显示区域 | Web、Blender 与 Android 登记专用映射，默认视图等未登记环境回退到空白画布映射 |
 | Host 适配器 | 目标生命周期、能力准入、采集与实际操作 | 使用 `TargetAdapter`、`CapabilityAdapter`、`P0Provider`；与前端视图注册表是不同接口 |
 
 后端三类适配器见[适配器接口与接入指南](adapters.md)。不能仅通过增加一个前端视图函数，就认为新的真实目标环境已经接入。
@@ -44,23 +44,27 @@ DebugView(props)
 | 接点 | 返回与职责 | 当前调用方 |
 | --- | --- | --- |
 | `shellTabsBar(model, visible)` | 根据中立展示模型渲染标签、选中项、创建与关闭操作；不解析 URL 或调用 Web 路由 | 根外壳统一调用，模型来自当前环境的 `ENV_TABS` provider |
-| `shellAnnotBar()` | 标注模式下返回绘制、选择／框选、样式、截图、删除与清除控件 | Web、Blender 与无视图分支 |
-| `shellSizeBar()` | 按当前环境显示分辨率、显示缩放及可用的坐标和适应选项 | Web、Blender 与无视图分支 |
-| `shellAnnotLayer()` | 返回共享 SVG 标注图层，绘制图形、选择状态与手势草稿 | Web、Blender 与公共空白画布 |
+| `shellAnnotBar()` | 标注模式下返回绘制、选择／框选、样式、删除与清除控件，按环境显示截图入口 | Web、Blender、Android 与无视图分支 |
+| `shellSizeBar()` | 按当前环境显示分辨率、显示缩放及可用的坐标和适应选项 | Web、Blender、Android 与无视图分支 |
+| `shellAnnotLayer()` | 返回共享 SVG 标注图层，绘制图形、选择状态与手势草稿 | Web、Blender、Android 与公共空白画布 |
 | `shellStatusBar()` | 显示当前环境的视图状态和测得的数据，以及标注相关状态 | 外壳根部统一调用 |
 | `shellBarPublic(hint)` | 返回公共提示、标注和尺寸入口。Blender 提供原生大纲与属性浮窗、工作区切换和视口着色，空白视图显示禁用的标签按钮 | Blender 与 `shellNoViewRows()` |
-| `shellBlankStage()` | 返回按当前尺寸与显示比例铺设的空白画布 | `shellNoViewRows()` |
+| `shellBlankStage()` | 返回按当前尺寸与显示比例铺设的点状空白画布 | `shellNoViewRows()` |
 | `shellNoViewRows()` | 返回公共工具栏、标注栏、尺寸栏与空白画布的行集合 | 环境无视图实现时的根分支 |
+
+公共舞台使用点状工作台背景，不在画布左上角显示标签。工具栏按功能分组，组间使用 `.utb-sep` 分隔线；`shellBarPublic` 与 Web 工具栏都遵循这一约定。
+
+公共尺寸栏的预置按环境选择：`envPresets(env)` 对 Android 返回 `ANDROID_PRESETS`（手机 / 平板 / 手表），对 Web 与默认视图返回 `PRESETS`；Blender 分支单独使用 `BLENDER_PRESETS`。`envDefaultSize()` 也通过同一预置表解析默认宽高。Android 手机和平板在尺寸栏显示旋转按钮，点击后交换当前宽高；手表不显示旋转按钮。
 
 ### 2.3 环境正文注册接口
 
-`ENV_VIEWS` 以环境 id 为键，值为零参数渲染函数，返回该环境的 React 行节点数组。没有对应函数时调用 `shellNoViewRows()`。`ENV_VIEWS` 是组件执行时创建的局部对象，不是 Host 的适配器注册表，也没有对外导出的 `registerView()` 方法。
+`ENV_VIEWS` 以环境 id 为键，值为零参数渲染函数，返回该环境的 React 行节点数组。当前登记 Web、3D 与 Android；没有对应函数时调用 `shellNoViewRows()`。`ENV_VIEWS` 是组件执行时创建的局部对象，不是 Host 的适配器注册表，也没有对外导出的 `registerView()` 方法。
 
 标签栏单独通过 `ENV_TABS` 获取展示模型。无 provider 或能力不可用时返回 `null`。字段与 Host 管理接口见[多目标管理（P0-E）公共接口](multi-tab.md#1-公共抽象)。
 
 ### 2.4 标注坐标映射接口
 
-共享标注图层通过 `ENV_ANNOT_MAP` 取得当前环境的坐标转换。`resolveAnnotMap()` 调用当前环境的 provider；环境没有注册 provider 时，回退到 `annotBlankMap()`。已有 provider 返回 `null` 时直接保留不可映射状态，不继续套用其他环境的几何信息。
+共享标注图层通过 `ENV_ANNOT_MAP` 取得当前环境的坐标转换。`resolveAnnotMap()` 调用当前环境的 provider；环境没有注册 provider 时，回退到 `annotBlankMap()`。已有 provider 返回 `null` 时直接保留不可映射状态，不继续套用其他环境的几何信息。Web 映射到页面画框，Blender 映射到视口框，Android 映射到当前设备画面（`utb-android-screen`）。Android 共享标注按所绑定的设备目标与代次取读。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -110,8 +114,11 @@ DebugView(props)
 
 - [Web 调试面板](../web/debug-panel.md)
 - [Blender 纯视口](../three-d/debug-panel.md)
+- [Android 原生应用调试视图](../android/debug-panel.md)
 
-环境 id 与状态由 Host `GET /config` 的 `catalog` 字段（`core/config.js` 的 `environmentCatalog()`）统一提供。环境状态分四类：`supported`（Web、3D 的 Blender）、`view`（只有视图，目前无环境属于此类）、`planned`（`linux-desktop`/`windows`/`macos`/`android`/`tui`/`harmonyos`/`mini-program`/`game`，可启用但选中时 Host 拒绝）、`empty`（默认视图）。
+Host `GET /config` 的 `catalog` 字段（`core/config.js` 的 `environmentCatalog()`）统一提供环境 id 与状态。`supported` 表示有执行适配器，包括 Web、Blender 和 Android 原生应用。`view` 为纯视图状态，`planned` 为规划中，`empty` 为默认视图。
+
+运行环境支持度由 `ENVIRONMENT_PROVIDER_SUPPORT` 提供。Android 原生执行使用 `android-native`，Android 总开关默认关闭。WebView、Flutter、React Native 的独立适配器尚未接入。实际能力取决于当前配置、Host 与设备状态。
 
 `planned` 环境启用后，若进入 `shellNoViewRows()` 空白画布回退分支，由 `envDefaultSize()` 提供默认尺寸（移动端/小程序 393×852、游戏 1920×1080、Web/桌面/TUI 1024×768），但切入空白画布会关闭旧帧流、停掉状态轮询、撤销在途请求并丢弃过期响应，不发布视口也无独立导出实现。
 

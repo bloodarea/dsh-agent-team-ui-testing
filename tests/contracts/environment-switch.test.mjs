@@ -7,12 +7,12 @@ const SESSION = 'switch-agent';
 const PEER_SESSION = 'other-agent';
 const WORKSPACE = 'switch-workspace';
 
-async function setup(t) {
+async function setup(t, tools) {
   const connection = createFakeConnectionService({
     admit: () => ({ peer: { id: 'switch-peer' } }),
     browserPeer: { id: 'switch-peer' },
   });
-  const harness = await createHarness({ name: 'environment-switch', allowTestEnvironments: false, connection });
+  const harness = await createHarness({ name: 'environment-switch', allowTestEnvironments: false, connection, services: { tools } });
   t.after(() => harness.dispose());
   harness.setWorkspaceRegistry({ list: () => [{ id: WORKSPACE, sessionIds: [SESSION, PEER_SESSION] }] });
   const agents = new Map();
@@ -39,6 +39,36 @@ async function setup(t) {
 }
 
 const choiceFor = (listed, id) => listed.value.choices.find((choice) => choice.id === id);
+
+test('included registry filters actual definitions by viewing Agent, environment and activated groups', async t => {
+  let registry;
+  const tools = {
+    include(source) { registry = source; return () => { registry = undefined; }; },
+    getRegistration(name, scope) { return name === 'android_type' ? undefined : registry.get(name, scope); },
+    register() { throw new Error('register ignores when on this host'); },
+  };
+  const { agent, settings } = await setup(t, tools);
+  await settings({ android: { enabled: true }, 'three-d': { enabled: true } });
+  const a = agent(), b = agent(PEER_SESSION);
+  const names = who => registry.getAll(who).map(tool => tool.name).sort();
+  const select = (who, environment) => registry.get('environment_switch', who).execute({ action: 'select', environment }, { agent: who });
+  assert.deepEqual(names(a), ['environment_switch']);
+  await select(a, 'android');
+  await select(b, 'web');
+  const initial = ['android_capabilities', 'android_tools', 'environment_switch'];
+  assert.deepEqual(names(a), initial);
+  assert.deepEqual(names(b), ['browser_capabilities', 'browser_state', 'browser_tools', 'environment_switch']);
+  const result = await registry.get('android_tools', a).execute({ action: 'activate', groups: ['t2'] }, { agent: a });
+  assert.ok(result.nextRequestTools.includes('android_tree'));
+  assert.ok(!result.nextRequestTools.includes('android_type'));
+  assert.equal(names(a).length, initial.length + 6);
+  assert.equal(registry.get('android_tree', b), undefined);
+  assert.equal(registry.get('android_input', a), undefined);
+  await select(a, 'three-d');
+  assert.deepEqual(names(a), ['blender_capabilities', 'blender_tools', 'environment_switch']);
+  await select(a, 'android');
+  assert.deepEqual(names(a), initial);
+});
 
 test('default view exposes the switcher and list/select keep Web unloaded', async (t) => {
   const { harness, agent, call, panel } = await setup(t);
@@ -116,13 +146,14 @@ test('panel and Agent inherit the same parent session selection', async (t) => {
 
 test('both entry points reject disabled or unsupported environments before writing', async (t) => {
   const { call, panel, request, settings } = await setup(t);
-  await settings({ web: { enabled: false }, android: { enabled: true } });
+  await settings({ web: { enabled: false }, windows: { enabled: true } });
   const before = (await panel()).json;
   const listed = await call('list');
   assert.equal(choiceFor(listed, 'web').enabled, false);
   assert.equal(choiceFor(listed, 'web').selectable, false);
-  assert.equal(choiceFor(listed, 'android').selectable, false);
-  for (const [environment, code] of [['web', 'ADAPTER_DISABLED'], ['android', 'ADAPTER_UNSUPPORTED'], ['chrome', 'INVALID_ARGUMENT']]) {
+  // windows 仍是 planned：可被"启用"表达意图，但不能被选中（没有执行适配器）。
+  assert.equal(choiceFor(listed, 'windows').selectable, false);
+  for (const [environment, code] of [['web', 'ADAPTER_DISABLED'], ['windows', 'ADAPTER_UNSUPPORTED'], ['chrome', 'INVALID_ARGUMENT']]) {
     const agent = await call('select', { environment });
     const human = await request('POST', '/config/select', { scope: 'session', view: environment });
     assert.equal(agent.error?.code, code);

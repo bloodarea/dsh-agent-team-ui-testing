@@ -141,9 +141,9 @@ class MeshQaTests(unittest.TestCase):
 
 class ReferenceSkillTests(unittest.TestCase):
     def test_reference_selftest_runs_with_python_B(self):
-        skill = ROOT / 'reference' / 'quad-retopology'
+        skill = ROOT / 'references' / 'quad-retopology'
         if not (skill / 'scripts' / 'selftest.py').is_file():
-            self.skipTest('reference/quad-retopology not present')
+            self.skipTest('references/quad-retopology not present')
         result = ra.run_quad_selftest(skill, timeout=240)
         self.assertTrue(result['ok'], result['stdoutTail'])
         self.assertEqual(result['exitCode'], 0)

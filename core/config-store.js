@@ -4,7 +4,9 @@
  * - The directory is supplied by the caller; no machine path is hardcoded.
  * - Load is synchronous and idempotent. A corrupt file is backed up and replaced by defaults
  *   instead of crashing the host.
- * - Writes use revision CAS + atomic tmp/rename, mode 0600 (directory 0700).
+ * - Writes use revision CAS + atomic tmp/rename; on POSIX the file is 0600 and the directory
+ *   0700. Windows cannot express POSIX mode bits through chmod; there the profile relies on
+ *   its directory ACLs.
  * - Without a writable directory the store still loads in memory mode but every write throws.
  */
 import { randomBytes } from 'node:crypto';

@@ -42,6 +42,8 @@ import { createEvidenceDeliverables } from './integration/evidence-deliverables.
 import { createEnvironmentDirectory } from './core/environments.js';
 import { createWebEnvironmentEntry } from './targets/web/environment.js';
 import { createBlenderEnvironmentEntry } from './targets/three-d/environment.js';
+import { androidDriver, createAndroidEnvironment } from './targets/android/environment.js';
+import { ANDROID_ROUTES, handleAndroidRoute } from './targets/android/routes.js';
 import { createBlenderCapture } from './targets/three-d/tools.js';
 import { ArtifactStore, SpecStore } from './targets/three-d/spec/index.js';
 import { safeDirectory } from './targets/three-d/spec/disk.js';
@@ -654,7 +656,7 @@ function sendJson(res, status, value) {
  * can wrap the module property to count dispatches (zero-dispatch assertions).
  * ------------------------------------------------------------------------------------------- */
 
-export function apply(ctx) {
+export function apply(ctx, options = {}) {
   const log = (text) => {
     try {
       if (ctx.logger && typeof ctx.logger.info === 'function') ctx.logger.info(text);
@@ -727,6 +729,49 @@ export function apply(ctx) {
     },
   });
   environments.register(blenderEnvironment);
+  async function resolveAndroidContext(exec, actor = 'agent') {
+    const agent = exec.agent;
+    if (!agent?.id) throw new BrowserError('FORBIDDEN', '需要已验证的 Android 会话');
+    const principal = resolveToolPrincipal(ctx, exec);
+    const assertCurrent = () => {
+      const snapshot = crossEnvironment.snapshotForAgent(agent);
+      if (snapshot.source?.degraded || androidDriver(snapshot).blocked) {
+        const error = new BrowserError('ADAPTER_DISABLED', '请启用 Android 原生应用并选择 Android 视图');
+        error.status = 409;
+        throw error;
+      }
+      const live = resolveToolPrincipal(ctx, exec);
+      if (live.rootSessionId !== principal.rootSessionId || live.role !== principal.role
+        || live.executionEpoch !== principal.executionEpoch) throw new BrowserError('FORBIDDEN', 'Android 会话身份已变化');
+      return snapshot;
+    };
+    const snapshot = assertCurrent();
+    const resolution = await resolveSessionScope(ctx, principal.actorSessionId, {
+      cwd: hostService(ctx, 'agents') ? undefined : agent.session?.header?.cwd,
+      signal: exec.signal ? AbortSignal.any([exec.signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
+    });
+    assertCurrent();
+    const assertScope = () => {
+      if (!crossEnvironment.isViewEnabled('android') || !crossEnvironment.isProviderEnabled('android', 'android-native')) {
+        throw new BrowserError('ADAPTER_DISABLED', 'Android 原生应用已禁用');
+      }
+    };
+    return { workspaceKey: resolution.key, sessionId: principal.rootSessionId, actorSessionId: principal.actorSessionId,
+      actor, configRevision: snapshot.revision, signal: exec.signal, assertCurrent, assertScope };
+  }
+  const androidEnvironment = createAndroidEnvironment({ log, resolveContext: resolveAndroidContext,
+    configDirectory: () => crossEnvironment.configDirectory, disclosure: () => disclosure,
+    injected: options.android, deliverCapture: async (value) => {
+      const { png, ...result } = value;
+      if (!png) return result;
+      if (!attachments?.saveImage) return { ...result, attachmentStatus: 'unavailable' };
+      try {
+        const saved = await attachments.saveImage({ data: png, mediaType: 'image/png', name: `${result.frameId}.png` });
+        return { ...result, attachment: projectAttachment(saved) };
+      } catch { return { ...result, attachmentStatus: 'unavailable' }; }
+    },
+  });
+  environments.register(androidEnvironment.entry);
   const blenderPanelControl = blenderEnvironment.tools.find(tool => tool.name === 'blender_control');
   const blenderPanelView = blenderEnvironment.tools.find(tool => tool.name === 'blender_view');
   const blenderPanelProject = blenderEnvironment.tools.find(tool => tool.name === 'blender_project');
@@ -745,19 +790,26 @@ export function apply(ctx) {
    * registration is visible to that Agent, which keeps a `tools.restrict()` whitelist authoritative:
    * activation cannot resurrect a denied definition.
    */
+  let visibilityProbe;
   const disclosure = createToolDisclosure({
     snapshotForAgent: (agent) => crossEnvironment.snapshotForAgent(agent),
     environmentAdmitted: (agent, name) => name === DISCOVERY_TOOL || name === ENVIRONMENT_SWITCH_TOOL
       || crossEnvironment.toolAdmitted(agent, name),
     scopeVisible: (agent, name) => {
       const tools = ctx.tools;
-      if (!tools || typeof tools.get !== 'function') return true;
+      const lookup = tools?.getRegistration ?? tools?.get;
+      if (typeof lookup !== 'function') return true;
+      const previous = visibilityProbe;
       try {
-        return tools.get(name, agent) !== undefined;
+        // Ask about the role's restriction before activation, without disclosing the group.
+        visibilityProbe = { agent, name };
+        return lookup.call(tools, name, agent) !== undefined;
       } catch {
         // A host without scoped lookup cannot prove a restriction; fail open for *visibility* only.
         // Execution stays gated by the host's own restrict/guard enforcement.
         return true;
+      } finally {
+        visibilityProbe = previous;
       }
     },
     ErrorClass: BrowserError,
@@ -1109,6 +1161,22 @@ export function apply(ctx) {
         const status = scopeAuthorization(req, peer);
         if (status) { scopeAuthError(res, status); return; }
       }
+      if (ANDROID_ROUTES.has(action)) {
+        if (!scoped) { scopeAuthError(res, 401); return; }
+        const scope = parseHttpScope(req);
+        if (scope.mode !== 'session') { scopeAuthError(res, 403); return; }
+        const agents = hostService(ctx, 'agents');
+        const agent = typeof agents?.get === 'function' ? agents.get(scope.sessionId) : { id: scope.sessionId };
+        if (!agent) { scopeAuthError(res, 403); return; }
+        await handleAndroidRoute(req, res, { action, url, readJson, sendJson, runtime: androidEnvironment,
+          resolveContext: async signal => {
+            const context = await resolveAndroidContext({ agent, signal }, 'human');
+            crossEnvironment.prepareEnvironment(crossEnvironment.snapshotForAgent(agent));
+            return context;
+          },
+        });
+        return;
+      }
       const blenderProjects = action === '/blender/projects' && req.method === 'GET';
       const blenderProjectPreview = action === '/blender/project-preview' && req.method === 'GET';
       const blenderProjectDirectory = action === '/blender/project-directory' && req.method === 'POST';
@@ -1416,7 +1484,7 @@ export function apply(ctx) {
           resolvedScope: null, runtime: null, entry: null, selection: null,
         });
         const ownsEnvelope = value && Array.isArray(value.evidenceIds) && typeof value.effectState === 'string';
-        return losslessJson(ownsEnvelope ? value : { ...value, ...meta, finishedAt: Date.now(), target: '' }, definition.name, []);
+        return losslessJson(ownsEnvelope ? value : { ...value, ...meta, finishedAt: Date.now(), target: value?.target ?? '' }, definition.name, []);
       }
       if (definition.name !== 'browser_fake_probe') {
         if (DISCLOSURE_DIAGNOSTIC_TOOLS.includes(definition.name)) {
@@ -1557,25 +1625,19 @@ export function apply(ctx) {
         return false;
       }
     };
-    // Registration is deferred to `syncToolVisibility()`, which registers the *union* of tool
-    // definitions once and lets the host resolve `when(agent)` per step. The host's declaration
-    // path (`ToolsService.resolve` -> the `systemPrompt.tools` provider reading
-    // `definitions(scope, toolSet)` in dsh-tools/lib/index.js) filters the model-facing list with
-    // that same admitted set, so a per-agent snapshot decides declaration and dispatch together
-    // (A08). The earlier global register/unregister sync leaked one agent's selection to every
-    // other agent in the process.
     toolDefinitions.set(definition.name, { definition, when });
     return null;
   };
 
-  /**
-   * Register the union of tool definitions, each with its per-agent `when` predicate.
-   *
-   * Registration no longer depends on the *global* selection: the host admits per step, so every
-   * environment's tools can stay registered without leaking into another agent's request (A08).
-   * Environment-neutral diagnostics stay registered in every environment (including a disabled
-   * one) so "why is it unavailable" remains answerable.
-   */
+  // Modern DSH reads an included registry per viewing Agent. Unscoped enumeration supplies
+  // the full inventory for name conflicts and role allowlists, never an Agent's selection.
+  let inventory = new Set();
+  function includedTool(name, agent) {
+    const entry = toolDefinitions.get(name);
+    if (!entry || !inventory.has(name)) return undefined;
+    if (agent === undefined || (visibilityProbe?.agent === agent && visibilityProbe?.name === name)
+      || entry.when({ agent })) return entry.definition;
+  }
   function syncToolVisibility() {
     let wanted;
     try {
@@ -1584,6 +1646,17 @@ export function apply(ctx) {
       log('ui-testing: tool visibility sync skipped: ' + String((error && error.message) || error));
       return;
     }
+    if (typeof ctx.tools.include === 'function' && typeof ctx.tools.getRegistration === 'function') {
+      inventory = wanted;
+      if (!toolDisposers.has('registry')) {
+        toolDisposers.set('registry', ctx.tools.include({
+          get: includedTool,
+          getAll: agent => [...inventory].map(name => includedTool(name, agent)).filter(Boolean),
+        }));
+      }
+      return;
+    }
+    // Older hosts implement register(definition, { when }).
     for (const [name, dispose] of toolDisposers) {
       if (wanted.has(name)) continue;
       try { dispose(); } catch { /* best effort */ }
@@ -1724,6 +1797,7 @@ export function apply(ctx) {
 
   syncToolVisibility();
   crossEnvironment.onConfigChange((notification) => {
+    androidEnvironment.sweep()?.catch(error => log(`Android config transition: ${error.code ?? 'failed'}`));
     try { disclosure.refresh(); } catch (error) {
       log('ui-testing: disclosure refresh failed: ' + String((error && error.message) || error));
     }

@@ -9087,49 +9087,21 @@ async function main() {
   // 目标做任何宿主写入/截图/轮询/标注同步，只铺一张本地画布。
   // ----------------------------------------------------------------------------------------------
   await scenario('V1b blank-canvas isolation', async () => {
-    const configNow = await pageHostFetch('/config', { headers: requireScope() });
-    if (configNow.status !== 200 || !configNow.json || !configNow.json.ok) {
-      check('V1b.0', 'Host config is readable', false, 200, { status: configNow.status, text: configNow.text });
-      return;
-    }
-    const enabled = await pageHostFetch('/config', {
-      method: 'PUT',
-      headers: Object.assign({ 'content-type': 'application/json' }, requireScope()),
-      body: {
-        expectedRevision: configNow.json.revision,
-        scope: 'global',
-        patch: { environments: { android: { enabled: true } } },
-      },
-    });
-    check('V1b.1', 'a planned environment can be enabled on the Host', enabled.status === 200,
-      200, { status: enabled.status, text: enabled.text });
-    if (enabled.status !== 200) return;
-
-    // The combo re-reads the Host config on focus (it must not go stale across windows). React
-    // listens to `focusin`, so the event has to bubble like a real focus would.
-    const reloaded = await pageEvaluate(`(() => {
-      const select = document.querySelector('select[aria-label="选择运行环境"]');
-      if (!select) return 'no-select';
-      select.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-      select.dispatchEvent(new FocusEvent('focus', { bubbles: false }));
-      return 'focused';
-    })()`);
-    if (reloaded !== 'focused') log(`[V1b] focus dispatch: ${reloaded}`);
     const listed = await waitFor(async () => pageEvaluate(`(() => {
       const select = document.querySelector('select[aria-label="选择运行环境"]');
       if (!select) return undefined;
       const values = [...select.options].map((option) => option.value);
-      return values.includes('android') ? values : undefined;
-    })()`), { timeoutMs: 15000, intervalMs: 200, label: 'android option listed' }).catch(() => undefined);
-    check('V1b.2', 'the enabled planned environment appears in the panel combo',
-      Array.isArray(listed) && listed.includes('android'), { hasAndroid: true }, listed || 'not listed');
+      return values.includes('default') ? values : undefined;
+    })()`), { timeoutMs: 15000, intervalMs: 200, label: 'default view option listed' }).catch(() => undefined);
+    check('V1b.2', 'the default view appears in the panel combo',
+      Array.isArray(listed) && listed.includes('default'), { hasDefault: true }, listed || 'not listed');
     if (!listed) return;
 
     const before = state.requests.length;
     const switched = await pageEvaluate(`(() => {
       const select = document.querySelector('select[aria-label="选择运行环境"]');
       if (!select) return 'no-select';
-      select.value = 'android';
+      select.value = 'default';
       select.dispatchEvent(new Event('change', { bubbles: true }));
       return 'switched';
     })()`);
@@ -9138,7 +9110,7 @@ async function main() {
     const blank = await waitFor(async () => pageEvaluate(`(() => {
       const root = document.querySelector('[data-utb-view]');
       const stage = document.querySelector('[data-utb-shell="blank"]');
-      return root && root.getAttribute('data-utb-view') === 'android' && stage
+      return root && root.getAttribute('data-utb-view') === 'default' && stage
         ? {
           view: root.getAttribute('data-utb-view'),
           supported: root.getAttribute('data-utb-view-supported'),
@@ -9147,9 +9119,9 @@ async function main() {
         }
         : undefined;
     })()`), { timeoutMs: 8000, intervalMs: 120, label: 'blank canvas rendered' }).catch(() => undefined);
-    check('V1b.4', 'a view-less environment renders the shared blank canvas',
+    check('V1b.4', 'the default view renders the shared blank canvas',
       Boolean(blank) && blank.supported === 'false' && blank.stage === true,
-      { view: 'android', supported: 'false' }, blank || 'not rendered');
+      { view: 'default', supported: 'false' }, blank || 'not rendered');
     if (!blank) return;
 
     const roots = await pageEvaluate(`(() => {
@@ -9187,8 +9159,7 @@ async function main() {
       Boolean(webUi.runtimeId) && webState.running !== false,
       { running: true }, { running: webState.running, runtimeId: webUi.runtimeId || null });
 
-    // Restore the panel for the rest of the suite: back to the Web view, and switch the planned
-    // environment off again so later scenarios see the same config they were written for.
+    // Restore the Web panel for the rest of the suite.
     await pageEvaluate(`(() => {
       const select = document.querySelector('select[aria-label="选择运行环境"]');
       if (!select) return 'no-select';
@@ -9220,18 +9191,6 @@ async function main() {
       }
     }
     check('V1b.10', 'the panel returns to the Web view after the blank canvas', restored === true, true, restored);
-    const configBack = await pageHostFetch('/config', { headers: requireScope() });
-    if (configBack.status === 200 && configBack.json && configBack.json.ok) {
-      await pageHostFetch('/config', {
-        method: 'PUT',
-        headers: Object.assign({ 'content-type': 'application/json' }, requireScope()),
-        body: {
-          expectedRevision: configBack.json.revision,
-          scope: 'global',
-          patch: { environments: { android: { enabled: false } } },
-        },
-      });
-    }
     // Give the restored view one frame poll so the later scenarios start from a live picture.
     await sleep(800);
   });

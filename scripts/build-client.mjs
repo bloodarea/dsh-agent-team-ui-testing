@@ -31,6 +31,9 @@ const sources = [
   'blender/projects.js',
   'blender/references.js',
   'blender/viewport.js',
+  // Keep the Android components in the factory scope so their types survive panel re-renders.
+  'android/video.js',
+  'android/view.js',
   'panel/state.jsfrag',
   'panel/target-and-address.js',
   'panel/viewport-sync.js',

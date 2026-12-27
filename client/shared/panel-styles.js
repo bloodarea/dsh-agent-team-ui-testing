@@ -36,13 +36,13 @@
 .utb-addr-pop-empty { padding: 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .utb-addr-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .utb-more { position: relative; flex: 0 0 auto; }
-.utb-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 208px; padding: 4px; background: var(--dsw-alias-bg-overlay); border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.28); }
+.utb-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 208px; padding: 4px; background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.28); }
 .utb-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; font: inherit; text-align: left; color: var(--dsw-alias-label-primary); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
 .utb-menu-item:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
 .utb-menu-item:disabled { color: var(--dsw-alias-label-secondary); opacity: .6; cursor: not-allowed; }
 /* 原生 <select> 的面板侧浮层（浏览器弹层在 UI 图层，帧里看不到）。
    观感复用 .utb-pop 那一套 token；定位由 selectPopLayout 纯函数给出。 */
-.utb-select-pop { overflow-y: auto; overflow-x: hidden; padding: 4px; background: var(--dsw-alias-bg-overlay); border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.28); outline: none; }
+.utb-select-pop { overflow-y: auto; overflow-x: hidden; padding: 4px; background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.28); outline: none; }
 .utb-select-pop:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .utb-select-pop-item { display: block; width: 100%; padding: 4px 8px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-primary); border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .utb-context-menu button { background: transparent; font-family: inherit; }
@@ -59,9 +59,9 @@
 .utb-tab-close { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: 14px/18px inherit; cursor: pointer; }
 .utb-tab-close:hover { background: var(--dsw-alias-bg-layer-2); }
 /* 标签保活锁（人力开关，仅面板）：每个标签最左侧，未锁定为弱色描边，锁定为品牌色实心。 */
-.utb-tab-lock { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; }
-.utb-tab-lock:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.utb-tab-lock[data-utb-tab-locked="true"] { color: var(--dsw-alias-brand-primary); }
+.utb-tab-lock { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--dsw-alias-state-success-primary); cursor: pointer; }
+.utb-tab-lock:hover { background: var(--dsw-alias-bg-layer-2); }
+.utb-tab-lock[data-utb-tab-locked="true"] { color: var(--dsw-alias-state-warn-primary); }
 .utb-tab-lock:disabled { opacity: .45; cursor: default; }
 .utb-tab-new { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 24px; height: 22px; padding: 0; border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 16px/20px inherit; cursor: pointer; }
 .utb-tab-new:hover { color: var(--dsw-alias-label-primary); }
@@ -78,8 +78,63 @@
 .utb-annot-tool { width: 28px; height: 28px; }
 .utb-annot-check { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; white-space: nowrap; cursor: pointer; }
 .utb-annot-check input:disabled { cursor: not-allowed; }
-.utb-annot-color { width: 30px; height: 24px; padding: 0; flex: 0 0 auto; background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px; cursor: pointer; }
-.utb-annot-color:disabled { opacity: .55; cursor: not-allowed; }
+.utb-annot-color-group { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; }
+.utb-annot-color-trigger { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; flex: 0 0 auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; }
+.utb-annot-color-trigger:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
+.utb-annot-color-trigger[aria-expanded="true"] { border-color: var(--dsw-alias-brand-primary); }
+.utb-annot-color-trigger:disabled { opacity: .55; cursor: not-allowed; }
+.utb-annot-color-dot { width: 16px; height: 16px; flex: 0 0 auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 4px; background: var(--utb-annot-color); }
+.utb-annot-color-current { font: 11px/1 ui-monospace, Consolas, monospace; }
+.utb-annot-color-caret { color: var(--dsw-alias-label-secondary); font-size: 10px; line-height: 1; }
+.utb-annot-color-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 40; display: grid; gap: 8px; width: 260px; padding: 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); box-shadow: 0 10px 28px rgba(0, 0, 0, .32); }
+.utb-annot-color-menu-head { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.4; }
+.utb-annot-color-menu-sep { height: 1px; background: var(--dsw-alias-border-l1); }
+.utb-annot-swatches { display: grid; grid-template-columns: repeat(7, 24px); justify-content: space-between; gap: 8px 0; }
+.utb-annot-swatch { position: relative; display: block; width: 24px; height: 24px; padding: 0; flex: 0 0 auto; background: transparent; border: 0; border-radius: 50%; cursor: pointer; }
+.utb-annot-swatch-color { display: block; width: 100%; height: 100%; border: 1px solid var(--dsw-alias-border-l2); border-radius: 50%; clip-path: circle(50%); }
+.utb-annot-swatch:hover:not(:disabled) .utb-annot-swatch-color { border-color: var(--dsw-alias-label-primary); }
+.utb-annot-swatch::after { content: ""; position: absolute; inset: -3px; border: 2px solid transparent; border-radius: 50%; pointer-events: none; }
+.utb-annot-swatch[aria-pressed="true"]::after { border-color: var(--dsw-alias-brand-primary); }
+.utb-annot-swatch:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 3px; border-radius: 50%; }
+.utb-annot-swatch-check { display: block; flex: 0 0 auto; pointer-events: none; }
+.utb-annot-swatch:disabled { opacity: .55; cursor: not-allowed; }
+.utb-annot-color-picker { display: grid; gap: 8px; }
+.utb-annot-picker-sv { position: relative; height: 112px; border-radius: 6px; cursor: crosshair; touch-action: none; outline: none; }
+.utb-annot-picker-sv:focus-visible { box-shadow: 0 0 0 2px var(--dsw-alias-brand-primary); }
+.utb-annot-picker-sv-thumb { position: absolute; width: 12px; height: 12px; transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: 50%; background: transparent; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .25); pointer-events: none; }
+.utb-annot-picker-tools { display: flex; align-items: center; gap: 8px; }
+.utb-annot-picker-eyedrop { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; flex: 0 0 auto; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
+.utb-annot-picker-eyedrop:hover:not(:disabled) { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
+.utb-annot-picker-eyedrop:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.utb-annot-picker-eyedrop:disabled { opacity: .45; cursor: not-allowed; }
+.utb-annot-picker-preview { width: 24px; height: 24px; flex: 0 0 auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
+.utb-annot-picker-hue-wrap { position: relative; display: block; flex: 1 1 auto; min-width: 0; height: 24px; cursor: pointer; }
+.utb-annot-picker-hue-track { position: absolute; left: 0; right: 0; top: 50%; height: 12px; transform: translateY(-50%); border-radius: 999px; overflow: hidden; background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000); pointer-events: none; }
+.utb-annot-picker-hue-thumb { position: absolute; top: 50%; width: 12px; height: 16px; transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: 999px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); pointer-events: none; }
+.utb-annot-picker-hue { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; appearance: none; -webkit-appearance: none; opacity: 0; cursor: pointer; background: transparent; border: 0; }
+.utb-annot-picker-hue-wrap:focus-within { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; border-radius: 6px; }
+.utb-annot-picker-hue-wrap:has(.utb-annot-picker-hue:disabled) { opacity: .55; cursor: not-allowed; }
+.utb-annot-color-encoding { display: flex; align-items: center; gap: 4px; }
+.utb-annot-color-field { display: flex; align-items: center; gap: 3px; flex: 1 1 0; min-width: 0; color: var(--dsw-alias-label-secondary); font-size: 10px; }
+.utb-annot-color-field-input { flex: 1 1 auto; min-width: 0; width: 0; height: 26px; padding: 2px 4px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 5px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 11px/1.4 ui-monospace, Consolas, monospace; text-align: center; }
+.utb-annot-color-field-input { appearance: textfield; -moz-appearance: textfield; }
+.utb-annot-color-field-input::-webkit-inner-spin-button, .utb-annot-color-field-input::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
+.utb-annot-color-field-input:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.utb-annot-color-field-input:disabled { opacity: .55; cursor: not-allowed; }
+.utb-annot-hex { flex: 1 1 auto; min-width: 0; height: 26px; padding: 2px 7px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 12px/1.4 ui-monospace, Consolas, monospace; }
+.utb-annot-hex:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.utb-annot-hex[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
+.utb-annot-hex:disabled { opacity: .55; cursor: not-allowed; }
+.utb-annot-color-format { position: relative; display: inline-flex; flex: 0 0 auto; }
+.utb-annot-color-format-btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px 0 9px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 5px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 11px/1 ui-monospace, Consolas, monospace; cursor: pointer; }
+.utb-annot-color-format-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
+.utb-annot-color-format-btn[aria-expanded="true"] { border-color: var(--dsw-alias-brand-primary); }
+.utb-annot-color-format-btn:disabled { opacity: .55; cursor: not-allowed; }
+.utb-annot-color-format-caret { color: var(--dsw-alias-label-secondary); font-size: 9px; }
+.utb-annot-color-format-menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 1; display: grid; gap: 1px; min-width: 68px; padding: 4px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-base); box-shadow: 0 8px 20px rgba(0, 0, 0, .3); }
+.utb-annot-color-format-option { padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--dsw-alias-label-primary); font: 11px/1.2 ui-monospace, Consolas, monospace; text-align: left; cursor: pointer; }
+.utb-annot-color-format-option:hover { background: var(--dsw-alias-bg-layer-2); }
+.utb-annot-color-format-option[aria-selected="true"] { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-brand-primary); }
 .utb-annot-width { width: 54px; }
 /* v2：横栏右侧的可见文案按钮「清除画布」（§11.4）与状态栏同步提示（§11.3）。 */
 .utb-annot-shot { width: auto; min-width: 0; height: 28px; padding: 0 10px; font-size: 12px; line-height: 1; white-space: nowrap; border-color: var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); }
@@ -127,7 +182,13 @@
 .utb-seg-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
 .utb-dim { font-variant-numeric: tabular-nums; }
 .utb-num.utb-zoom { width: 54px; text-align: right; }
-.utb-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; align-items: safe center; justify-content: safe center; background: var(--dsw-alias-bg-layer-2); }
+.utb-stage {
+  position: relative; flex: 1 1 auto; min-height: 0; overflow: auto;
+  display: flex; align-items: safe center; justify-content: safe center;
+  background-color: var(--dsw-alias-bg-layer-2);
+  background-image: radial-gradient(color-mix(in srgb, var(--dsw-alias-label-secondary) 19%, transparent) .75px, transparent .75px);
+  background-size: 16px 16px;
+}
 .utb-box { flex: 0 0 auto; overflow: hidden; background: var(--dsw-alias-bg-base); }
 .utb-box[data-fitted="true"] { box-shadow: 0 0 0 1px var(--dsw-alias-border-l2); }
 /* Canvas blank = dark checkerboard (user request). Fixed host px, not view.scale. The <img>

@@ -13,7 +13,7 @@ sys.path.insert(0, str(TOOL_DIR))
 import retopo_adapter as ra  # noqa: E402
 
 OUT = ROOT / 'tests' / 'acceptance' / 'evidence' / 'v9' / 'retopo'
-SKILL = ROOT / 'reference' / 'quad-retopology'
+SKILL = ROOT / 'references' / 'quad-retopology'
 TEST = Path(__file__).resolve().parent / 'test_retopo_adapter.py'
 FIXTURE = Path(__file__).resolve().parent / 'blender_fixture.py'
 

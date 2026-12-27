@@ -192,11 +192,11 @@ test('3D is selectable as an executable environment, planned ones are not, and t
 
   // planned 环境仍然只能"启用"，不能被选为当前视图。
   assert.throws(
-    () => validatePatch({ scope: 'global', patch: { view: 'android' } }),
+    () => validatePatch({ scope: 'global', patch: { view: 'windows' } }),
     assertCode('CONFIG_INVALID'),
   );
   assert.throws(
-    () => validatePatch({ scope: 'global', patch: { enabledEnvironments: ['web', 'android'] } }),
+    () => validatePatch({ scope: 'global', patch: { enabledEnvironments: ['web', 'windows'] } }),
     assertCode('CONFIG_INVALID'),
   );
   // 空态视图不能"启用"，只能被选择。

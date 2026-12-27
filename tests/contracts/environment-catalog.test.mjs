@@ -80,9 +80,8 @@ test('每行都带显示名、短名与实现状态，且 planned 与 isPlannedE
   assert.deepEqual(environmentCatalog().filter((row) => row.testOnly).map((row) => row.id), [ENVIRONMENTS.FAKE]);
   // 有执行适配器的环境。
   assert.deepEqual(environmentCatalog().filter((row) => row.status === 'supported').map((row) => row.id).sort(),
-    [ENVIRONMENTS.FAKE, ENVIRONMENTS.THREE_D, ENVIRONMENTS.WEB].sort());
-  // 3D 已接入 Agent 执行适配器，不再有"只有视图"的目标环境。
-  assert.deepEqual(environmentCatalog().filter((row) => row.status === 'view').map((row) => row.id), []);
+    [ENVIRONMENTS.ANDROID, ENVIRONMENTS.FAKE, ENVIRONMENTS.THREE_D, ENVIRONMENTS.WEB].sort());
+  assert.deepEqual(environmentCatalog().filter((row) => row.status === 'view'), []);
   // 空态视图是目录的第一行，且只有它一个。
   assert.deepEqual(environmentCatalog().filter((row) => row.kind === 'view').map((row) => row.id),
     [ENVIRONMENTS.DEFAULT]);
@@ -141,7 +140,8 @@ test('面板表（视图 / 标签 / 能力 / 默认尺寸 / 设置页分组 / �
   assert.ok(tabs, '缺少 ENV_TABS');
   record('ENV_TABS', topLevelKeys(tabs[1]));
 
-  const features = /const ENV_FEATURES = \{([^\n]*)\};/u.exec(clientSource);
+  // ENV_FEATURES 可能跨多行（每个环境一行 feature 对象）；非贪婪匹配到对象的收尾 `};`。
+  const features = /const ENV_FEATURES = \{([\s\S]*?)\};/u.exec(clientSource);
   assert.ok(features, '缺少 ENV_FEATURES');
   record('ENV_FEATURES', topLevelKeys(features[1]));
 

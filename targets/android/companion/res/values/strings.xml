@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="experiment_title" />
+    <string name="gestures_description">Accepts explicit taps and swipes from Android Debug Bridge inside the DSH experiment area while the experiment is in focus. You can disable the service here at any time.</string>
+</resources>

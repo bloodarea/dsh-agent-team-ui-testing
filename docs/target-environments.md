@@ -10,8 +10,10 @@
 | --- | --- | --- | --- |
 | **Web** | 浏览器网页（Chrome / Chromium / Edge） | **已支持** | 具备完整调试面板与 45 个 `browser_*` 工具，详见 [Web 使用指南](web/index.md) · [浏览器配置](web/browser-runtime.md) |
 | **3D** | Blender（Linux / Windows） | **已支持** | 具备独立桌面/无干扰视口与 13 个 `blender_*` 工具，详见 [3D 使用指南](three-d/index.md) · [3D 工具与 Skill](three-d/blender-agent.md) |
+| **Android 原生应用** | 真机或模拟器上的 Android Views / Jetpack Compose 应用 | **已接入** | 默认关闭，启用后通过 ADB 连接设备并使用 `android_*` 工具。控件树覆盖取决于公开的原生语义。见 [Android 原生应用调试视图](android/debug-panel.md) |
 | **测试夹具（fake）** | 无真实界面 | **仅测试用** | 开发者验证插件内部契约时使用的模拟环境，详见[测试夹具文档](fake/tools.md) |
-| **Linux 桌面 / Windows / macOS / Android / TUI / HarmonyOS / 小程序 / 游戏** | 各类原生应用与终端/游戏 | **规划中** | 可以在设置页打开开关表达意图，但暂未接入真实运行驱动和工具 |
+| **Linux 桌面 / Windows / macOS / TUI / HarmonyOS / 小程序 / 游戏** | 各类原生应用与终端/游戏 | **规划中** | 暂未接入真实运行驱动和工具 |
+| **Android WebView / Flutter / React Native** | Android 上的独立运行环境 | **未接入** | 设置页卡片不可用。原生适配器可观察 Android 公开的控件与屏幕像素。 |
 
 > **「默认视图」是什么？**
 > 当前会话没有显式或继承的环境选择、主动选回空态，或所选环境被关闭时，调试面板显示「默认视图」。这时没有目标软件可操作。

@@ -201,7 +201,7 @@ function gitStatusLines() {
 
 /** Directories/files whose contents are loaded by the plugin at run time. */
 const MODULE_SOURCE_DIRS = Object.freeze(['core', 'integration', 'targets']);
-const MODULE_SOURCE_ROOT_SKIP = new Set(['node_modules', 'docs', 'tests', 'output', 'reference', 'locale', 'skills', 'assets']);
+const MODULE_SOURCE_ROOT_SKIP = new Set(['node_modules', 'docs', 'tests', 'output', 'references', 'locale', 'skills', 'assets']);
 
 /**
  * Hash every module source file the plugin can load (root *.js + core/ + integration/ + targets/)

@@ -39,7 +39,7 @@ view = { version, mode, x, y, canvasX, canvasY, width, height, scale, source, re
 
 ## 标注
 
-- 工具（从左到右）：**选择**、**框选**、圆形、矩形、线段、箭头、画笔、文字、橡皮擦；另有填充/外框、颜色、粗细、**截图**与清除画布。
+- 工具（从左到右）：**选择**、**框选**、圆形、矩形、线段、箭头、画笔、文字、橡皮擦；另有填充/外框、颜色、粗细、**截图**与清除画布。颜色控件是标注栏内的一个下拉按钮（显示当前色块与色值，点击展开面板内选色器，不打开浏览器或系统级取色浮窗）。下拉内提供 14 个圆形常用色块（红、橙、黄、绿、深绿、青、蓝、靛、紫、粉、棕、灰、白、黑，按 7×2 填满面板宽度；选中色块用外圈高亮并叠加对比色勾选标记，不改变色块大小、不加白色内边框）、饱和度/明度渐变区、**屏幕吸管按钮**（调用浏览器 `EyeDropper` API 从屏幕采样颜色，浏览器不支持时按钮 disabled 并给出提示）、色相滑条、当前色预览、编码输入字段，以及与输入字段同一行右侧的**颜色编码格式下拉**：可在 `RGB`、`HEX`、`HSL`、`HSB` 间切换，输入字段随格式变化并双向同步当前颜色。`HEX` 支持 `#RRGGBB`、`RRGGBB`、`#RGB` 或 `RGB`（不区分大小写），合法值即时生效并规范为小写 `#rrggbb`；渐变区和色相也支持拖动或键盘微调。格式不合法时保留原颜色并标红提示；点击菜单外部或按 `Esc` 收起。
 - **选择工具**：点击选中指针下最上层的图形；细线命中容差保持约 6 屏幕 CSS px，不随预览缩小而变难点。`Shift` / `Ctrl` / `Command` + 点击切换多选，`Alt` + 点击减选。空白处拖动也能框选。从选中图形的**包围框内任意位置**（含空心矩形内部）拖拽会整体移动，多选时所有选中图形一起移动；框选后也可直接在选框内（含成员之间的空隙）拖动整组。移动达到 4 屏幕 CSS px 才启动；启动后可拖回起点，`Shift` 拖动约束为水平或垂直，松开 `Shift` 恢复自由移动。**抬手时才发布**移动后的文档，`Esc` 取消当前移动。
 - **框选工具**：两种选择工具都可拖出虚线矩形，实时高亮**包围盒与矩形相交**的图形；这是标注对象的包围盒选择。`Shift` 框选追加（已有选中项保持），`Alt` 减选，`Shift+Alt` 取交集，`Ctrl` / `Command` 切换命中项；拖动中可切换组合键，结果始终基于起拖前的集合。`Esc` 恢复框选前的集合。未达到 4 屏幕 CSS px 的空白点击清空选择，带组合键的空白点击保留原选择。
 - **键盘**：标注画布获得焦点时，`V` / `M` 切换选择 / 框选；选择工具下 `Ctrl/Command+A` 全选，`Ctrl/Command+D` 取消选择，方向键移动 1 画布 px，`Shift+方向键` 移动 10 画布 px。`Delete` / `Backspace` 或标注栏「删除选中（N）」删除选中项。输入框中的编辑按键仍属于输入框。无手势时，第一下 `Esc` 清空选择，再按退出标注模式。切回绘制/橡皮擦/文字会清空选择，选择与框选之间切换保留。
@@ -50,7 +50,7 @@ view = { version, mode, x, y, canvasX, canvasY, width, height, scale, source, re
 - Agent 读取：`browser_state.annotations`（或认证 `/state` 的 `ui.annotations`），返回图形列表与 `revision`。用户提到标注、画、圈、框、箭头或笔迹等指代面板标注时，先读该文档，再用 `browser_screenshot {includeAnnotations:true}` 查看像素；手写内容无法可靠辨认时如实说明，不猜字。
 - **Agent 写入**：`browser_annotation` 读写**同一份**标注文档（每个 Runtime 一份），四类动作 `read` / `draw` / `erase` / `clear`。用途是「你圈一下 / 标给我看 / 我指的这个在这儿」——把结论画到人眼前的调试视图上，或给人类已有的标注补充意图（文字标注写问题、问号等提示）。
   - `draw` 的 `shapes` **追加**到现有文档（1–64 个/次），不是替换；`erase` 用 `ids` 和/或 `point{x,y,radius?}`（默认半径 8 画布 px，命中规则与面板橡皮擦一致：形状到点的距离 ≤ `max(strokeWidth/2,6)` 与 `radius` 取大者）；`clear` 清空画布。
-  - 形状与面板工具的对应关系：`circle` 圆形、`rect` 矩形、`line` 线段、`arrow` 箭头、`brush` 画笔（铅笔）、`text` 文字。「颜色」→ `color`（`#rrggbb`，默认 `#ff3b30`）；「粗细」→ `strokeWidth`（整数 1–20，默认 3）；「外框/填充」→ `style:"stroke"|"fill"`（也接受 `fill`/`stroke` 布尔，二者不可同时给），只对 `circle`/`rect` 有效，`text` 固定 `fill`、`line`/`arrow`/`brush` 固定 `stroke`。`id` 可省略（Host 从现有最大 id 继续分配 `a<N>`），`arrow` 的 head 与 `text.fontSize`（固定 20）由 Host 决定。
+  - 形状与面板工具的对应关系：`circle` 圆形、`rect` 矩形、`line` 线段、`arrow` 箭头、`brush` 画笔（铅笔）、`text` 文字。「颜色」→ `color`（`#rrggbb`，默认 `#ff3b30`；下拉内的常用色块、渐变/色相、HEX/RGB/HSL/HSB 编码字段最终都写入同一个颜色字段）；「粗细」→ `strokeWidth`（整数 1–20，默认 3）；「外框/填充」→ `style:"stroke"|"fill"`（也接受 `fill`/`stroke` 布尔，二者不可同时给），只对 `circle`/`rect` 有效，`text` 固定 `fill`、`line`/`arrow`/`brush` 固定 `stroke`。`id` 可省略（Host 从现有最大 id 继续分配 `a<N>`），`arrow` 的 head 与 `text.fontSize`（固定 20）由 Host 决定。
   - **整份替换语义**：文档按整份替换发布。人类在面板里下一次编辑会整体提交自己的形状列表（其中已包含 Agent 画的形状，因为面板会采纳 Host 文档），人类「清除画布」会连 Agent 的形状一起清掉。写动作可用 `expectRevision` 做乐观并发，不匹配报 `ANNOTATION_REVISION_CONFLICT`（零写入，返回 `currentRevision`）。
   - **前台硬约束**：`draw`/`erase`/`clear` 只在目标标签页正被人类在调试视图里选中且可见时才允许，否则零写入并报 `ANNOTATION_NOT_FOREGROUND`；依据是面板在认证请求上携带的前台标签心跳（约 1.5s 新鲜窗口），人切走标签、关掉面板或把 DSH 标签页切到后台都会让它过期。先看 `browser_state.annotations.foreground = {active, ageMs, maxAgeMs}` 再决定画不画。`read` 不受此限；页面未运行（未启动）时写标注报 `INVALID_ARGUMENT`（reason `annotation-runtime-not-running`）。
   - **软限额与裁剪**：与面板写面相同（`maxShapes` 128、单笔画笔 512 点、文档总点数 8192、文字 200 字符、文档 65536 字节），Host 确定性裁剪并如实回 `truncated` / `truncation`。

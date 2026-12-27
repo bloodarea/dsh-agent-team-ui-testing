@@ -38,5 +38,6 @@
 
 - **Web（`web`）**：[Web 工具与 Skill](../web/tools.md)（45 个 `browser_*` 工具 + `ui-testing-web` Skill）
 - **3D / Blender（`three-d`）**：[3D（Blender）工具与 Skill](../three-d/blender-agent.md)（13 个 `blender_*` 工具 + `blender-director` Skill）
+- **Android（`android`）**：[Android 工具与分层能力](../android/tools.md)（`android_*` + `ui-testing-android` Skill）
 - **测试夹具（`fake`）**：[测试夹具（fake）工具与 Skill](../fake/tools.md)（`browser_fake_probe` + `ui-testing-fake` Skill）
 - **公共规则原文**：[`skills/ui-testing-common/SKILL.md`](../../skills/ui-testing-common/SKILL.md)

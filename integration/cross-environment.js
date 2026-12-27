@@ -52,6 +52,7 @@ const SKILL_DEFINITIONS = Object.freeze([
   Object.freeze({ dir: 'ui-testing-web', name: 'ui-testing-web', environment: ENVIRONMENTS.WEB, testOnly: false }),
   Object.freeze({ dir: 'ui-testing-fake', name: 'ui-testing-fake', environment: ENVIRONMENTS.FAKE, testOnly: true }),
   Object.freeze({ dir: 'blender-director', name: 'blender-director', environment: ENVIRONMENTS.THREE_D, provider: 'blender', testOnly: false }),
+  Object.freeze({ dir: 'ui-testing-android', name: 'ui-testing-android', environment: ENVIRONMENTS.ANDROID, provider: 'android-native', testOnly: false }),
 ]);
 
 function isPlainObject(value) {
@@ -1181,9 +1182,10 @@ export function createCrossEnvironment({
           const nextEnabled = new Set(current.global.enabledEnvironments || []);
           for (const [environment, entry] of Object.entries(patch.environments)) {
             if (!isPlainObject(entry)) continue;
-            // `enabledEnvironments` 是**可执行环境集合**（保持严格：只收已实现的环境）；
-            // 规划中的环境允许被"启用"（开关写进 environments 映射），但不混进执行集合——
-            // 「启用 ≠ 可执行」，否则这里会用一个注定被执行侧拒绝的值污染 allow-list。
+            // `enabledEnvironments` 是"可被选中/可尝试执行"的环境集合：只收非 planned 且可启用的
+            // 环境。status 为 `view` 的前端预览环境（如 android 原生应用预览）没有执行适配器，但
+            // 面板要能选中它，所以也会进这个集合；规划中(planned)环境仍只写开关、不进集合——
+            // 「启用 ≠ 可执行」，真正的执行仍由适配器缺失如实拒绝。
             const meta = KNOWN_ENVIRONMENTS[environment] || {};
             if (entry.enabled === false) nextEnabled.delete(environment);
             else if (entry.enabled === true && !meta.planned && meta.enableable !== false) nextEnabled.add(environment);

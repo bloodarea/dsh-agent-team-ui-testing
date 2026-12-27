@@ -9,9 +9,16 @@
       { id: 'hd', label: '高清', w: 1280, h: 720 },
       { id: 'ultra', label: '极致', w: 1920, h: 1080 },
     ];
+    const ANDROID_PRESETS = [
+      { id: 'phone', label: '手机', w: 393, h: 852 },
+      { id: 'tablet', label: '平板', w: 768, h: 1024 },
+      { id: 'watch', label: '手表', w: 450, h: 450 },
+    ];
+    function envPresets(id) {
+      return id === 'android' ? ANDROID_PRESETS : PRESETS;
+    }
     /**
-     * 用户 2026-11-03 第 3 条：默认分辨率按运行环境确定。只引用现有 PRESETS，不引入新尺寸；
-     * 非 ready 环境只占位（选项 disabled，handler 仍判 ready）。
+     * 默认分辨率按运行环境确定：Android 使用手机、平板、手表三档本地预置；手机和平板可通过旋转切换方向，其余环境沿用 PRESETS。
      */
     const ENV_DEFAULTS = Object.freeze({
       // 默认视图是空态画布，用横屏比例铺满，好让公共视图组件按真实尺寸展示。
@@ -29,7 +36,8 @@
     });
     function envDefaultSize(id) {
       const def = ENV_DEFAULTS[id] || ENV_DEFAULTS.web;
-      const preset = PRESETS.find((item) => item.id === def.preset) || PRESETS[1];
+      const list = envPresets(id);
+      const preset = list.find((item) => item.id === def.preset) || list[0] || PRESETS[1];
       return { width: preset.w, height: preset.h, fit: def.fit !== false };
     }
     /** 左下角控制权状态：空闲 / 人类接管 / Agent 操作中。 */

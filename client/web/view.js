@@ -236,6 +236,7 @@
       }
 
       function webViewBody() {
+        const barSep = () => h('span', { className: 'utb-sep', 'aria-hidden': true });
         const devtoolsWindow = devtoolsOpen && h(WebDevtoolsWindow, {
           anchor: devtoolsAnchor,
           scope, scopeEpoch, context: ui?.annotationContext,
@@ -324,11 +325,13 @@ h('div', { className: 'utb-bar' },
             // back to the accepted address) before this click could submit what the user typed.
             onMouseDown: (event) => event.preventDefault(),
           }),
+          barSep(),
           tabsSupported && button('标签页', h('span', { className: 'utb-tabs-glyph', 'aria-hidden': true }, '▤'), () => setTabsVisible((value) => !value), false, {
             'aria-pressed': tabsVisible,
             'data-utb-tabs-toggle': tabsVisible ? 'on' : 'off',
             title: tabsVisible ? '隐藏标签页（页面保持）' : '显示标签页',
           }),
+          tabsSupported && barSep(),
           button('标注', h(IconAnnot, null), toggleAnnotMode, !annotReady || sizing || pickOn, {
             ref: annotButtonRef,
             title: pickOn
@@ -359,6 +362,7 @@ h('div', { className: 'utb-bar' },
             'aria-pressed': pickOn,
             'data-utb-pick-entry': pickEntryState,
           }),
+          barSep(),
           h('div', { className: 'utb-more' },
             button('更多', h(IconMore, null), () => setMenu((v) => !v), annotOn, { 'aria-expanded': menu, 'aria-haspopup': 'menu' }),
             menu && h('div', { className: 'utb-pop', role: 'menu' },

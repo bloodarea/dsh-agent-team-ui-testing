@@ -61,7 +61,32 @@ export const BLENDER_TOOL_GROUPS = Object.freeze(Object.fromEntries(Object.entri
   verify: ['blender_verify', 'blender_capture', 'blender_job'],
   jobs: ['blender_job'],
 }).map(([id, tools]) => [id, Object.freeze({ description: `Blender ${id}`, requires: Object.freeze([]), tools: Object.freeze(tools) })])));
-const catalogFor = (snapshot) => snapshot?.environment === 'three-d' ? BLENDER_TOOL_GROUPS : TOOL_GROUPS;
+export const ANDROID_DISCOVERY_TOOLS = Object.freeze(['android_tools', 'android_capabilities']);
+export const ANDROID_TOOL_GROUPS = Object.freeze(Object.fromEntries(Object.entries({
+  p0: { description: '设备、标签、截图、视图、标注、控制和网络观测', requires: [], tools: [
+    'android_tabs', 'android_devices', 'android_screenshot', 'android_display', 'android_annotation', 'android_control', 'android_network',
+  ] },
+  t1: { description: '设备状态、原生输入、应用与路由、测试环境设置、日志', requires: [], tools: [
+    'android_state', 'android_status', 'android_input', 'android_routes', 'android_navigate', 'android_app', 'android_theme', 'android_proxy', 'android_fixture', 'android_logcat',
+  ] },
+  t2: { description: '结构树、节点定位及输入、条件等待', requires: [], tools: [
+    'android_tree', 'android_node_state', 'android_tap', 'android_type', 'android_scroll', 'android_wait_for',
+  ] },
+  t3: { description: '截图内像素定位与差异比较', requires: ['p0'], tools: ['android_vision_find', 'android_vision_compare'] },
+  t4: { description: '有界动态采帧及帧序列分析', requires: [], tools: ['android_motion_session', 'android_motion_analyze'] },
+}).map(([id, { description, requires, tools }]) => [id, Object.freeze({
+  description, requires: Object.freeze(requires), tools: Object.freeze(tools),
+})])));
+const catalogFor = (snapshot) => {
+  if (snapshot?.environment === 'android') return ANDROID_TOOL_GROUPS;
+  if (snapshot?.environment === 'three-d') return BLENDER_TOOL_GROUPS;
+  return TOOL_GROUPS;
+};
+const discoveryFor = (snapshot) => {
+  if (snapshot?.environment === 'android') return ANDROID_DISCOVERY_TOOLS;
+  if (snapshot?.environment === 'three-d') return BLENDER_DISCOVERY_TOOLS;
+  return ['web', 'fake'].includes(snapshot?.environment) ? [DISCOVERY_TOOL, ...DIAGNOSTIC_TOOLS] : [];
+};
 const objectAgent = (agent) => agent !== null && typeof agent === 'object';
 
 export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, scopeVisible, ErrorClass = Error }) {
@@ -99,8 +124,7 @@ export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, sc
 
   function selectedTools(state, snapshot) {
     const catalog = catalogFor(snapshot);
-    const tools = new Set([...(snapshot?.environment === 'three-d'
-      ? BLENDER_DISCOVERY_TOOLS : [DISCOVERY_TOOL, ...DIAGNOSTIC_TOOLS]), ENVIRONMENT_SWITCH_TOOL]);
+    const tools = new Set([...discoveryFor(snapshot), ENVIRONMENT_SWITCH_TOOL]);
     for (const id of state?.selected ?? []) for (const name of catalog[id]?.tools ?? []) tools.add(name);
     return tools;
   }
@@ -109,10 +133,11 @@ export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, sc
     // The environment switcher must be usable from every view — including the empty `default`
     // view, which is exactly where an Agent needs it to get anywhere at all.
     if (name === ENVIRONMENT_SWITCH_TOOL) return true;
-    if (name === DISCOVERY_TOOL || DIAGNOSTIC_TOOLS.includes(name)) return true;
     if (name === 'browser_fake_probe') return true;
     const snapshot = snapshotForAgent(agent);
+    if (name === DISCOVERY_TOOL || DIAGNOSTIC_TOOLS.includes(name)) return discoveryFor(snapshot).includes(name);
     if (BLENDER_DISCOVERY_TOOLS.includes(name)) return snapshot.environment === 'three-d';
+    if (ANDROID_DISCOVERY_TOOLS.includes(name)) return snapshot.environment === 'android';
     const catalog = catalogFor(snapshot);
     return Object.entries(catalog).some(([id, group]) => group.tools.includes(name)
       && stateOf(agent)?.selected.has(id) === true);
@@ -138,13 +163,15 @@ export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, sc
   }
 
   function execute(args, agent) {
+    const snapshot = snapshotForAgent(agent);
+    const discoveryTool = discoveryFor(snapshot)[0];
     if (!args || typeof args !== 'object' || Array.isArray(args)
       || Object.keys(args).some((key) => !['action', 'groups'].includes(key))) {
-      fail('INVALID_ARGUMENT', 'browser_tools 只接受 action 和 groups');
+      fail('INVALID_ARGUMENT', `${discoveryTool} 只接受 action 和 groups`);
     }
-    const catalog = catalogFor(snapshotForAgent(agent));
+    const catalog = catalogFor(snapshot);
     const action = args.action;
-    if (!['status', 'activate', 'reset'].includes(action)) fail('INVALID_ARGUMENT', '未知的 browser_tools action');
+    if (!['status', 'activate', 'reset'].includes(action)) fail('INVALID_ARGUMENT', `未知的 ${discoveryTool} action`);
     if (action !== 'activate' && args.groups !== undefined) fail('INVALID_ARGUMENT', 'groups 仅适用于 activate');
     if (action === 'activate') {
       if (!objectAgent(agent) || typeof agent.id !== 'string' || !agent.id) {

@@ -145,7 +145,7 @@ Web 当前的 P0-E 管理工具；其他 Web 工具调用默认走当前会话�
 
 - 每个标签的 idle 计时按最近一次页面工具/页面写操作刷新（`keepalive.refreshOnPageTools`）；`browser_tabs.list`、`browser_tabs.wait`、`browser_capabilities` 不刷新也不启动 Chromium。
 - 关闭分三类并记入 `recentClosed`：显式/外部关闭 `closed`、idle 回收 `idle`、全局容量 LRU 淘汰 `evicted`。被回收 tab 上的 Agent selection 仍按 pendingReset 语义处理（下一次页面工具零派发报 `TARGET_NOT_FOUND`，需 `browser_tabs.current` 或 `select` 确认）。
-- **保活锁（人力开关）**：每个标签最左侧有一个纯 SVG 锁按钮（`data-utb-tab-lock`，`aria-pressed` 反映状态）。两种状态靠**锁梁几何**区分，颜色只作辅助——14px 下纯换色读不出状态：已锁＝锁梁两端都落在锁体顶面、锁体实心；未锁＝锁梁从左上方抬起、右端悬空在锁体上方留出缺口、锁体空心。锁定后该标签跳过 idle 回收、全局容量 LRU 淘汰与冷条目退休，持续保活；解锁立即从当前时刻重新开始 idle 计时。锁只存在于 Host 内存：插件重载/DSH 重启后全部消失，显式关闭标签仍立即生效。锁定状态由 Host 下发（`ui.views[].locked`、`browser_tabs.list` 行的 `locked`），锁定时该行 `idleRemainingMs` 为 `null`。
+- **保活锁（人力开关）**：每个标签最左侧有一个纯 SVG 锁按钮（`data-utb-tab-lock`，`aria-pressed` 反映状态）。两种状态靠**锁梁几何**区分，并以颜色辅助：未锁为绿色、锁体空心，锁梁右端悬空留出缺口；已锁为黄色、锁体实心，锁梁两端都落到锁体顶面。锁定后该标签跳过 idle 回收、全局容量 LRU 淘汰与冷条目退休，持续保活；解锁立即从当前时刻重新开始 idle 计时。锁只存在于 Host 内存：插件重载/DSH 重启后全部消失，显式关闭标签仍立即生效。锁定状态由 Host 下发（`ui.views[].locked`、`browser_tabs.list` 行的 `locked`），锁定时该行 `idleRemainingMs` 为 `null`。
 - 保活锁**没有对应的 Agent 工具**：唯一的写入口是面板 `POST /tabs {action:"lock"|"unlock", tabId}`，且 `tabId` 必填（不会默认作用到 primary），因此模型既不能替用户锁住页面，也不能解除用户锁住的页面。
 - 被策略阻断的 popup 只进入 `notices`（按 workspace 隔离，不跨 workspace 聚合），不创建 tab；`openEventId` 用于把 notice 与具体点击/新页事件对上。
 - `wait` 可在不启动浏览器的前提下等待 GUI 真人弹窗或另一会话新建的标签，`source:'gui-popup'` 可区分真人 popup 与 `agent-open`。

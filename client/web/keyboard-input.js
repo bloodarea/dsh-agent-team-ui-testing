@@ -223,6 +223,20 @@
             annotDeleteSelection();
             return;
           }
+          if (event.key === 'Escape') {
+            if (annotColorFormatOpen) {
+              event.preventDefault();
+              event.stopPropagation();
+              setAnnotColorFormatOpen(false);
+              return;
+            }
+            if (annotColorOpen) {
+              event.preventDefault();
+              event.stopPropagation();
+              setAnnotColorOpen(false);
+              return;
+            }
+          }
           if (event.key !== 'Escape') return;
           if (annotEditRef.current.active) {
             event.preventDefault();

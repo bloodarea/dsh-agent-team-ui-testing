@@ -18,6 +18,148 @@
         viewDirtyRef.current.scale = null;
         setZoom(String(percent));
       }
+      const androidAppendRef = React.useRef(null);
+      androidAppendRef.current = pickAppendToChat;
+      const androidBackend = React.useMemo(() => {
+        const scope = sessionScope;
+        async function binary(path, options) {
+          const response = await fetch(HOST_BASE + path, { method: 'POST', credentials: 'same-origin',
+            ...options, headers: { ...scopeHeaders(scope), ...options.headers } });
+          if (!response.ok) {
+            const detail = await response.json().catch(() => ({}));
+            throw Object.assign(new Error(detail.error || 'Android 请求失败（HTTP ' + response.status + '）'), { code: detail.code });
+          }
+          return response;
+        }
+        return {
+          available: Boolean(scope),
+          request(action, args = {}, signal) {
+            return callHost('android/command', { action, args }, { scope, signal });
+          },
+          video(args, signal) {
+            return binary('/android/video', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(args), signal });
+          },
+          async frame(args, signal) {
+            const response = await binary('/android/frame', { headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(args), signal });
+            const headerNumber = name => {
+              const value = response.headers.get('X-Android-' + name);
+              return value == null ? null : Number(value);
+            };
+            const width = headerNumber('Width');
+            const height = headerNumber('Height');
+            if (!(width > 0 && height > 0)) throw new Error('Android 帧缺少有效尺寸');
+            return { url: URL.createObjectURL(await response.blob()), width, height, latencyMs: headerNumber('Latency-Ms'),
+              geometryVersion: headerNumber('Geometry-Version'), rotation: headerNumber('Rotation'),
+              capturedAt: response.headers.get('X-Android-Captured-At') };
+          },
+          async upload({ tabId, generation, file }, signal) {
+            const query = new URLSearchParams({ tabId, generation: String(generation), name: file.name });
+            const response = await binary('/android/upload?' + query, { headers: { 'content-type': 'application/octet-stream' },
+              body: file, signal });
+            return response.json();
+          },
+          async reference(node) {
+            const snippet = JSON.stringify({ tabId: node.tabId, generation: node.generation,
+              locator: node.locator, class: node.type, resourceId: node.resourceId, text: node.text, bounds: node.bounds });
+            const result = androidAppendRef.current?.('Android 控件引用\n' + snippet);
+            if (!result?.ok) throw new Error(pickChatFailureText(result?.reason));
+            return result;
+          },
+        };
+      }, [sessionScope]);
+
+      const onAndroidTarget = React.useCallback((target) => {
+        androidTargetRef.current = target;
+        setAndroidTarget(target);
+      }, []);
+
+      function androidAnnotationPublish() {
+        const entry = androidAnnotationRef.current;
+        if (!entry || !entry.loaded || annotMoveRef.current.active) return;
+        entry.pending = annotNormalize().shapes;
+        if (entry.writing) return;
+        entry.writing = true;
+        async function send() {
+          while (entry.pending && !entry.signal.aborted) {
+            const shapes = entry.pending;
+            entry.pending = null;
+            try {
+              const accepted = await androidBackend.request('annotation.write', { ...entry.identity, shapes,
+                expectedRevision: entry.revision }, entry.signal);
+              entry.revision = accepted.revision;
+            } catch (error) {
+              if (entry.signal.aborted) return;
+              entry.pending = null;
+              entry.revision = -1;
+              setAnnotShotNotice(error.message || 'Android 标注同步失败');
+            }
+          }
+        }
+        void send().finally(() => { entry.writing = false; });
+      }
+
+      React.useEffect(() => {
+        if (!androidView) return;
+        const target = androidTarget;
+        annotApplyImported([]);
+        if (!visible || !target || !Number.isInteger(target.geometryVersion)) return;
+        const controller = new AbortController();
+        const { tabId, generation, geometryVersion } = target;
+        const entry = { identity: { tabId, generation, geometryVersion }, signal: controller.signal,
+          revision: -1, loaded: false, writing: false, pending: null };
+        androidAnnotationRef.current = entry;
+        let timer;
+        async function read() {
+          if (entry.signal.aborted) return;
+          try {
+            const doc = await androidBackend.request('annotation.read', { tabId, generation }, entry.signal);
+            if (!entry.signal.aborted && doc.geometryVersion === geometryVersion && !entry.writing
+              && !annotMoveRef.current.active && !annotGestureRef.current.active && !annotEditRef.current.active
+              && doc.revision > entry.revision) {
+              entry.revision = doc.revision;
+              entry.loaded = true;
+              annotApplyImported(doc.shapes);
+            }
+          } catch (error) {
+            if (!entry.signal.aborted && !entry.loaded) setAnnotShotNotice(error.message || '无法读取 Android 标注');
+          } finally {
+            if (!entry.signal.aborted) timer = window.setTimeout(read, 1000);
+          }
+        }
+        void read();
+        return () => {
+          controller.abort();
+          window.clearTimeout(timer);
+          if (androidAnnotationRef.current === entry) androidAnnotationRef.current = null;
+        };
+      }, [androidView, androidBackend, androidTarget, visible]);
+
+      function androidViewBody() {
+        return [h(ANDROID_Workspace, {
+          key: 'android-workspace',
+          backend: androidBackend,
+          visible,
+          onTarget: onAndroidTarget,
+          shared: {
+            annotation: {
+              on: annotOn, ready: annotReady && androidAnnotationRef.current?.loaded === true, toggle: toggleAnnotMode,
+              bar: () => shellAnnotBar({ capture: false }), layer: shellAnnotLayer,
+            },
+            sizing: {
+              on: sizing, toggle: toggleSizing, bar: shellSizeBar,
+              width, height, fit, zoom, scale,
+              selectDevicePreset(id) {
+                const preset = envPresets('android').find(item => item.id === id);
+                setWidth(String(preset.w));
+                setHeight(String(preset.h));
+                setFit(true);
+              },
+            },
+          },
+          screenRef: androidAnnotScreenRef,
+        })];
+      }
       /**
        * 用户 2026-11-03 第 4 条：拖拽/适应窗口分页选择器（互斥，最多一个 aria-pressed）。
        * 选拖拽先关 fit（不发布），选适应窗口先退拖拽（保留既有 flush 语义），再各自切换。
@@ -79,10 +221,16 @@
         setEnvNotice('');
         setActiveViewId('primary');
         if (VIEW_ONLY.has(env)) {
-          annotRetainDirty(true);
+          // Android 单独持有界面状态，离开 Web 时保留待同步标注，等 Web 通道恢复后再发布。
+          annotRetainDirty(!androidView);
           annotUnsubscribePublisher();
           annotCandidateRef.current = null;
-          setBlenderStatus({ phase: 'idle' });
+          if (blenderView) setBlenderStatus({ phase: 'idle' });
+          if (androidView) {
+            setSizing(false);
+            exitPickMode();
+            resetWebRuntime();
+          }
         } else {
           const target = envDefaultSize(env);
           setWidth(String(target.width));

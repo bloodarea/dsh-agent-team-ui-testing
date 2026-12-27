@@ -199,18 +199,27 @@ test('closing one provider leaves the other provider running', async () => {
 });
 
 test('probe resolves the provider vendor without launching (edge: executable-missing here)', async () => {
+  // Make "no Edge executable" deterministic: a developer machine may have Edge installed under
+  // its usual Windows location. An explicit unusable override keeps the test about probe evidence.
+  const previousEdge = process.env.DSH_UI_TESTING_EDGE;
+  process.env.DSH_UI_TESTING_EDGE = '/nonexistent-dsh-edge-for-probe/msedge';
   const adapter = createWebTargetAdapter({});
-  const chromeReport = await adapter.probe({ scope: { id: 'p' }, snapshot: snapshotWith({ provider: 'chrome' }) });
-  assert.equal(chromeReport.axes.dependency.evidence.provider, 'chrome');
-  assert.notEqual(chromeReport.axes.dependency.reason, 'provider-driver-pending');
+  try {
+    const chromeReport = await adapter.probe({ scope: { id: 'p' }, snapshot: snapshotWith({ provider: 'chrome' }) });
+    assert.equal(chromeReport.axes.dependency.evidence.provider, 'chrome');
+    assert.notEqual(chromeReport.axes.dependency.reason, 'provider-driver-pending');
 
-  const edgeReport = await adapter.probe({ scope: { id: 'p' }, snapshot: snapshotWith({ provider: 'edge' }) });
-  // This machine has no Edge binary: "implemented but dependency missing", and the evidence never
-  // borrows chrome's executable path.
-  assert.equal(edgeReport.axes.dependency.evidence.provider, 'edge');
-  assert.equal(edgeReport.axes.dependency.evidence.version, null, 'no version is ever invented');
-  assert.equal(edgeReport.axes.dependency.evidence.path, null);
-  assert.equal(edgeReport.axes.dependency.status, 'failed');
-  assert.equal(edgeReport.axes.dependency.reason, 'executable-missing');
-  await adapter.dispose();
+    const edgeReport = await adapter.probe({ scope: { id: 'p' }, snapshot: snapshotWith({ provider: 'edge' }) });
+    // Edge is implemented but has no usable executable in this fixture, and the evidence never
+    // borrows chrome's executable path.
+    assert.equal(edgeReport.axes.dependency.evidence.provider, 'edge');
+    assert.equal(edgeReport.axes.dependency.evidence.version, null, 'no version is ever invented');
+    assert.equal(edgeReport.axes.dependency.evidence.path, null);
+    assert.equal(edgeReport.axes.dependency.status, 'failed');
+    assert.equal(edgeReport.axes.dependency.reason, 'executable-missing');
+  } finally {
+    if (previousEdge === undefined) delete process.env.DSH_UI_TESTING_EDGE;
+    else process.env.DSH_UI_TESTING_EDGE = previousEdge;
+    await adapter.dispose();
+  }
 });

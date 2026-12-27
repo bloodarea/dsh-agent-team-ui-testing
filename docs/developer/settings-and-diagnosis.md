@@ -20,7 +20,7 @@
 - 目标环境总开关写入 `environments.<env>.enabled`。
 - 运行环境卡片开关写入 `environments.<env>.providers.<id>.enabled`（仅对在 `core/contracts.js` 的 `ENVIRONMENT_PROVIDER_IDS` 中声明了 provider 轴的环境有效；无该轴的环境写入 `providers` 报 `CONFIG_INVALID`）。
 - 运行环境之间在同环境内互斥，打开一个会自动关闭同环境其它运行环境；关闭总开关不会改写各运行环境已保存的值。
-- 默认配置文件路径：`${DSH_HOME}/ui-testing/config.json`，可通过 `DSH_UI_TESTING_CONFIG_DIR` 覆盖目录（原子写、0600、跨进程锁与损坏回退）。
+- 默认配置文件路径：`${DSH_HOME}/ui-testing/config.json`，可通过 `DSH_UI_TESTING_CONFIG_DIR` 覆盖目录（原子写、跨进程锁与损坏回退；POSIX 下文件 0600、目录 0700，Windows 由用户目录 ACL 保护）。
 
 配置快照解析链与适配器准入见[适配器接口与接入指南](adapters.md#12-三者使用统一的配置快照结构)与[系统架构](architecture.md#配置驱动执行与上下文)。
 

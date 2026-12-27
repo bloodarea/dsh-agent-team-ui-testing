@@ -33,7 +33,7 @@ await assert.rejects(createBlindSession({ brief: a, toolBudget: 20, timeoutMs: 3
 await assert.rejects(createBlindContext({ brief: a, toolBudget: 0, timeoutMs: 30000 }), { code: 'BUDGET_INVALID' });
 checks.push({ name: 'A live precondition and invalid budget rejected before launch', status: 'PASS' });
 await assert.rejects(validateReferenceImage('../outside-workspace.png'), { code: 'REFERENCE_NOT_READABLE' });
-const logo = await validateReferenceImage('reference/blender-skills/assets/Blender.png');
+const logo = await validateReferenceImage('references/blender-skills/assets/Blender.png');
 assert.ok(logo.widthPx > 0 && logo.heightPx > 0);
 checks.push({ name: 'existing logo decodes as file only, never injected as product reference', status: 'PASS', reference: logo });
 const source = await readFile(runner, 'utf8');

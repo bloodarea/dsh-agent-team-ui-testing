@@ -305,9 +305,8 @@
 
       const pageSize = { w: Math.max(200, Math.min(4096, Number(width) || 200)), h: Math.max(200, Math.min(4096, Number(height) || 200)) };
 
-      // One immutable scope/binding snapshot per generation. Identity or binding changes retire
-      // every transport/poll/request and all UI state derived from the previous workspace.
-      React.useEffect(() => {
+      // Retire the previous Web runtime state on a scope change or when entering Android.
+      function resetWebRuntime() {
         // v3 §12.1: a binding/identity transition must not erase the workspace document. Hand any
         // unconfirmed content to the module queue under the old frozen identity *before* the old
         // remote/view refs are dropped, then retract this panel's local view only.
@@ -389,6 +388,10 @@
         perfRef.current = { fps: 0, frameMs: 0 };
         setFps(0);
         setFrameMs(0);
+      }
+
+      React.useEffect(() => {
+        resetWebRuntime();
         return () => {
           if (abortRef.current) abortRef.current.abort();
           abortRef.current = null;
@@ -467,7 +470,7 @@
         }
         run();
         return () => { cancelled = true; window.clearTimeout(retryTimer); controller.abort(); };
-      }, [visible, identity.kind, identityKey, binding, legacyHost, identity.paused]);
+      }, [visible, identity.kind, identityKey, binding, legacyHost, identity.paused, envHasView]);
 
       /**
        * 视图实例自己持有通道（帧流 + 状态轮询 + 种子截图）：外壳只决定"现在有没有视图要显示"。
@@ -516,7 +519,7 @@
 
       // 性能观测：FPS 与延迟都来自实际显示（img.onload + rAF），不是轮询间隔。
       React.useEffect(() => {
-        if (!visible || !ready) return undefined;
+        if (!visible || !ready || !envHasView) return undefined;
         const scopeNow = scopeRef.current;
         const controller = new AbortController();
         let computeTimer = 0;
@@ -566,7 +569,7 @@
         computeTimer = window.setInterval(compute, 500);
         postTimer = window.setInterval(post, 2000);
         return () => { window.clearInterval(computeTimer); window.clearInterval(postTimer); controller.abort(); };
-      }, [scopeEpoch, ready, visible]);
+      }, [scopeEpoch, ready, visible, envHasView]);
 
       function onFrameLoad(event) {
         const image = event.currentTarget;

@@ -18,7 +18,7 @@ def main():
     sb = (ROOT / "targets/three-d/ast_sandbox.py").read_text(encoding="utf-8")
     m = re.search(r"_ALLOWED_MODULES\s*=\s*frozenset\(\{([^}]*)\}\)", sb, re.S)
     allowed = re.findall(r'"([^"]+)"', m.group(1)) if m else []
-    qdir = ROOT / "reference/quad-retopology"
+    qdir = ROOT / "references/quad-retopology"
     emit({
         "gapId": "V9-GAP-05",
         "question": "targets/three-d 是否已接入 retopo_adapter/quad-retopology（且 sandbox 允许 numpy）？",

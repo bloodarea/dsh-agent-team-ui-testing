@@ -564,12 +564,12 @@ def main(argv=None):
     sub = parser.add_subparsers(dest='command', required=True)
 
     p = sub.add_parser('selftest')
-    p.add_argument('--skill', type=Path, default=Path('reference/quad-retopology'))
+    p.add_argument('--skill', type=Path, default=Path('references/quad-retopology'))
     p.add_argument('--out', type=Path)
 
     p = sub.add_parser('blender-smoke')
     p.add_argument('--blender', required=True)
-    p.add_argument('--skill', type=Path, default=Path('reference/quad-retopology'))
+    p.add_argument('--skill', type=Path, default=Path('references/quad-retopology'))
     p.add_argument('--out-dir', type=Path, required=True)
     p.add_argument('--render', action='store_true')
     p.add_argument('--out', type=Path)

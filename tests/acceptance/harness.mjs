@@ -593,7 +593,7 @@ export function createFakeSessionPersistenceService({ entries = new Map(), error
 
 export async function createHarness({
   name = 'harness', connection, attachments, sessions, sessionPersistence, workspaceRegistry,
-  configDir, allowTestEnvironments = false,
+  configDir, allowTestEnvironments = false, applyOptions,
   // M2a identity seam. `services.agents` = the native Agent registry (`get(id)` -> exact Agent),
   // `services.agentTeams` = the native Team service (`tryMembership(agent)` + `listMembers(root)`).
   // Omitting them is the real "host without those services" case and must keep working through the
@@ -630,7 +630,8 @@ export async function createHarness({
     peer,
   });
   // The plugin returns { registry } for the fake-ctx acceptance surface (Cordis ignores it).
-  ctx.__internal.plugin = apply(ctx);
+  if (services?.tools) ctx.tools = services.tools;
+  ctx.__internal.plugin = apply(ctx, applyOptions);
   const tools = ctx.__internal.toolDefs;
 
   const invoke = async (toolName, args = {}, exec) => {

@@ -1,6 +1,6 @@
 # A 场景参考图缺失
 
-当前缺少一张真实多部件产品参考图，因此 A 的完整创作盲跑不可执行。这里只保存自然语言 Brief，不放占位图片。仓库 `reference/blender-skills/assets/Blender.png` 是 Blender logo，不是产品参考图。
+当前缺少一张真实多部件产品参考图，因此 A 的完整创作盲跑不可执行。这里只保存自然语言 Brief，不放占位图片。仓库 `references/blender-skills/assets/Blender.png` 是 Blender logo，不是产品参考图。
 
 可由用户提供 PNG/JPEG；配置可用渠道凭据后生成一张逼真产品参考图并人工确认；或从外部下载具备使用许可的真实产品照片。图中应有可标定的尺度锚点，且能辨识部件与材质。
 

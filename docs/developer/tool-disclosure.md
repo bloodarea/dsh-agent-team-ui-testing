@@ -9,10 +9,10 @@
 | 概念 | 含义 | 不能据此推断 |
 | --- | --- | --- |
 | 注册 | 插件向宿主登记完整工具实现与 schema（受已启用环境并集约束） | 当前模型请求已包含全部定义 |
-| 发送 | 宿主每个 step 根据 `when(agent)`、环境准入、披露选择和工具白名单生成本步 `toolSet`，将定义交给 provider | 工具一定能在当前目标上成功执行 |
+| 发送 | 宿主按当前 Agent 查询工具注册表，结合环境准入、披露选择和工具白名单生成本步工具定义 | 工具一定能在当前目标上成功执行 |
 | 允许调用 | 本步 `toolSet` 允许该名字，且执行时通过环境授权、工具作用域、目标权限及 guards | 页面/场景输入生效或断言通过 |
 
-宿主必须支持按 step 过滤真实模型工具定义，并让执行使用同一份 `toolSet`。本步的 `toolSet` 冻结：在本步调用 `activate` 或 `reset` 不会修改已经发给模型的定义，也不会增加本步可调用名字；选择变化从**下一模型 step** 生效。
+提供 `tools.include` 和 `tools.getRegistration` 的宿主通过 `get(name, scope)` 与 `getAll(scope)` 查询同一份按 Agent 过滤的定义。无作用域枚举供宿主检查名称冲突与角色白名单。旧版宿主通过 `register(definition, { when })` 过滤。调用 `activate` 或 `reset` 不会修改已发出的定义，选择变化从**下一模型 step** 生效。
 
 披露不改变环境授权、工具白名单或 guards。插件保持发现与诊断入口可达，以便环境关闭时仍能说明原因；**宿主白名单仍可屏蔽这些入口**，它们没有白名单豁免。若发现工具也被宿主屏蔽，需要调整宿主工具策略，不能绕过工具层调用内部 HTTP/CDP 或运行脚本。
 
@@ -88,6 +88,10 @@ Web 环境注册 **44 个执行工具 + 1 个发现工具 `browser_tools`，共 
 | `jobs` | `blender_job` |
 
 `blender_tools` 支持 `action: "status" | "activate" | "reset"` 与 `groups`（仅 `activate` 必填）。详情见 [3D（Blender）工具与 Skill](../three-d/blender-agent.md#披露分组)。
+
+## Android 环境披露（`android_tools`）
+
+`android` 环境与 `android-native` 运行环境都启用时，默认发送 `android_tools` 与 `android_capabilities`。`android_tools` 支持 `status`、`activate` 和 `reset`。`activate` 的 `groups` 接收 `p0`、`t1`、`t2`、`t3`、`t4`，其中 `t3` 自动启用 `p0`。分组只影响模型收到的工具，实际执行还需满足 Host 配置、目标身份和控制权限。见 [Android 工具与分层能力](../android/tools.md)。
 
 ## 4. 选择的生命周期
 

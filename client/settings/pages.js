@@ -3,7 +3,7 @@
       const controlled = typeof props.onChange === 'function';
       const title = props.title || (props.disabled
         ? '当前不可启用'
-        : controlled ? '仅筛选当前页面显示的目标' : '前端预览：启用状态暂不保存');
+        : controlled ? '仅筛选当前页面显示的目标' : '只读状态下无法保存启用设置');
       return h('label', {
         className: 'uts-switch',
         title,
@@ -26,11 +26,9 @@
       const configReady = props.configReady === true;
       const busy = props.busy === true;
       const providerSupported = target.state === 'supported';
-      // 可启用 ≠ 已能执行：`preview`（纯视口已接入、无 Agent 执行适配器）也允许用户单独启用/停用这个
-      // 运行环境——Host 的纯视口门禁（如 /blender/frame）读的正是这个开关值。
       const providerSwitchable = providerSupported || target.state === 'preview';
       // 未实现卡片左槽位的灰色占位：工程未支持 vs 还没接入，措辞不混用。
-      const stateText = target.state === 'preview' ? '纯视口' : target.state === 'unsupported' ? '未支持' : '未接入';
+      const stateText = target.state === 'unsupported' ? '未支持' : '未接入';
       // 总闸（目标环境）与分开关（运行环境）是两层：分开关只在总闸打开时才可操作，
       // 但关闭总闸不会改写各 provider 已保存的值。
       const masterEnabled = props.masterEnabled === true;
@@ -42,9 +40,7 @@
           ? (props.configError || '宿主配置不可用，无法提交启用状态')
           : busy ? '正在提交到宿主…'
             : !masterEnabled ? '目标环境总开关已关闭：已保存的开关值保留，重新打开后恢复'
-              : target.state === 'preview'
-                ? '提交到宿主（纯视口：可读画面、可标注截图；同一目标环境只启用一种运行环境）'
-                : '提交到宿主（同一目标环境只启用一种运行环境，打开这个会自动关闭其它）';
+              : '提交到宿主（同一目标环境只启用一种运行环境，打开这个会自动关闭其它）';
       return h('div', {
         className: 'uts-item',
         'data-uts-target': target.id,
@@ -603,7 +599,9 @@
       React.useEffect(() => () => { aliveRef.current = false; }, []);
       const configReady = state.revision !== null && !state.error;
       const groups = hideUnimplemented
-        ? TARGET_ENV_GROUPS.map((group) => ({ ...group, targets: group.targets.filter((target) => target.state === 'supported') }))
+        // 「隐藏未实现」保留 truly 可用的卡片：`supported`（有执行适配器）与 `preview`（前端预览，
+        // 可开关/可选中）都算已接入；planned/unsupported 才是未实现。
+        ? TARGET_ENV_GROUPS.map((group) => ({ ...group, targets: group.targets.filter((target) => target.state === 'supported' || target.state === 'preview') }))
           .filter((group) => group.targets.length > 0)
         : TARGET_ENV_GROUPS;
       function toggleGroup(id) {
@@ -700,7 +698,7 @@
               h('div', { className: 'uts-filter' },
                 h('span', null, '隐藏未实现'),
                 h(TargetEnvSwitch, { label: '隐藏未实现', checked: hideUnimplemented, onChange: setHideUnimplemented })))),
-          h('p', { className: 'uts-page-desc' }, '启用 Web 或 3D 视图，并选择用于调试的运行环境。'),
+          h('p', { className: 'uts-page-desc' }, '启用 Web、3D 或 Android 视图，并选择用于调试的运行环境。'),
           errorText
             ? h('p', {
                 className: 'uts-config-error',

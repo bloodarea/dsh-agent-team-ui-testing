@@ -21,4 +21,5 @@
 
 - **Web 能力详情**：[Web / Chrome T1–T4 能力实现](web/capability-tiers.md)
 - **3D（Blender）能力详情**：[3D（Blender）工具与 Skill](three-d/blender-agent.md)
+- **Android 能力详情**：[Android 工具与分层能力](android/tools.md)
 - **开发者接口规范**：[能力分层接口与 P0 映射](developer/capability-tiers.md)

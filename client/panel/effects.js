@@ -97,6 +97,15 @@
         window.clearTimeout(blankHintTimerRef.current);
         window.clearTimeout(inputNoticeTimerRef.current);
       }, []);
+      React.useLayoutEffect(() => {
+        if (!androidView) return;
+        const target = envDefaultSize('android');
+        setWidth(String(target.width));
+        setHeight(String(target.height));
+        fitRef.current = target.fit;
+        setFit(target.fit);
+        setZoom('100');
+      }, [env]);
       const posRange = canvasOn ? VIEW_LIMITS.canvas : VIEW_LIMITS.scroll;
       // P0-D annotation render facts. The SVG covers the *untranslated* painted rect; the viewBox is
       // the accepted canvas window. Committed geometry stays in canvas CSS px, so C/scale changes
@@ -152,22 +161,24 @@
       // 时明确 unsupported 并保留绘制能力，绝不声称 Agent 已可见。The identity gate hides the
       // previous scope's list until the new scope's first trusted state arrives.
       const annotGateOpen = blenderView ? Boolean(blenderStatus.width)
-        : annotGateRef.current.open && annotGateRef.current.epoch === scopeEpoch;
+        : androidView ? Boolean(annotMapNow)
+          : annotGateRef.current.open && annotGateRef.current.epoch === scopeEpoch;
       const annotChannel = Boolean(annotContextNow());
       annotChannelRef.current = annotChannel;
-      const annotSyncState = blenderView ? 'local' : !annotChannel ? 'unsupported' : (annotGateOpen ? annotSync.state : 'idle');
+      const annotSyncState = (blenderView || androidView) ? 'local' : !annotChannel ? 'unsupported' : (annotGateOpen ? annotSync.state : 'idle');
       const annotSyncRevision = annotGateOpen && Number.isFinite(Number(annotSync.revision))
         ? Math.max(0, Math.round(Number(annotSync.revision))) : 0;
       const annotStale = annotStaleState;
       const annotNavHint = '标注按工作区保留，导航/刷新会清除当前页面标注';
-      const annotSyncText = blenderView ? (annotOn ? '面板标注' : '') : annotSyncState === 'unsupported'
+      const annotSyncText = (blenderView || androidView) ? (annotOn ? '面板标注' : '') : annotSyncState === 'unsupported'
         ? '标注未同步（宿主无标注通道）'
         : annotSyncState === 'error'
           ? '标注未同步'
           : annotSyncState === 'pending'
             ? '标注同步中…'
             : '';
-      const annotSyncTitle = blenderView ? 'Blender 标注在本面板内保存，可随画面截图。' : (annotSyncState === 'unsupported'
+      const annotSyncTitle = blenderView ? 'Blender 标注在本面板内保存，可随画面截图。'
+        : androidView ? 'Android 标注按设备连接和画面代次同步。' : (annotSyncState === 'unsupported'
         ? '标注未同步：当前宿主没有标注上报通道，标注只在本面板可见，Agent 看不到'
         : annotSyncState === 'error'
           ? '标注未同步：最近一次上报失败，Agent 看到的内容可能已过期'
@@ -202,14 +213,14 @@
       }, [annotMapSignatureNow, annotOn]);
 
       React.useEffect(() => {
-        if (!annotOn || blenderView) return;
+        if (!annotOn || blenderView || androidView) return;
         // Running/runtime loss or a vanished canvas capability retracts the local view and exits;
         // unconfirmed content is remembered (not flushed into a capability that is gone).
         if (!running || !canvasOn) {
           annotRetainDirty(false);
           annotDropLocalView({ exit: true });
         }
-      }, [annotOn, running, canvasOn, blenderView]);
+      }, [annotOn, running, canvasOn, blenderView, androidView]);
       React.useEffect(() => {
         // v3 §12.1/§12.4: a scope/binding transition only retracts this panel's local view. The
         // unconfirmed content was already handed to the module queue by the reset effect; here the
@@ -267,6 +278,28 @@
       React.useEffect(() => {
         pickRef.current.on = pickOn;
       }, [pickOn]);
+
+      // 标注颜色下拉：所有选择都留在面板内；点击下拉外部或切到不适用工具时收起。
+      React.useEffect(() => {
+        if (!annotColorOpen) return undefined;
+        const onPointerDown = (event) => {
+          const root = annotColorMenuRef.current;
+          if (!root || !root.contains(event.target)) {
+            setAnnotColorOpen(false);
+            setAnnotColorFormatOpen(false);
+          } else if (annotColorFormatOpen && !annotColorFormatRef.current?.contains(event.target)) {
+            setAnnotColorFormatOpen(false);
+          }
+        };
+        document.addEventListener('pointerdown', onPointerDown, true);
+        return () => document.removeEventListener('pointerdown', onPointerDown, true);
+      }, [annotColorOpen, annotColorFormatOpen]);
+      React.useEffect(() => {
+        if (!annotOn || annotTool === 'eraser' || annotIsSelectionTool(annotTool)) {
+          setAnnotColorOpen(false);
+          setAnnotColorFormatOpen(false);
+        }
+      }, [annotOn, annotTool]);
 
       // 画布原点 C 变了（页面滚动/平移/视口变化）：旧框的文档坐标不再属于当前窗口，清掉并重取。
       React.useEffect(() => {

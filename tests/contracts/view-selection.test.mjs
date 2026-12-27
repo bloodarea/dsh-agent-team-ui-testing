@@ -151,6 +151,7 @@ test('built panel renders the selector and view from its own session snapshot', 
   const slots = new Map();
   const catalog = environmentCatalog();
   let resolved;
+  let nextId = 0;
   const React = {
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState(initial) {
@@ -161,6 +162,7 @@ test('built panel renders the selector and view from its own session snapshot', 
     useMemo: (create) => create(),
     useCallback: (callback) => callback,
     useRef: (current) => ({ current }),
+    useId: () => `test-panel-${++nextId}`,
     useEffect() {},
     useLayoutEffect() {},
   };
@@ -183,13 +185,34 @@ test('built panel renders the selector and view from its own session snapshot', 
   };
   for (const [sessionId, environment, expected] of [
     ['other-session', 'web', 'default'],
+    ['other-session', 'android', 'default'],
     ['panel-session', 'web', 'web'],
     ['panel-session', 'three-d', 'three-d'],
+    ['panel-session', 'android', 'android'],
   ]) {
-    resolved = { environment, source: { sessionId }, selectableEnvironments: ['default', 'web', 'three-d'] };
+    resolved = { environment, source: { sessionId }, selectableEnvironments: ['default', 'web', 'three-d', 'android'] };
     let element = panel({ sessionId: 'panel-session' });
     while (typeof element.type === 'function') element = element.type(element.props);
     assert.equal(element.props['data-utb-view'], expected);
     assert.equal(findSelector(element).props.value, expected);
+
+    if (expected === 'android') {
+      const collect = (node, predicate) => !node || typeof node !== 'object' ? [] : [
+        ...(predicate(node) ? [node] : []),
+        ...node.children.flat(Infinity).flatMap((child) => collect(child, predicate)),
+      ];
+      const [title] = collect(element, (node) => node.props?.['data-utb-env-title'] === 'android');
+      assert.deepEqual(title?.children, ['Android · 调试视图']);
+      assert.equal(element.props['data-utb-view-supported'], 'true');
+      assert.equal(element.props['data-utb-tabs-supported'], 'false');
+      assert.equal(collect(element, (node) => node.props?.className?.split(' ').includes('utb-status')).length, 0);
+      const [workspace] = element.children.filter((node) => node?.props?.key === 'android-workspace');
+      assert.equal(typeof workspace?.type, 'function');
+      const nativePanel = workspace.type(workspace.props);
+      assert.equal(nativePanel.props['data-utb-android-connected'], 'false');
+      assert.equal(nativePanel.props['data-utb-android-demo'], 'false');
+      const status = collect(nativePanel, (node) => node.props?.['data-utb-android-status'] === 'true');
+      assert.equal(status.length, 1);
+    }
   }
 });

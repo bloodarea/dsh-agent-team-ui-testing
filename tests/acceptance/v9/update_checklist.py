@@ -164,7 +164,7 @@ BLOCKS = {
   '视觉仍待顾问/用户评分；盲评未跑；material proxy 下降列为下一瓶颈；不宣称 visual-pass。',
   'tech=pass visual=unverified user=unaccepted'),
 'R4-01': ('已完成', a(E/'retopo/summary.json', E/'retopo/quad_selftest.log', E/'retopo/blender_smoke.log'),
-  '`python -B reference/quad-retopology/scripts/selftest.py` exit 0；Blender 5.3.0 smoke exit 0，SMOKETEST PASSED；retopo_adapter 11 tests OK。',
+  '`python -B references/quad-retopology/scripts/selftest.py` exit 0；Blender 5.3.0 smoke exit 0，SMOKETEST PASSED；retopo_adapter 11 tests OK。',
   '自测全 PASS；局部肩片夹具 8/8 true：quadRatio 1.0、nonManifold 0、pole 0、RG_/LOCK/FEATURE_/LOOP_/ARC_ 校验通过；原网格源只读、回退字节恢复。',
   '夹具是合成局部样品；真实角色头肩手形变未做；smoke 无渲染目视。',
   'tech=pass visual=unverified user=N/A'),

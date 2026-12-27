@@ -10,7 +10,7 @@
 /submission.json
 
 # Local reference material
-/reference/
+/references/
 
 # Local package dependencies
 /node_modules/

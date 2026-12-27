@@ -1,6 +1,6 @@
 # 公开文档
 
-本插件让 DeepSeekHarness（DSH）里的 AI 助手能够直接**看界面、点按钮、查网络、做对比**，并在调试面板里和你实时协作。目前支持 **Web（浏览器网页）**，以及 Linux 和 Windows 上的 **3D（Blender 视口与建模工具）**。
+本插件让 DeepSeekHarness（DSH）里的 AI 助手能够直接**看界面、点按钮、查网络、做对比**，并在调试面板里和你实时协作。目前支持 **Web（浏览器网页）**、Linux 和 Windows 上的 **3D（Blender 视口与建模工具）**，以及通过 ADB 连接的 **Android 原生应用**。
 
 ## 新手入门与日常使用
 
@@ -9,7 +9,7 @@
 | 主题 | 你能在这里了解什么 |
 | --- | --- |
 | [快速开始](getting-started.md) | 怎样安装插件并完成第一次启用 |
-| [支持哪些目标环境](target-environments.md) | Web、3D 和其余规划中环境的区别与开关含义 |
+| [支持哪些目标环境](target-environments.md) | Web、3D、Android 和其余规划中环境的区别与开关含义 |
 | [环境设置与诊断](settings.md) | 在设置页开启环境、切换运行环境、诊断浏览器或 Blender |
 | [调试面板怎么用](debug-panel.md) | 怎样打开调试面板、切换视图、画标注和截图。Web 视图也可打开 [Chrome DevTools 浮层并与 Agent 协作](web/debug-panel.md#打开-chrome-devtools) |
 | [Web 私网访问确认](web/browser-runtime.md#被拦时的询问与本实例放行) | 查看被拦截的网址、允许本标签页访问网段并继续导航 |
@@ -29,6 +29,7 @@
 | --- | --- | --- |
 | **Web（网页与浏览器）** | [Web 使用指南总览](web/index.md) | [新手图文教程](web/tutorial.md) · [Web 工具与 Skill](web/tools.md) · [浏览器配置](web/browser-runtime.md) |
 | **3D（Blender）** | [3D 使用指南总览](three-d/index.md) | [Blender 调试视图](three-d/debug-panel.md) · [13 工具 / 17 op / 14 模块 kit / 14 Skill 条目](three-d/blender-agent.md) · [Blender 安装与十四模块 kit](three-d/blender-runtime.md) · [白盒参考分析](three-d/reference-analysis.md) · [安全资产载入](three-d/assets.md) · [参数速查](tool-parameter-schemas.md#blender-参数参考) |
+| **Android 原生应用** | [Android 原生应用调试视图](android/debug-panel.md) · [预览延迟与帧率](android/debug-panel.md#预览延迟与帧率) | [工具与分层能力](android/tools.md) · [真实设备验证](android/verification.md) |
 | **测试夹具（仅供开发自测）** | [测试夹具（fake）工具与 Skill](fake/tools.md) | 仅在开启测试开关时使用，非真实软件平台 |
 
 ## 开发者与技术文档

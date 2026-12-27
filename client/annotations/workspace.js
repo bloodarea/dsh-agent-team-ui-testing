@@ -13,13 +13,12 @@
        * `frameShift`/`seedClip`.
        */
       /**
-       * 目标环境的标注坐标映射注册表。环境实现（view 模块）接入时把 provider 注册到这里：
-       *   ENV_ANNOT_MAP.android = () => androidMap();
-       * 壳只负责解析与兜底，不再按环境名写死坐标推导。未注册 → 公共默认：空白视图窗 1:1 画布。
+       * 提供共享标注的环境在这里登记坐标映射；空白画布使用本地映射。
        */
       const ENV_ANNOT_MAP = {
         web: () => (canvasOn && shot ? annotMap() : null),
         'three-d': annotBlenderMap,
+        android: annotAndroidMap,
       };
 
       function resolveAnnotMap() {
@@ -89,7 +88,7 @@
 
       /** Accepted Host annotation context (`ui.annotationContext`); null on an old Host. */
       function annotContextNow() {
-        if (blenderView) return null;
+        if (blenderView || androidView) return null;
         const ui = annotUiNow();
         const context = ui && ui.annotationContext;
         return context && typeof context === 'object' ? context : null;
@@ -401,7 +400,7 @@
 
       /** The current publishing identity; null until the new scope's first trusted state opens the gate. */
       function annotIdentityNow(options) {
-        if (blenderView) return null;
+        if (blenderView || androidView) return null;
         const anyEpoch = Boolean(options && options.anyEpoch);
         const gate = annotGateRef.current;
         if (!gate.open || !gate.key) return null;
@@ -445,6 +444,10 @@
 
       /** 150ms trailing merge for commit/文字提交/每次擦除（§11.3）. */
       function annotPublishSchedule() {
+        if (androidView) {
+          androidAnnotationPublish();
+          return;
+        }
         if (!readyRef.current || !annotDirtyRef.current) return;
         const identity = annotIdentityNow();
         if (!identity) return;
@@ -459,6 +462,10 @@
 
       /** Freeze identity + normalized shapes and enqueue as the newest snapshot (at most 1 waiting). */
       function annotPublishNow() {
+        if (androidView) {
+          androidAnnotationPublish();
+          return null;
+        }
         // An older edit's debounce may fire during a new move. Only publish committed geometry.
         if (annotMoveRef.current.active) return null;
         const identity = annotIdentityNow();
@@ -728,7 +735,7 @@
 
       /** Pick up a newer candidate once a gesture/edit/cancel or ACK made the panel clean again. */
       function annotResumeAfterTransient() {
-        if (blenderView) return;
+        if (blenderView || androidView) return;
         window.setTimeout(() => {
           annotMaybeAdoptCandidate();
           if (annotChannelRef.current && annotDirtyRef.current && annotGateRef.current.open) annotPublishSchedule();

@@ -70,15 +70,16 @@
       const hostResolved = resolved?.source?.sessionId === (sessionScope?.sessionId ?? null) ? resolved : null;
       const env = hostResolved?.environment ?? 'default';
       /**
-       * 环境视图注册表（提前声明）：外壳按它决定「这个环境有没有自己的视图」。
-       *
-       * 公共外壳只认这张表，不认 Web 的实现细节；`webViewBody` 是函数声明，可以提前引用。
-       * 无视图环境（空白画布）对外壳的语义是：**不对仍在运行的目标做任何宿主写入**——
-       * 视口不发布、不取页面截图、不轮询 Host 状态、不同步标注，只铺一张本地画布。
+       * 环境视图注册表决定正文。纯视图和空白画布都不挂载 Web 运行时通道。
        */
-      const ENV_VIEWS = { web: webViewBody, 'three-d': blenderViewBody };
-      const VIEW_ONLY = new Set(['three-d']);
-      const blenderView = VIEW_ONLY.has(env);
+      const ENV_VIEWS = { web: webViewBody, 'three-d': blenderViewBody, android: androidViewBody };
+      const VIEW_ONLY = new Set(['three-d', 'android']);
+      const blenderView = env === 'three-d';
+      const androidView = env === 'android';
+      const androidAnnotScreenRef = React.useRef(null);
+      const [androidTarget, setAndroidTarget] = React.useState(null);
+      const androidTargetRef = React.useRef(null);
+      const androidAnnotationRef = React.useRef(null);
       const [blenderSize, setBlenderSize] = React.useState(() => {
         const { w, h } = BLENDER_PRESETS[0];
         return { width: w, height: h };
@@ -105,7 +106,8 @@
        * 组件顶部提前声明（函数声明会提升，`webTabsProvider` 可以在这里被引用）。
        */
       const ENV_TABS = { web: webTabsProvider };
-      const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true, chatNavigation: true } };
+      const ENV_FEATURES = { web: { devtools: true, displayMode: true, noticeBar: true, chatNavigation: true },
+        android: { ownStatusBar: true } };
       const envHasTabs = (id) => typeof ENV_TABS[id] === 'function';
       const envHasFeature = (id, name) => Boolean(ENV_FEATURES[id] && ENV_FEATURES[id][name] === true);
       /**
@@ -252,6 +254,7 @@
       const frameBoxRef = React.useRef(null);
       const sizeBarRef = React.useRef(null);
       const annotBarRef = React.useRef(null);
+      const annotColorMenuRef = React.useRef(null);
       const sizingRef = React.useRef(false);
       const annotWidthWheelRef = React.useRef(null);
       // ---- P0-D 标注模式（docs/viewport-control.md）------------------------------------------
@@ -261,6 +264,14 @@
       const [annotOn, setAnnotOn] = React.useState(false);
       const [annotTool, setAnnotTool] = React.useState(ANNOT_DEFAULT.tool);
       const [annotColor, setAnnotColor] = React.useState(ANNOT_DEFAULT.color);
+      const [annotColorDraft, setAnnotColorDraft] = React.useState(ANNOT_DEFAULT.color);
+      const [annotColorOpen, setAnnotColorOpen] = React.useState(false);
+      const [annotPicker, setAnnotPicker] = React.useState(() => annotHexToHsv(ANNOT_DEFAULT.color));
+      const annotPickerRef = React.useRef(annotPicker);
+      annotPickerRef.current = annotPicker;
+      const [annotColorFormat, setAnnotColorFormat] = React.useState('rgb');
+      const [annotColorFormatOpen, setAnnotColorFormatOpen] = React.useState(false);
+      const annotColorFormatRef = React.useRef(null);
       const [annotWidth, setAnnotWidth] = React.useState(ANNOT_DEFAULT.width);
       const [annotStyleMode, setAnnotStyleMode] = React.useState('stroke');
       // Bumped on every commit/clear: committed shapes are only copied into React on commit, never
@@ -278,7 +289,8 @@
       });
       const webAnnotShapesRef = React.useRef([]);
       const blenderAnnotShapesRef = React.useRef([]);
-      const annotShapesRef = blenderView ? blenderAnnotShapesRef : webAnnotShapesRef;
+      const androidAnnotShapesRef = React.useRef([]);
+      const annotShapesRef = androidView ? androidAnnotShapesRef : blenderView ? blenderAnnotShapesRef : webAnnotShapesRef;
       const annotNextIdRef = React.useRef(0);
       const annotGestureRef = React.useRef({
         active: false, pointerId: -1, map: null, tool: '', style: null,

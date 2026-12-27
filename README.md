@@ -23,7 +23,7 @@ Give a single Agent or an Agent Team in [DeepSeekHarness (DSH)](https://github.c
   <a href="https://github.com/bloodarea/dsh-agent-team-ui-testing/releases"><img src="https://img.shields.io/badge/status-pre--release-orange?style=flat-square" alt="Pre-release"></a>
 </p>
 
-> **Current progress: pre-release. The shared cross-environment foundation is implemented; Web / Chromium and 3D / Blender are integrated as supported target environments (`supported`), while real adapters for the remaining eight environments are pending.** Available features and verification boundaries are documented in [capability tiers (capability-tiers.md)](docs/capability-tiers.md) and [verification (verification.md)](docs/verification.md).
+> **Pre-release. Web / Chromium, 3D / Blender and native Android through ADB are integrated as supported target environments (`supported`).** See [capability tiers (capability-tiers.md)](docs/capability-tiers.md) and [verification (verification.md)](docs/verification.md).
 
 ## Vision and target environments
 
@@ -35,7 +35,7 @@ The project brings Web, desktop, mobile, terminal, mini program, game and 3D app
 | Linux | Native desktop, Electron, Tauri and similar applications | Pending |
 | Windows | Native desktop, .NET, WinUI, Electron, Tauri and similar applications | Pending |
 | macOS | Native desktop, Electron, Tauri and similar applications | Pending |
-| Android | Native applications, WebView, Flutter, React Native and similar containers | Pending |
+| Android | Native applications on ADB-connected devices or emulators | Enable the Android environment to use the native panel and `android_*` Agent tools. Separate WebView, Flutter, and React Native adapters are pending. [Android debug view](docs/android/debug-panel.md) |
 | TUI | Interactive terminal applications | Pending |
 | HarmonyOS | HarmonyOS applications and containers | Pending |
 | Mini programs | Platform-specific mini program containers | Pending |
@@ -68,9 +68,11 @@ flowchart TB
     I --> C["core · Common contracts, models and evidence"]
     I --> W["Web adapter · Integrated"]
     I --> B["3D / Blender adapter · Integrated"]
-    I -.-> N["Other eight target environments · Planned"]
+    I --> D["Native Android adapter · Integrated"]
+    I -.-> N["Other target environments · Planned"]
     W --> R["Chrome / Chromium"]
     B --> BL["Blender (Linux / Windows)"]
+    D --> AD["ADB devices and emulators"]
     F["fake · Contract tests only"] -.-> I
 ```
 
@@ -85,7 +87,7 @@ The agent interprets the goal, chooses methods and judges results. The plugin co
 | T3 · Output and presentation debugging | Do layout, colour, shape or image differences match expectations? |
 | T4 · Process and behaviour debugging | How does state change over time, and do transitions, motion and workflows meet requirements? |
 
-Choose and combine T1–T4 by question. They do not require every environment to expose DOM, JavaScript or browser tabs. P0 provides shared data across tiers; P0-E defines common multi-target management, represented as browser tabs in Web or, for a future Blender adapter, separate instances loading individual 3D assets. The common interface and tab bar are implemented; other environments leave their implementation absent. See [multi-target management (multi-tab.md)](docs/multi-tab.md). The three adapter contracts define integration responsibilities. Definitions, routing and current implementations are in [capability tiers (capability-tiers.md)](docs/capability-tiers.md).
+Choose and combine T1–T4 by question. P0 supplies shared data across tiers, and P0-E defines multi-target management. Web uses browser tabs and Android uses device tabs. See [multi-target management (multi-tab.md)](docs/multi-tab.md). The three adapter contracts define integration responsibilities. Definitions, routing and current implementations are in [capability tiers (capability-tiers.md)](docs/capability-tiers.md).
 
 ## Web capabilities available today
 

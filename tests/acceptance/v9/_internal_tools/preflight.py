@@ -438,7 +438,7 @@ def default_license_table():
     """Local audit, not a grant of permission. MiB values cite historical samples."""
     return [
         {'id': 'quad-retopology', 'name': 'quad-retopology (reference skill)',
-         'license': 'unknown', 'source': 'https://github.com/YILING0013/quad-retopology (reference/quad-retopology/README.md)',
+         'license': 'unknown', 'source': 'https://github.com/YILING0013/quad-retopology (references/quad-retopology/README.md)',
          'offline': True, 'vramMb': 0, 'assetSizeCompatibility': 'unknown',
          'status': 'candidate',
          'notes': '本地顶层缺 LICENSE，SKILL/README 未找到 MIT 声明。0 仅指纯 CPU 自测，无真人尺寸验证。'},

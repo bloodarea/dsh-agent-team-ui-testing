@@ -124,6 +124,7 @@ P0 是横跨各层的五个数据家族，三类适配器是接入职责，T1–
 
 - [Web／Chrome 的 T1–T4 实现](../web/capability-tiers.md#web-chrome)
 - [3D（Blender）工具与能力](../three-d/blender-agent.md)
+- [Android 原生应用的 P0 与 T1–T4 实现](../android/tools.md)
 
 各环境的配置和接入状态见[目标环境概览](../target-environments.md)。
 

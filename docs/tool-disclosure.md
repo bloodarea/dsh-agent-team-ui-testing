@@ -1,8 +1,11 @@
 # 按任务分步披露工具简介
 
-为了避免每次对话都向 AI 模型发送全部几十个工具定义、占用上下文并增加选错工具的概率，插件在 Web 和 3D（Blender）环境下默认只提供**发现入口**与**状态诊断工具**；当 AI 需要操作页面、抓网络、对比图片或在 Blender 中建模时，再通过发现工具（`browser_tools` 或 `blender_tools`）按任务分组激活，从下一步请求开始生效。
+Web、3D（Blender）与 Android 环境默认提供发现入口与状态诊断工具。Agent 根据任务使用 `browser_tools`、`blender_tools` 或 `android_tools` 分组激活工具，从下一步请求开始生效。Android 工具组见 [Android 工具与分层能力](android/tools.md)。
 
 - **普通用户**不需要手动操作这些工具，AI 会根据任务需要自行按组开启。
+- `environment_switch` 在所有视图可见。空视图仅提供这个插件入口。Android 初始另有 `android_tools`、`android_capabilities`，Blender 初始另有 `blender_tools`、`blender_capabilities`，Web 初始另有 `browser_tools`、`browser_state`、`browser_capabilities`。切换视图会清空此前激活的分组。
+- 读取能力或查询 `status` 不展开执行工具。调用 `android_tools` 并传入 `{"action":"activate","groups":["t2"]}` 后，下一次模型请求增加 6 个结构化交互工具。其他 Agent 的选择保持不变。
+
 ## Blender 能力组
 
 `blender_tools` 的 action 为 `status` 与 `activate`；后者接收 `groups`，在下一步请求披露工具。`blender_capabilities` 同时常驻可见。6 个组仍覆盖 13 个 `blender_*` 工具；动作归属由工具决定，动作扩展不会增加工具数。

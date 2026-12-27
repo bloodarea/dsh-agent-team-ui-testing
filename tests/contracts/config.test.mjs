@@ -60,7 +60,10 @@ test('default config is minimal, web-only, and normalize is idempotent', () => {
   assert.equal(KNOWN_ENVIRONMENTS.web.planned, false);
   assert.equal(KNOWN_ENVIRONMENTS.fake.testOnly, true);
   assert.equal(KNOWN_ENVIRONMENTS['linux-desktop'].planned, true);
-  assert.equal(KNOWN_ENVIRONMENTS.android.planned, true);
+  assert.equal(KNOWN_ENVIRONMENTS.android.planned, false);
+  assert.equal(KNOWN_ENVIRONMENTS.android.status, 'supported');
+  assert.equal(KNOWN_ENVIRONMENTS.android.selectable, true);
+  assert.equal(KNOWN_ENVIRONMENTS.android.executable, true);
   assert.equal(KNOWN_ENVIRONMENTS['mini-program'].planned, true);
 
   const normalized = normalizeConfig(DEFAULT_CONFIG);
@@ -140,7 +143,7 @@ test('validatePatch enforces scope keys and test-only environments', () => {
     'fake',
   );
   assert.throws(
-    () => validatePatch({ scope: 'global', patch: { environment: 'android' } }),
+    () => validatePatch({ scope: 'global', patch: { environment: 'windows' } }),
     assertCode('CONFIG_INVALID'),
   );
   assert.throws(
@@ -327,7 +330,7 @@ test('capabilities come only from the selected environment catalog', () => {
   assert.deepEqual(bothSnap.capabilities, capabilitiesForEnvironment('web'));
 });
 
-test('ConfigStore persists atomically with 0600/0700 and reloads', async (t) => {
+test('ConfigStore persists atomically with POSIX 0600/0700 and reloads', async (t) => {
   const dir = await tempDir(t);
   const store = new ConfigStore({ dir, now: () => 111 });
   assert.equal(store.path, join(dir, 'config.json'));
@@ -342,8 +345,13 @@ test('ConfigStore persists atomically with 0600/0700 and reloads', async (t) => 
   const file = join(dir, 'config.json');
   const onDisk = JSON.parse(await readFile(file, 'utf8'));
   assert.equal(onDisk.revision, 1);
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
-  assert.equal((await stat(dir)).mode & 0o777, 0o700);
+  // Owner-only mode bits are a POSIX contract. Node's chmod on Windows only maps the
+  // read-only attribute and cannot express 0600/0700; Windows protects the profile through
+  // directory ACLs instead. Keep the atomic write/reload contract asserted on both platforms.
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(file)).mode & 0o777, 0o600);
+    assert.equal((await stat(dir)).mode & 0o777, 0o700);
+  }
   assert.deepEqual(await readdir(dir), ['config.json']);
 
   const reloaded = new ConfigStore({ dir });
@@ -658,14 +666,14 @@ test('planned 环境可以被"启用"，但不能成为当前执行环境', asyn
   const { validatePatch } = await import('../../core/config.js');
   // 总开关（environments.<id>.enabled）允许 planned：启用 ≠ 可执行
   assert.deepEqual(
-    validatePatch({ scope: 'global', patch: { environments: { android: { enabled: true } } } }).environments,
-    { android: { enabled: true } },
+    validatePatch({ scope: 'global', patch: { environments: { windows: { enabled: true } } } }).environments,
+    { windows: { enabled: true } },
   );
   // 但"当前执行环境"仍然拒绝 planned
-  assert.throws(() => validatePatch({ scope: 'global', patch: { environment: 'android' } }), assertCode('CONFIG_INVALID'));
+  assert.throws(() => validatePatch({ scope: 'global', patch: { environment: 'windows' } }), assertCode('CONFIG_INVALID'));
   // 且 enabledEnvironments 这个"可执行列表"保持严格（不让 planned 混进执行集合）
   assert.throws(
-    () => validatePatch({ scope: 'global', patch: { enabledEnvironments: ['web', 'android'] } }),
+    () => validatePatch({ scope: 'global', patch: { enabledEnvironments: ['web', 'windows'] } }),
     assertCode('CONFIG_INVALID'),
   );
 });
@@ -681,9 +689,9 @@ test('启用 planned 环境：开关写进 environments 映射，但不进可执
   const written = store.write({
     expectedRevision: 0,
     scope: 'global',
-    patch: { environments: { android: { enabled: true } } },
+    patch: { environments: { windows: { enabled: true } } },
   });
-  assert.equal(written.config.global.environments.android.enabled, true, '开关没有落进配置');
+  assert.equal(written.config.global.environments.windows.enabled, true, '开关没有落进配置');
   // 可执行集合（enabledEnvironments）保持严格：planned 不混进来
   assert.deepEqual(written.config.global.enabledEnvironments, DEFAULT_CONFIG.global.enabledEnvironments);
 });

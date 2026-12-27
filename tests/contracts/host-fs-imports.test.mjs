@@ -31,12 +31,12 @@ const FS_API = [
   'statSync', 'truncateSync', 'unlinkSync', 'writeFileSync', 'writeSync',
 ];
 
-/** First-party sources; vendored `reference/` and build output are out of scope. */
+/** First-party sources; vendored `references/` and build output are out of scope. */
 function firstPartyFiles() {
   const out = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'reference'
+      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'references'
         || entry.name === 'runs' || entry.name === 'evidence' || entry.name === 'output') continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);

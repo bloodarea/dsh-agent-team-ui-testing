@@ -56,12 +56,15 @@ test('candidate lists are per vendor and never mix', () => {
 
 test('one override variable per provider; an unusable override never falls back to the other vendor', () => {
   assert.deepEqual({ ...WEB_PROVIDER_ENV }, { chrome: 'DSH_UI_TESTING_CHROME', edge: 'DSH_UI_TESTING_EDGE' });
+  // A real executable that exists on every supported host: /bin/sh is not a native Windows path,
+  // and these cases intentionally pass a fake platform without virtualizing the filesystem.
+  const usableExecutable = process.execPath;
 
   // Edge override points at a path that does not exist -> reported, not "let's try Chrome".
   const bad = resolveProviderExecutable({
     provider: 'edge',
     platform: 'linux',
-    env: { DSH_UI_TESTING_EDGE: '/nonexistent/msedge', DSH_UI_TESTING_CHROME: '/bin/sh' },
+    env: { DSH_UI_TESTING_EDGE: '/nonexistent/msedge', DSH_UI_TESTING_CHROME: usableExecutable },
   });
   assert.equal(bad.path, null);
   assert.equal(bad.source, 'override');
@@ -75,19 +78,19 @@ test('one override variable per provider; an unusable override never falls back 
   assert.equal(empty.reason, WEB_PROVIDER_REASONS.OVERRIDE_INVALID);
 
   // A usable override is authoritative even when the other vendor is installed.
-  const good = resolveProviderExecutable({ provider: 'edge', platform: 'linux', env: { DSH_UI_TESTING_EDGE: '/bin/sh' } });
-  assert.equal(good.path, '/bin/sh');
+  const good = resolveProviderExecutable({ provider: 'edge', platform: 'linux', env: { DSH_UI_TESTING_EDGE: usableExecutable } });
+  assert.equal(good.path, usableExecutable);
   assert.equal(good.reason, null);
   assert.equal(good.source, 'override');
 
   // The chrome variable is not consulted for edge: no cross-vendor inheritance.
-  const isolated = resolveProviderExecutable({ provider: 'edge', platform: 'linux', env: { DSH_UI_TESTING_CHROME: '/bin/sh' } });
+  const isolated = resolveProviderExecutable({ provider: 'edge', platform: 'linux', env: { DSH_UI_TESTING_CHROME: usableExecutable } });
   assert.equal(isolated.source, 'search');
   assert.equal(isolated.path, null, 'this machine has no Edge binary; chrome is never substituted');
 
   // And the chrome variable still means chrome only.
-  const chrome = resolveProviderExecutable({ provider: 'chrome', platform: 'linux', env: { DSH_UI_TESTING_CHROME: '/bin/sh' } });
-  assert.equal(chrome.path, '/bin/sh');
+  const chrome = resolveProviderExecutable({ provider: 'chrome', platform: 'linux', env: { DSH_UI_TESTING_CHROME: usableExecutable } });
+  assert.equal(chrome.path, usableExecutable);
   assert.equal(chrome.source, 'override');
 });
 

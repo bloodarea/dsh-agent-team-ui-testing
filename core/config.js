@@ -5,6 +5,7 @@
  * that every adapter consumes. Pure functions only; persistence lives in config-store.js.
  */
 import {
+  ANDROID_PROVIDERS,
   CONTRACT_VERSION,
   ENVIRONMENTS,
   ENVIRONMENT_CAPABILITIES,
@@ -82,7 +83,7 @@ const ENVIRONMENT_META = [
   { id: ENVIRONMENTS.LINUX, label: 'Linux 视图', short: 'Linux', status: 'planned' },
   { id: ENVIRONMENTS.WINDOWS, label: 'Windows 视图', short: 'Windows', status: 'planned' },
   { id: ENVIRONMENTS.MACOS, label: 'macOS 视图', short: 'macOS', status: 'planned' },
-  { id: ENVIRONMENTS.ANDROID, label: 'Android 视图', short: 'Android', status: 'planned' },
+  { id: ENVIRONMENTS.ANDROID, label: 'Android 视图', short: 'Android', status: 'supported' },
   { id: ENVIRONMENTS.TUI, label: 'TUI 视图', short: 'TUI', status: 'planned' },
   { id: ENVIRONMENTS.HARMONYOS, label: 'HarmonyOS 视图', short: 'HarmonyOS', status: 'planned' },
   { id: ENVIRONMENTS.GAME, label: '游戏视图', short: '游戏', status: 'planned' },
@@ -205,6 +206,9 @@ function defaultWebProviders() {
 function defaultProviders(environment) {
   if (environment === ENVIRONMENTS.WEB) return defaultWebProviders();
   if (environment === ENVIRONMENTS.THREE_D) return { [THREE_D_PROVIDERS.BLENDER]: { enabled: true } };
+  // Android 原生应用默认勾选 android-native，Android 总开关仍关闭，
+  // 用户打开总开关即可在面板选中它（与 3D 的 Blender 同一做法）。
+  if (environment === ENVIRONMENTS.ANDROID) return { [ANDROID_PROVIDERS.NATIVE]: { enabled: true } };
   return null;
 }
 
@@ -233,6 +237,12 @@ export const DEFAULT_CONFIG = deepFreeze({
         enabled: false,
         targetId: null,
         providers: { [THREE_D_PROVIDERS.BLENDER]: { enabled: true } },
+      },
+      // Android 总开关默认关闭，原生应用 provider 默认勾选。
+      [ENVIRONMENTS.ANDROID]: {
+        enabled: false,
+        targetId: null,
+        providers: { [ANDROID_PROVIDERS.NATIVE]: { enabled: true } },
       },
     },
   },
@@ -265,9 +275,9 @@ function mergeProviderMaps(base, over) {
 
 /**
  * `allowPlanned: true` 只用于**启用**类写入（`environments.<id>.enabled`）：
- * v1 里 android / linux 等环境没有适配器，但允许用户先把开关打开——启用 ≠ 可执行，
+ * v1 里 linux / windows 等环境没有适配器，但允许用户先把开关打开——启用 ≠ 可执行，
  * 可执行性由就绪六轴（adapter-not-registered / support=planned）如实表达。
- * 选择"当前执行环境"仍然拒绝 planned（见 `environment` 的写入路径）。
+ * 选择当前执行环境会拒绝 planned（见 `environment` 的写入路径）。
  */
 function normalizeEnvironmentName(environment, field, { allowTestEnvironments = true, allowPlanned = false } = {}) {
   if (typeof environment !== 'string' || environment.length === 0) {
@@ -501,7 +511,7 @@ function normalizeEnvironmentMap(raw, field, { partial = false, strict = false }
   const out = {};
   for (const [environment, entry] of Object.entries(source)) {
     // 未知环境丢弃（不猜）；**planned 环境保留**——这一层是"每个环境的总开关"，
-    // 「启用」不等于「可执行」：v1 里 android 等环境没有适配器，但用户可以先把它打开，
+    // 「启用」不等于「可执行」：v1 里 linux / windows 等环境没有适配器，但用户可以先把它打开，
     // 是否真的能跑由就绪六轴与"当前执行环境"的校验表达。
     if (!Object.hasOwn(KNOWN_ENVIRONMENTS, environment)) continue;
     out[environment] = normalizeEnvironmentEntry(entry, environment, { partial, strict });
@@ -517,6 +527,9 @@ function normalizeGlobal(raw) {
     [ENVIRONMENTS.WEB]: { ...defaultEnvironmentEntry(ENVIRONMENTS.WEB) },
     [ENVIRONMENTS.FAKE]: { ...defaultEnvironmentEntry(ENVIRONMENTS.FAKE) },
     [ENVIRONMENTS.THREE_D]: { ...defaultEnvironmentEntry(ENVIRONMENTS.THREE_D) },
+    // 有 provider 轴的环境必须有条目（设置页从 `environments.<id>.providers` 读开关）。
+    // 旧配置补齐 Android provider 开关。
+    [ENVIRONMENTS.ANDROID]: { ...defaultEnvironmentEntry(ENVIRONMENTS.ANDROID) },
   };
   const provided = normalizeEnvironmentMap(source.environments ?? {}, 'global.environments');
   for (const [environment, entry] of Object.entries(provided)) {
@@ -1035,8 +1048,9 @@ export function resolveSnapshot(config, { agent = null, workspaceKey = null, env
   );
   const isWeb = environment === ENVIRONMENTS.WEB;
   const isBlender = environment === ENVIRONMENTS.THREE_D;
-  const provider = isWeb ? selection.provider : isBlender ? THREE_D_PROVIDERS.BLENDER : null;
-  const providerEntry = isWeb || isBlender ? (environmentConfig.providers?.[provider] ?? {}) : {};
+  const isAndroid = environment === ENVIRONMENTS.ANDROID;
+  const provider = isWeb ? selection.provider : isBlender ? THREE_D_PROVIDERS.BLENDER : isAndroid ? ANDROID_PROVIDERS.NATIVE : null;
+  const providerEntry = environmentConfig.providers?.[provider] ?? {};
   // Precedence: total gate -> unknown provider name -> per-provider switch. Every non-null value
   // blocks execution; an unknown name is kept so nothing is silently swapped for chrome.
   const providerKnown = provider !== null && WEB_PROVIDER_IDS.includes(provider);
@@ -1060,9 +1074,9 @@ export function resolveSnapshot(config, { agent = null, workspaceKey = null, env
         ?? (provider === WEB_PROVIDERS.CHROME ? legacyConnection : null),
       implemented: isImplementedWebProvider(provider),
     }
-    : isBlender ? { provider, support: 'supported', enabled: providerEntry.enabled === true,
+    : (isBlender || isAndroid) ? { provider, support: 'supported', enabled: providerEntry.enabled === true,
       executable: providerEntry.executable ?? null, connection: null, implemented: true } : null;
-  if (isBlender) {
+  if (isBlender || isAndroid) {
     if (environmentConfig.enabled !== true) rejectedProviderReason = 'environment-disabled';
     else if (providerEntry.enabled !== true) rejectedProviderReason = 'provider-disabled';
   }

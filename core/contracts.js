@@ -139,6 +139,17 @@ export const THREE_D_PROVIDERS = Object.freeze({ BLENDER: 'blender' });
 export const THREE_D_PROVIDER_IDS = Object.freeze([THREE_D_PROVIDERS.BLENDER]);
 
 /**
+ * Android 视图通过 `android-native` 接入 ADB 原生调试。
+ *
+ * webview / flutter / react-native 等其他 Android 运行环境仍保持未接入，不进这张词表——
+ * 一个 id 只有出现在这里才算该环境的合法 provider。
+ */
+export const ANDROID_PROVIDERS = Object.freeze({ NATIVE: 'android-native' });
+
+/** Known Android provider ids, in report order. Anything else is not a provider name. */
+export const ANDROID_PROVIDER_IDS = Object.freeze([ANDROID_PROVIDERS.NATIVE]);
+
+/**
  * Known environments. Only web/fake have implementations in this milestone; the rest are
  * registered as planned so that a planned environment is *announced* by the Host instead of
  * being invented by a client. This object is the single vocabulary: the config catalog, the
@@ -173,12 +184,14 @@ export const ENVIRONMENTS = Object.freeze({
  * and the Host gates share — a provider id is valid for an environment only when it appears here.
  *
  * `web` declares its browser runtime providers (see `WEB_PROVIDER_SUPPORT`); `three-d` declares the
- * Blender viewport. An environment that appears in neither table simply has no provider axis: its
- * entry carries only `enabled` / `targetId` / `connection`.
+ * Blender viewport; `android` declares the native ADB provider. An environment that appears
+ * in none of these tables simply has no provider axis: its entry carries only
+ * `enabled` / `targetId` / `connection`.
  */
 export const ENVIRONMENT_PROVIDER_IDS = Object.freeze({
   [ENVIRONMENTS.WEB]: WEB_RUNTIME_PROVIDER_IDS,
   [ENVIRONMENTS.THREE_D]: THREE_D_PROVIDER_IDS,
+  [ENVIRONMENTS.ANDROID]: ANDROID_PROVIDER_IDS,
 });
 
 /**
@@ -197,6 +210,9 @@ export const ENVIRONMENT_PROVIDER_SUPPORT = Object.freeze({
   [ENVIRONMENTS.WEB]: WEB_PROVIDER_SUPPORT,
   [ENVIRONMENTS.THREE_D]: Object.freeze({
     [THREE_D_PROVIDERS.BLENDER]: 'supported',
+  }),
+  [ENVIRONMENTS.ANDROID]: Object.freeze({
+    [ANDROID_PROVIDERS.NATIVE]: 'supported',
   }),
 });
 
@@ -276,6 +292,7 @@ export const ENVIRONMENT_CAPABILITIES = Object.freeze({
     'three-d.capture', 'three-d.verify', 'three-d.reference.basic', 'three-d.spec.read',
     'three-d.spec.write', 'three-d.jobs', 'three-d.targets',
   ]),
+  [ENVIRONMENTS.ANDROID]: Object.freeze(['android.p0', 'android.t1', 'android.t2', 'android.t3', 'android.t4']),
 });
 
 /** Named capability ids used by tools/readiness. `p0.network` is part of the adapter catalog. */
@@ -315,6 +332,7 @@ export const CAPABILITY_IDS = Object.freeze({
     REFERENCE_BASIC: 'three-d.reference.basic', SPEC_READ: 'three-d.spec.read',
     SPEC_WRITE: 'three-d.spec.write', JOBS: 'three-d.jobs', TARGETS: 'three-d.targets',
   }),
+  ANDROID: Object.freeze({ P0: 'android.p0', T1: 'android.t1', T2: 'android.t2', T3: 'android.t3', T4: 'android.t4' }),
 });
 
 /** Stable machine error codes. Unknown codes normalize to INTERNAL in core/errors.js. */

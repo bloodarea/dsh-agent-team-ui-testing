@@ -1,6 +1,124 @@
     const SVG_NS = 'http://www.w3.org/2000/svg';
     /** P0-D annotation defaults (docs/viewport-control.md). */
     const ANNOT_DEFAULT = Object.freeze({ tool: 'rect', color: '#ff3b30', width: 3, fill: false, stroke: true });
+    /** Shared annotation palette used by the Web and Blender panels. */
+    const ANNOT_PRESET_COLORS = Object.freeze([
+      Object.freeze({ value: '#ff3b30', label: '红' }),
+      Object.freeze({ value: '#ff9500', label: '橙' }),
+      Object.freeze({ value: '#ffcc00', label: '黄' }),
+      Object.freeze({ value: '#34c759', label: '绿' }),
+      Object.freeze({ value: '#248a3d', label: '深绿' }),
+      Object.freeze({ value: '#00c7be', label: '青' }),
+      Object.freeze({ value: '#007aff', label: '蓝' }),
+      Object.freeze({ value: '#5856d6', label: '靛' }),
+      Object.freeze({ value: '#af52de', label: '紫' }),
+      Object.freeze({ value: '#ff2d92', label: '粉' }),
+      Object.freeze({ value: '#a2845e', label: '棕' }),
+      Object.freeze({ value: '#8e8e93', label: '灰' }),
+      Object.freeze({ value: '#ffffff', label: '白' }),
+      Object.freeze({ value: '#000000', label: '黑' }),
+    ]);
+    /**
+     * Normalize a user-typed annotation color. Accepts `#RRGGBB`, `RRGGBB`, `#RGB` and `RGB`
+     * (case-insensitive) and returns lowercase `#rrggbb`; anything else is invalid (null).
+     */
+    function annotNormalizeHexColorInput(value) {
+      const raw = String(value === undefined || value === null ? '' : value).trim().toLowerCase();
+      const bare = raw.startsWith('#') ? raw.slice(1) : raw;
+      if (/^[0-9a-f]{3}$/.test(bare)) return '#' + [...bare].map((ch) => ch + ch).join('');
+      if (/^[0-9a-f]{6}$/.test(bare)) return '#' + bare;
+      return null;
+    }
+    function annotHexToRgb(value) {
+      const hex = annotNormalizeHexColorInput(value);
+      if (hex === null) return null;
+      const numeric = parseInt(hex.slice(1), 16);
+      return { r: (numeric >> 16) & 255, g: (numeric >> 8) & 255, b: numeric & 255 };
+    }
+    function annotContrastTextColor(value) {
+      const rgb = annotHexToRgb(value);
+      if (!rgb) return '#ffffff';
+      return (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) > 140 ? '#111111' : '#ffffff';
+    }
+    function annotRgbToHsv(r, g, b) {
+      const red = Math.max(0, Math.min(255, Number(r) || 0)) / 255;
+      const green = Math.max(0, Math.min(255, Number(g) || 0)) / 255;
+      const blue = Math.max(0, Math.min(255, Number(b) || 0)) / 255;
+      const max = Math.max(red, green, blue);
+      const min = Math.min(red, green, blue);
+      const delta = max - min;
+      let hue = 0;
+      if (delta !== 0) {
+        if (max === red) hue = 60 * (((green - blue) / delta) % 6);
+        else if (max === green) hue = 60 * ((blue - red) / delta + 2);
+        else hue = 60 * ((red - green) / delta + 4);
+      }
+      if (hue < 0) hue += 360;
+      return { h: hue % 360, s: max === 0 ? 0 : delta / max, v: max };
+    }
+    function annotHexToHsv(value) {
+      const rgb = annotHexToRgb(value);
+      return rgb ? annotRgbToHsv(rgb.r, rgb.g, rgb.b) : { h: 0, s: 1, v: 1 };
+    }
+    function annotHsvToRgb(h, s, v) {
+      const hue = ((Number(h) || 0) % 360 + 360) % 360;
+      const saturation = Math.max(0, Math.min(1, Number(s) || 0));
+      const value = Math.max(0, Math.min(1, Number(v) || 0));
+      const chroma = value * saturation;
+      const x = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
+      const m = value - chroma;
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+      if (hue < 60) { red = chroma; green = x; }
+      else if (hue < 120) { red = x; green = chroma; }
+      else if (hue < 180) { green = chroma; blue = x; }
+      else if (hue < 240) { green = x; blue = chroma; }
+      else if (hue < 300) { red = x; blue = chroma; }
+      else { red = chroma; blue = x; }
+      return { r: Math.round((red + m) * 255), g: Math.round((green + m) * 255), b: Math.round((blue + m) * 255) };
+    }
+    function annotHsvToHex(h, s, v) {
+      const rgb = annotHsvToRgb(h, s, v);
+      return '#' + [rgb.r, rgb.g, rgb.b].map((channel) => channel.toString(16).padStart(2, '0')).join('');
+    }
+    function annotHsvToHsl(h, s, v) {
+      const hue = ((Number(h) || 0) % 360 + 360) % 360;
+      const saturation = Math.max(0, Math.min(1, Number(s) || 0));
+      const value = Math.max(0, Math.min(1, Number(v) || 0));
+      const lightness = value * (1 - saturation / 2);
+      const hslSaturation = lightness === 0 || lightness === 1
+        ? 0 : (value - lightness) / Math.min(lightness, 1 - lightness);
+      return { h: hue, s: Math.max(0, Math.min(1, hslSaturation)), l: lightness };
+    }
+    function annotHslToRgb(h, s, l) {
+      const hue = ((Number(h) || 0) % 360 + 360) % 360;
+      const saturation = Math.max(0, Math.min(1, Number(s) || 0));
+      const lightness = Math.max(0, Math.min(1, Number(l) || 0));
+      const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+      const x = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
+      const m = lightness - chroma / 2;
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+      if (hue < 60) { red = chroma; green = x; }
+      else if (hue < 120) { red = x; green = chroma; }
+      else if (hue < 180) { green = chroma; blue = x; }
+      else if (hue < 240) { green = x; blue = chroma; }
+      else if (hue < 300) { red = x; blue = chroma; }
+      else { red = chroma; blue = x; }
+      return { r: Math.round((red + m) * 255), g: Math.round((green + m) * 255), b: Math.round((blue + m) * 255) };
+    }
+    function annotHslToHsv(h, s, l) {
+      const rgb = annotHslToRgb(h, s, l);
+      return annotRgbToHsv(rgb.r, rgb.g, rgb.b);
+    }
+    const ANNOT_COLOR_FORMATS = Object.freeze([
+      Object.freeze({ id: 'hex', label: 'HEX' }),
+      Object.freeze({ id: 'rgb', label: 'RGB' }),
+      Object.freeze({ id: 'hsl', label: 'HSL' }),
+      Object.freeze({ id: 'hsb', label: 'HSB' }),
+    ]);
     /**
      * 用户 2026-11-03 第 1 条：填充/外框是互斥选择（单一真源 mode）。非闭合工具与文字按工具
      * 冻结样式，只有圆形/矩形跟随 mode；橡皮擦不产出图形。Host 契约不变（仍是 fill/stroke 布尔）。

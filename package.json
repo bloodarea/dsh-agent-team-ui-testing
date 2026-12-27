@@ -1,7 +1,7 @@
 {
   "name": "dsh-agent-team-ui-testing",
   "version": "0.2.0",
-  "description": "Frontend GUI debugging and testing for DeepSeekHarness agents: Web/Chromium ships 45 browser_* tools (44 execution + a discovery entry) for structured GUI automation, visual comparison, dynamic frames, annotations and network debugging; 3D has a Blender viewport with mouse input, annotation, screenshots and 13 blender_* tools; other targets are planned.",
+  "description": "GUI debugging and testing for DeepSeekHarness agents across Web/Chromium, Android via ADB, and Blender. Includes structured inspection, input, screenshots, evidence and environment-specific Agent tools.",
   "license": "MIT",
   "type": "module",
   "keywords": ["deepseek-harness", "dsh-plugin", "ui-testing", "gui-testing", "test-automation", "browser-automation", "visual-regression", "network-debugging"],
@@ -19,7 +19,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.png"
   },
-  "files": ["index.js", "dist/client.js", "select-control.js", "context-menu.js", "frame-source.js", "frame-push.js", "browser-safety.js", "capture-p0.js", "annotation-capture.js", "vision-t3.js", "vision-baseline.js", "network-p0.js", "dynamic-t4.js", "cookie-store.js", "security-scope.js", "attack-surface.js", "script-analysis.js", "runtime-debug.js", "finding.js", "security-rules.js", "business-logic.js", "cordis.patch.yml", "locale/*.json", "icon.png", "banner.png", "banner_zh.png", "docs/*.md", "docs/developer/", "docs/web/", "docs/three-d/", "docs/fake/", "docs/images/", "docs/examples/", "core/", "targets/", "integration/", "schemas/blender/", "tools/blender/", "skills/**"],
+    "files": ["index.js", "dist/client.js", "select-control.js", "context-menu.js", "frame-source.js", "frame-push.js", "browser-safety.js", "capture-p0.js", "annotation-capture.js", "vision-t3.js", "vision-baseline.js", "network-p0.js", "dynamic-t4.js", "cookie-store.js", "security-scope.js", "attack-surface.js", "script-analysis.js", "runtime-debug.js", "finding.js", "security-rules.js", "business-logic.js", "cordis.patch.yml", "locale/*.json", "icon.png", "banner.png", "banner_zh.png", "docs/*.md", "docs/developer/", "docs/web/", "docs/three-d/", "docs/android/", "docs/fake/", "docs/images/", "docs/examples/", "core/", "targets/", "integration/", "schemas/blender/", "tools/blender/", "skills/**"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": { "platform": "web", "immediately": true, "inject": [] }

@@ -1,4 +1,5 @@
       function shellStatusBar() {
+        if (envHasFeature(env, 'ownStatusBar')) return null;
         const blenderActivity = blenderSizeError || (blenderStatus.phase === 'error' ? 'Blender · 视口不可用'
           : blenderStatus.width ? 'Blender · 可操作' : 'Blender · 连接中');
         const showWebStatus = envHasFeature(env, 'noticeBar');
@@ -130,15 +131,19 @@
 
       /** 公共区：3D 视图与空白画布的工具栏。 */
       function shellBarPublic(leading, beforeShading, moreItem) {
+        const sep = () => h('span', { className: 'utb-sep', 'aria-hidden': true });
         return h('div', { className: 'utb-bar', 'data-utb-shell': 'public' },
           leading || h('span', { className: 'utb-gap' }),
           beforeShading,
-          blenderView ? blenderShadingButton() : button('标签页', h('span', { className: 'utb-tabs-glyph', 'aria-hidden': true }, '▤'),
+          blenderView && blenderShadingButton(),
+          blenderView && sep(),
+          !blenderView && button('标签页', h('span', { className: 'utb-tabs-glyph', 'aria-hidden': true }, '▤'),
             tabsSupported ? () => setTabsVisible((value) => !value) : undefined, !tabsSupported, {
-            'aria-pressed': tabsSupported && tabsVisible,
-            'data-utb-tabs-toggle': tabsSupported ? (tabsVisible ? 'on' : 'off') : 'unsupported',
-            title: tabsSupported ? (tabsVisible ? '隐藏标签页（页面保持）' : '显示标签页') : '该环境未提供标签页',
-          }),
+              'aria-pressed': tabsSupported && tabsVisible,
+              'data-utb-tabs-toggle': tabsSupported ? (tabsVisible ? 'on' : 'off') : 'unsupported',
+              title: tabsSupported ? (tabsVisible ? '隐藏标签页（页面保持）' : '显示标签页') : '该环境未提供标签页',
+            }),
+          !blenderView && sep(),
           button('标注', h(IconAnnot, null), toggleAnnotMode, !annotReady || sizing || pickOn, {
             'aria-pressed': annotOn,
             ref: annotButtonRef,
@@ -146,6 +151,7 @@
             'data-utb-annot-entry': annotOn ? 'on' : annotReady ? 'ready' : 'unsupported',
           }),
           button('尺寸调整', h(IconSize, null), toggleSizing, annotOn || pickOn, { 'aria-pressed': sizing }),
+          sep(),
           h('div', { className: 'utb-more' },
             button('更多', h(IconMore, null), () => setMenu((v) => !v), false, { 'aria-expanded': menu, 'aria-haspopup': 'menu' }),
             menu && h('div', { className: 'utb-pop', role: 'menu' }, moreItem ||
@@ -199,6 +205,8 @@
         const displayPercent = blenderView
           ? String(blenderFit ? Math.round(blenderFitScale(blenderSize.width, blenderSize.height) * 100) : blenderZoom)
           : fit ? String(Math.round(fitScale * 100)) : zoom;
+        const androidRotate = !blenderView && env === 'android'
+          && ['phone', 'tablet'].includes(ANDROID_factor(w, ht));
         return sizing && h('div', { className: 'utb-size', ref: sizeBarRef },
           h('div', { className: 'utb-size-left' },
             // The active preset matches the current output dimensions exactly.
@@ -208,9 +216,12 @@
               'aria-label': blenderView ? '画质预设' : '分辨率预设',
               'data-utb-preset': '',
             },
-              (blenderView ? BLENDER_PRESETS : PRESETS).map((preset) => {
-                const selected = !displayPan && (blenderView ? blenderSize.width : w) === preset.w
-                  && (blenderView ? blenderSize.height : ht) === preset.h;
+              (blenderView ? BLENDER_PRESETS : envPresets(env)).map((preset) => {
+                const activeWidth = blenderView ? blenderSize.width : w;
+                const activeHeight = blenderView ? blenderSize.height : ht;
+                const selected = !displayPan && ((activeWidth === preset.w && activeHeight === preset.h)
+                  || (!blenderView && env === 'android' && preset.id !== 'watch'
+                    && activeWidth === preset.h && activeHeight === preset.w));
                 return h('button', {
                   key: preset.id,
                   type: 'button',
@@ -299,6 +310,21 @@
               onKeyDown: (e) => sizeKey(e, 'height'),
             }),
             h('span', null, 'px'),
+            androidRotate && h('button', {
+              type: 'button',
+              className: 'utb-btn utb-android-rotate',
+              title: w > ht ? '旋转屏幕为竖屏（交换宽高）' : '旋转屏幕为横屏（交换宽高）',
+              'aria-label': w > ht ? '旋转屏幕为竖屏' : '旋转屏幕为横屏',
+              'aria-pressed': w > ht,
+              'data-utb-android-rotate': 'true',
+              disabled: annotOn,
+              onClick: () => {
+                changeSizeField('width', String(ht));
+                changeSizeField('height', String(w));
+              },
+            }, h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+              h('path', { d: 'M20 11a8 8 0 0 0-14.9-4M4 13a8 8 0 0 0 14.9 4' }),
+              h('path', { d: 'M20 4v7h-7M4 20v-7h7' }))),
             h('div', {
               className: 'utb-seg utb-panfit',
               role: 'group',

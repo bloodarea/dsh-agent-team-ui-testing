@@ -36,6 +36,7 @@ test('the current source builds the client artifact exported for DSH', () => {
     },
   });
   assert.deepEqual(slots, [
+    'tool.call.toolview', 'tool.call.toolview', 'tool.call.toolview', 'tool.call.toolview', 'tool.call.toolview',
     'main', 'settings.section', 'shell.overlay', 'sidebar.panellist.actions', 'sidebar.right.pane.tab',
   ]);
 });

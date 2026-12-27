@@ -36,7 +36,7 @@ flowchart LR
 | `integration/` | 解析权威配置、选择适配器、工具准入、逐次派发与 Skill 发现 |
 | `targets/` | 各目标环境的具体适配器及平台接线 |
 | `schemas/`、`tools/` | 声明式工具与场景 Schema 单一来源（目前为 `schemas/blender/` 与 `tools/blender/`） |
-| [`client/`](../../client/) | 调试面板源码，按公共外壳、Web、Blender、标注和设置划分 |
+| [`client/`](../../client/) | 调试面板源码，按公共外壳、Web、Blender、Android、标注和设置划分 |
 | `skills/` | 公共操作规则、各目标环境的 Agent 操作手册及测试专用规则 |
 
 `core/` 不依赖平台实现。环境专有的运行时模块与协议见[目标环境架构](#目标环境架构)。
@@ -53,17 +53,17 @@ flowchart LR
 
 - 三类适配器消费不可变的 `ConfigSnapshot`。`invoke` 校验本次会话与快照的 revision，一旦不一致就报 `CONFIG_STALE`。
 - `executionClass`（`page|readOnly|hostOnly|networkRead|diagnostic|independentHttp|tabs`）由组合根决定是否进串行队列/ensure；adapter 不得改变该分支。
-- P0-E 多标签页是跨环境的多目标管理能力。[公共管理接口](../../core/target-tabs.js)由 TargetAdapter 的可选 `tabs` 服务实现；Web 经 [Web 多目标服务](../../targets/web/tabs.js)连接现有 RuntimeRegistry，其他环境留空。目标发现/绑定与生命周期仍归 TargetAdapter；P0-E provider 的 `targets` 仅 `list/leaseAcquire/leaseRelease/leaseStatus`，不另建生命周期。
-- 面板标签栏是公共 `shellTabsBar(model, visible)`，环境通过内部 `ENV_TABS` 提供展示模型和操作回调；当前只有 Web provider，未接入环境不能借用 Web 的目标或操作。Blender 等未来实现可以把一个标签映射为一个实例及资产，见[多目标管理公共接口](multi-tab.md)。
+- P0-E 多标签页是跨环境的多目标管理能力。[公共管理接口](../../core/target-tabs.js)由 TargetAdapter 的可选 `tabs` 服务实现。Web 经 [Web 多目标服务](../../targets/web/tabs.js)连接现有 RuntimeRegistry。Android 使用独立的设备标签和目标身份。目标发现、绑定与生命周期归各自适配器。
+- 公共壳通过内部 `ENV_TABS` 向 `shellTabsBar(model, visible)` 提供展示模型和操作回调。Android 正文中的设备标签使用 Android 控制与反馈，见 [Android 视图布局](../android/debug-panel.md#工作区布局)和[多目标管理公共接口](multi-tab.md)。
 - 平台协议（CDP、DOM、WAAPI 等）只出现在 `targets/web/` 或对应平台目录，不泄漏到 `core/`。
 
 ## 配置驱动执行与上下文
 
 - **环境词表单源**：id、显示名与实现状态只在 `core/config.js` 的 `environmentCatalog()` 定义，经 `GET /config` 的 `catalog` 字段提供给面板与设置页。客户端不得维护自己的环境清单（`tests/contracts/environment-catalog.test.mjs` 是这条的门禁）。
-- **配置真值在 Host**：设置页只提交意图，Host 校验、CAS 写入并返回权威 `revision`。默认文件为 `${DSH_HOME}/ui-testing/config.json`，可用 `DSH_UI_TESTING_CONFIG_DIR` 覆盖；原子写、0600、跨进程锁与损坏回退。
+- **配置真值在 Host**：设置页只提交意图，Host 校验、CAS 写入并返回权威 `revision`。默认文件为 `${DSH_HOME}/ui-testing/config.json`，可用 `DSH_UI_TESTING_CONFIG_DIR` 覆盖；原子写、跨进程锁与损坏回退。POSIX 下文件/目录权限为 0600/0700；Windows 无法通过 chmod 表达 POSIX mode bits，由用户目录 ACL 保护。
 - **作用域全序**：session 自身 > 继承父的有效快照（`parentSession`，≤8）> workspace > global；只暴露当前环境的专用 schema/Skill，`enabledEnvironments` 只决定"允许启用"。
 - **工具准入**：`ctx.tools.register(definition, { when })` 在 step 组装时排除非当前环境/未启用能力的工具；执行入口与 GUI 页面写路由再次校验，旧调用与面板旁路不能绕过。
-- **Skill 隔离**：`ctx.skills.registerProvider` 的 `list()` 与 `get()` 都按环境过滤；公共规则在 `ui-testing-common`，Web 扩展在 `ui-testing-web`，3D 扩展在 `blender-director`，test-only 假环境在 `ui-testing-fake`。已注入历史的正文不会被开关自动移除，切换只对后续轮次生效。
+- **Skill 隔离**：`ctx.skills.registerProvider` 的 `list()` 与 `get()` 都按环境过滤。公共规则在 `ui-testing-common`，Web 扩展在 `ui-testing-web`，3D 扩展在 `blender-director`，Android 扩展在 `ui-testing-android`，假环境的测试规则在 `ui-testing-fake`。已注入历史的正文不会被开关自动移除，切换只对后续轮次生效。
 - **六轴就绪**：`support / enabled / dependency / connection / target / capability` 独立返回，带 `checkedAt`、`configRevision`、`reason`、`target`、`evidence`；冷态目标为 `unbound`、能力为 `not-probed`，不伪造版本或连接。各轴按实际探测结果报告状态，能力明细在 `evidence.checks` 中记录。被禁用或未选择的环境不做探测（依赖/连接/能力为 `not-probed/environment-disabled`），因此打开设置页不会扫描未启用的环境。
 - **声明面按注册范围隔离**：插件的工具声明由注册面决定（已启用环境的并集 + 中立入口），逐 Agent 的 `when` 是第二道闸门。实测按 step 准入不改变当前组合的模型请求声明，因此"某环境被禁用后其 schema 不再出现在请求里"由注册范围保证，而不是靠 `when` 隐藏。
 
@@ -71,6 +71,7 @@ flowchart LR
 
 - [Web 运行时架构](../web/architecture.md)
 - [3D（Blender）工具与运行时](../three-d/index.md)
+- [Android 原生应用调试视图](../android/debug-panel.md)
 
 ## 扩展点
 

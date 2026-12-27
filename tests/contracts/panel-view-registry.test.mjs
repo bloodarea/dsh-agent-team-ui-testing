@@ -34,12 +34,12 @@ test('目标环境清单来自 Host catalog，面板不再维护静态表', () =
   assert.ok(block[1].includes('hostResolved?.selectableEnvironments'), '可用性必须由 Host 判定');
 });
 
-test('视图注册表按环境查表，Web 与 3D 各有正文', () => {
+test('视图注册表按环境查表，Web、3D 和 Android 各有正文', () => {
   const registry = /const ENV_VIEWS = \{([^}]*)\};/u.exec(clientSource);
   assert.ok(registry, '缺少 ENV_VIEWS 注册表');
   const keys = [...registry[1].matchAll(/['"]?([a-z0-9-]+)['"]?:\s*[A-Za-z]/gu)].map((m) => m[1]);
-  assert.deepEqual(keys, ['web', 'three-d']);
-  assert.ok(clientSource.includes("const VIEW_ONLY = new Set(['three-d']);"));
+  assert.deepEqual(keys, ['web', 'three-d', 'android']);
+  assert.ok(clientSource.includes("const VIEW_ONLY = new Set(['three-d', 'android']);"));
   assert.ok(clientSource.includes('function webViewBody()'),
     'Web 视图应当是一个可注册的函数，而不是写死在树里');
 });
@@ -114,8 +114,8 @@ test('宿主英文原因走中文对照，不直接上屏', () => {
   const fn = /function configErrorText\(message\) \{[\s\S]*?\n    \}/u.exec(clientSource);
   assert.ok(fn, '缺少 configErrorText');
   const map = new Function('return (' + fn[0] + ')')();
-  assert.equal(map('environment android is planned and cannot be selected in v1'),
-    'v1 还不支持启用 android：该环境仍是规划中');
+  assert.equal(map('environment windows is planned and cannot be selected in v1'),
+    'v1 还不支持启用 windows：该环境仍是规划中');
   assert.equal(map('environment fake is test-only'), 'fake 仅供测试使用');
   assert.equal(map('unknown environment: ios'), '没有这个目标环境：ios');
   assert.equal(map('unknown provider: safari'), '没有这个运行环境：safari');

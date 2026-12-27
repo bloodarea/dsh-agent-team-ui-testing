@@ -23,7 +23,7 @@
   <a href="https://github.com/bloodarea/dsh-agent-team-ui-testing/releases"><img src="https://img.shields.io/badge/status-pre--release-orange?style=flat-square" alt="预发布"></a>
 </p>
 
-> **当前进展：预发布。跨环境公共底座已落地，Web / Chromium 与 3D / Blender 已作为真实目标环境接入（`supported`），其余八个目标环境的真实适配器待接入；**当前可用功能与验证范围见[能力分层（capability-tiers.md）](docs/capability-tiers.md)和[验证与贡献（verification.md）](docs/verification.md)。
+> **预发布。Web / Chromium、3D / Blender 和通过 ADB 连接的 Android 原生应用已接入（`supported`）。** 功能与验证范围见 [能力分层（capability-tiers.md）](docs/capability-tiers.md)和[验证与贡献（verification.md）](docs/verification.md)。
 
 ## 项目愿景与目标环境
 
@@ -35,7 +35,7 @@
 | Linux | Linux 原生桌面、Electron、Tauri 等 | 待接入 |
 | Windows | 原生桌面、.NET、WinUI、Electron、Tauri 等 | 待接入 |
 | macOS | 原生桌面、Electron、Tauri 等 | 待接入 |
-| Android | 原生应用、WebView、Flutter、React Native 等 | 待接入 |
+| Android | 通过 ADB 连接的真机或模拟器上的原生应用 | 启用 Android 环境后可使用原生调试面板和 `android_*` Agent 工具。WebView、Flutter 和 React Native 独立适配器待接入。见 [Android 调试视图](docs/android/debug-panel.md) |
 | TUI | 终端交互应用 | 待接入 |
 | HarmonyOS | 鸿蒙应用及相应容器 | 待接入 |
 | 小程序 | 各平台小程序容器 | 待接入 |
@@ -68,9 +68,11 @@ flowchart TB
     I --> C["core · 通用契约、模型与证据"]
     I --> W["Web 适配器 · 已接入"]
     I --> B["3D / Blender 适配器 · 已接入"]
-    I -.-> N["其余八个目标环境 · 规划中"]
+    I --> D["Android 原生适配器 · 已接入"]
+    I -.-> N["其余目标环境 · 规划中"]
     W --> R["Chrome / Chromium"]
     B --> BL["Blender（Linux / Windows）"]
+    D --> AD["ADB 真机与模拟器"]
     F["fake · 仅契约测试"] -.-> I
 ```
 
@@ -85,7 +87,7 @@ Agent 负责理解目标、选择方法和判断结果；插件负责连接、�
 | T3 · 输出与呈现调试 | 布局、颜色、形状或图像差异是否符合预期？ |
 | T4 · 过程与行为调试 | 状态如何随时间变化，过渡、运动和流程是否满足条件？ |
 
-T1–T4 按问题选用，可以组合，不要求每个环境提供 DOM、JavaScript 或浏览器标签页。P0 是跨层共享的数据基础，其中 P0-E 提供跨环境多目标管理：Web 中是浏览器标签页，未来 Blender 实现可映射为各自加载一个 3D 资产的多个实例。公共接口和标签栏已有实现，其他环境的具体实现先留空，见[多目标管理（multi-tab.md）](docs/multi-tab.md)。三类适配器是接入职责。定义、选路与当前实现见[能力分层（capability-tiers.md）](docs/capability-tiers.md)。
+T1–T4 按问题选用，可以组合。P0 提供跨层共享数据，P0-E 管理多个目标。Web 使用浏览器标签，Android 使用设备标签。见 [多目标管理（multi-tab.md）](docs/multi-tab.md)。三类适配器的职责、选路与实现见 [能力分层（capability-tiers.md）](docs/capability-tiers.md)。
 
 ## 当前可以使用的 Web 能力
 
