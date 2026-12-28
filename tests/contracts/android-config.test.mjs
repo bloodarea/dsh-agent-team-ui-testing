@@ -25,7 +25,9 @@ import {
 import { createFakeConnectionService, createHarness, startPluginHttpServer } from '../acceptance/harness.mjs';
 
 const androidNative = ANDROID_PROVIDERS.NATIVE;
-const ANDROID_CAPABILITIES = ['android.p0', 'android.t1', 'android.t2', 'android.t3', 'android.t4'];
+const ANDROID_CAPABILITIES = ['android.p0', 'android.t1', 'android.t2', 'android.t3', 'android.t4',
+  'android.network', 'android.memory', 'android.runtime', 'android.resource', 'android.trace', 'android.performance',
+  'android.native'];
 
 /* ------------------------------------------------------------------------------------------------
  * 1. provider 词表与支持度
@@ -237,9 +239,11 @@ test('Host 仅在 Android 会话披露发现入口，环境与 provider 独立�
   const tierTools = {
     p0: 'android_screenshot', t1: 'android_status', t2: 'android_tree',
     t3: 'android_vision_find', t4: 'android_motion_session',
+    network: 'android_network_session', memory: 'android_memory_snapshot', runtime: 'android_runtime',
+    resource: 'android_resource', trace: 'android_trace_query', performance: 'android_frame_stats',
   };
   const enabledGroups = new Set();
-  for (const group of ['t3', 't1', 't2', 't4']) {
+  for (const group of ['t3', 't1', 't2', 't4', 'network', 'memory', 'runtime', 'resource', 'trace', 'performance']) {
     const activated = await harness.invoke('android_tools', { action: 'activate', groups: [group] }, { agent });
     assert.equal(activated.ok, true, activated.error?.message);
     enabledGroups.add(group);
@@ -405,6 +409,66 @@ test('Android GUI commands and Agent tools share tabs and the selected device', 
     assert.equal((await blocked.json()).code, 'ADAPTER_DISABLED');
   }
   assert.equal(delivered.length, 1);
+});
+
+test('Android environment tool envelopes preserve the tool-owned capture session id', async (t) => {
+  const connection = createFakeConnectionService({
+    admit: () => ({ peer: { id: 'android-envelope-peer' } }),
+    browserPeer: { id: 'android-envelope-peer' },
+  });
+  const device = { id: 'fixture-device', serial: 'fixture-serial', transportId: '1', physicalId: 'fixture-physical',
+    name: 'Fixture', mode: 'emulator', endpoint: 'fixture-serial', auth: 'authorized', channel: 'adb',
+    transport: '模拟器', version: '12', aliases: ['fixture-serial'] };
+  const harness = await createHarness({
+    name: 'android-session-envelope',
+    connection,
+    applyOptions: { android: {
+      adb: {
+        resolve: async () => 'fixture-adb',
+        run: async () => Buffer.from(''),
+        shell: async () => '** MEMINFO in pid 42 [test.demo] **\n  Native Heap 300 122\n App Summary\n Java Heap: 200 123\n Native Heap: 137 140\n Graphics: 12\n TOTAL PSS: 700 TOTAL RSS: 990 TOTAL SWAP PSS: 32\n Views: 45 ViewRootImpl: 1\n AppContexts: 4 Activities: 1\n WebViews: 0',
+      },
+      devices: {
+        list: async () => ({ devices: [device] }),
+        connect: async () => ({ device }),
+        verify: async value => value,
+        remember: async () => {},
+        remove: async () => ({}),
+      },
+      visual: { drop() {}, dispose() {} },
+      operations: { async execute(_device, operation) {
+        if (operation === 'cleanup') return {};
+        assert.equal(operation, 'status');
+        return { package: 'test.demo', pid: 42, component: 'test.demo/.Main', activity: 'test.demo/.Main',
+          windowId: 'fixture-window' };
+      } },
+    } },
+  });
+  t.after(() => harness.dispose());
+  const agentId = 'android-envelope-agent';
+  const agent = { id: agentId, session: { header: { cwd: harness.workspaceDir } } };
+  const headers = { 'x-ui-testing-scope-version': '1', 'x-ui-testing-session-id': agentId };
+  const request = (method, path, body) => harness.request({ method, path: '/plugins/ui-testing' + path, body, headers });
+  const panel = (await request('GET', '/config?view=panel')).json;
+  const configured = await request('PUT', '/config', {
+    scope: 'global', expectedRevision: panel.revision, patch: { environments: { android: { enabled: true } } },
+  });
+  assert.equal(configured.statusCode, 200, configured.json?.error);
+  assert.equal((await harness.invoke('environment_switch', { action: 'select', environment: ENVIRONMENTS.ANDROID }, { agent })).ok, true);
+  for (const [name, args] of [
+    ['android_tools', { action: 'activate', groups: ['p0', 'memory'] }],
+    ['android_devices', { action: 'connect', id: device.id, channel: 'adb' }],
+  ]) {
+    const result = await harness.invoke(name, args, { agent });
+    assert.equal(result.ok, true, result.error?.message);
+  }
+  const started = await harness.invoke('android_memory_session', { action: 'start' }, { agent });
+  assert.equal(started.ok, true, started.error?.message);
+  const value = started.value;
+  assert.match(value.sessionId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
+  assert.equal(value.agentSessionId, agentId);
+  assert.notEqual(value.sessionId, agentId);
+  assert.equal(value.samples[0].package, 'test.demo');
 });
 
 test('设置页显示 Android 原生 provider 已接入，另外三张卡片仍为规划中', async () => {

@@ -292,7 +292,8 @@ export const ENVIRONMENT_CAPABILITIES = Object.freeze({
     'three-d.capture', 'three-d.verify', 'three-d.reference.basic', 'three-d.spec.read',
     'three-d.spec.write', 'three-d.jobs', 'three-d.targets',
   ]),
-  [ENVIRONMENTS.ANDROID]: Object.freeze(['android.p0', 'android.t1', 'android.t2', 'android.t3', 'android.t4']),
+  [ENVIRONMENTS.ANDROID]: Object.freeze(['android.p0', 'android.t1', 'android.t2', 'android.t3', 'android.t4',
+    'android.network', 'android.memory', 'android.runtime', 'android.resource', 'android.trace', 'android.performance', 'android.native']),
 });
 
 /** Named capability ids used by tools/readiness. `p0.network` is part of the adapter catalog. */
@@ -332,7 +333,9 @@ export const CAPABILITY_IDS = Object.freeze({
     REFERENCE_BASIC: 'three-d.reference.basic', SPEC_READ: 'three-d.spec.read',
     SPEC_WRITE: 'three-d.spec.write', JOBS: 'three-d.jobs', TARGETS: 'three-d.targets',
   }),
-  ANDROID: Object.freeze({ P0: 'android.p0', T1: 'android.t1', T2: 'android.t2', T3: 'android.t3', T4: 'android.t4' }),
+  ANDROID: Object.freeze({ P0: 'android.p0', T1: 'android.t1', T2: 'android.t2', T3: 'android.t3', T4: 'android.t4',
+    NETWORK: 'android.network', MEMORY: 'android.memory', RUNTIME: 'android.runtime', RESOURCE: 'android.resource',
+    TRACE: 'android.trace', PERFORMANCE: 'android.performance', NATIVE: 'android.native' }),
 });
 
 /** Stable machine error codes. Unknown codes normalize to INTERNAL in core/errors.js. */

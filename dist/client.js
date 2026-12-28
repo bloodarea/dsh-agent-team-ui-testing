@@ -4,6 +4,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
+    const DSH_UI_TESTING_CLIENT_BUILD = '8ab5046ffef7';
     // Portal target for the diagnostics overlay: the DSH settings modal is its own layer, so the
     // overlay has to live at <body> level (with a high z-index) to win the stacking order.
     let reactDom = null;
@@ -479,6 +480,7 @@ window.__ModuleLoader__.load({
         signal,
       });
       const payload = await response.json().catch(() => ({}));
+      notifyClientBuildMismatch(payload.clientBuild);
       if (!response.ok || payload.ok === false) {
         const error = new Error(payload.error || ('运行时请求失败：' + response.status));
         error.code = payload.code;
@@ -487,6 +489,33 @@ window.__ModuleLoader__.load({
         throw error;
       }
       return payload;
+    }
+
+    /** Client/server build handshake for Android panel requests; old pages keep working read-only. */
+    function notifyClientBuildMismatch(serverBuild) {
+      if (typeof document === 'undefined' || !serverBuild || !DSH_UI_TESTING_CLIENT_BUILD) return;
+      if (String(serverBuild) === DSH_UI_TESTING_CLIENT_BUILD) return;
+      let notice = document.getElementById('utb-client-build-stale');
+      if (!notice) {
+        notice = document.createElement('div');
+        notice.id = 'utb-client-build-stale';
+        notice.setAttribute('role', 'alert');
+        notice.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10001;'
+          + 'display:flex;gap:10px;align-items:center;max-width:min(92vw,760px);padding:10px 14px;'
+          + 'border:1px solid #f59e0b;border-radius:10px;background:#fff7ed;color:#7c2d12;'
+          + 'font:13px system-ui,sans-serif;box-shadow:0 8px 24px #0003;';
+        const text = document.createElement('span');
+        text.dataset.utbClientBuildNotice = 'true';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '刷新客户端';
+        button.style.cssText = 'border:1px solid #f59e0b;border-radius:7px;background:#fff;color:#9a3412;'
+          + 'padding:4px 9px;cursor:pointer;font:inherit;';
+        button.addEventListener('click', () => window.location.reload());
+        notice.append(text, button);
+        document.body.appendChild(notice);
+      }
+      notice.firstChild.textContent = `调试视图客户端版本已过期（页面 ${DSH_UI_TESTING_CLIENT_BUILD}，当前 ${serverBuild}），请刷新页面。`;
     }
 
     /** GET helper: every read carries the same immutable scope snapshot as writes. */
@@ -1482,7 +1511,8 @@ window.__ModuleLoader__.load({
 /* ----------------------------------------------------------------------------------------------------
      * 出图工具在会话里的卡片。
      *
-     * `browser_screenshot` / `browser_vision_*` / `blender_capture` 把 PNG 作为 `image`
+     * `browser_screenshot` / `browser_vision_*` / `android_screenshot` / Android 视觉与证据工具 /
+     * `blender_capture` 把 PNG 作为 `image`
      * 内容块放进工具结果（附件由 Host 的附件服务落盘），但 DSH 的通用工具行只会把
      * image 块交给 `formatResultImage` 渲染成一行“文件名 (宽×高，字节)”文字，真正出
      * 缩略图的只有 `read_image`——它独占注册 `tool.call.toolview` 的 `read_image` 键，
@@ -1500,6 +1530,13 @@ window.__ModuleLoader__.load({
       browser_screenshot: '截图',
       browser_vision_image: '静态视觉',
       browser_vision_compare: '像素差异',
+      // Android 侧：截图、视觉派生图/点击后截图和证据回读都可能带 image 块。
+      android_screenshot: '截图',
+      android_vision_image: '静态视觉',
+      android_vision_compare: '像素差异',
+      android_vision_act: '操作后截图',
+      android_vision_check: '视觉检查',
+      android_evidence: '证据',
       // Blender 侧：采集直接出图；任务结果（如异步渲染）取回时也出图，其余动作没有图。
       blender_capture: '采集',
       blender_job: 'Blender 任务',
@@ -1553,9 +1590,12 @@ window.__ModuleLoader__.load({
         // Web 采集把尺寸放在 capture.png/viewport，Blender 采集放在 data（或在 data.result 上）。
         const data = parsed.data && typeof parsed.data === 'object' ? parsed.data : {};
         const capture = data.result && typeof data.result === 'object' ? data.result : data;
-        const bytes = Number(parsed.bytes ?? capture.bytes);
-        const width = Number(parsed.capture?.png?.width ?? parsed.viewport?.width ?? capture.width);
-        const height = Number(parsed.capture?.png?.height ?? parsed.viewport?.height ?? capture.height);
+        const bytes = Number(parsed.bytes ?? parsed.capture?.bytes ?? capture.bytes
+          ?? parsed.after?.bytes ?? parsed.before?.bytes);
+        const width = Number(parsed.capture?.png?.width ?? parsed.viewport?.width ?? capture.width
+          ?? parsed.width ?? parsed.capture?.width ?? parsed.after?.width ?? parsed.before?.width);
+        const height = Number(parsed.capture?.png?.height ?? parsed.viewport?.height ?? capture.height
+          ?? parsed.height ?? parsed.capture?.height ?? parsed.after?.height ?? parsed.before?.height);
         const size = Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
           ? `${width}×${height}` : null;
         const volume = Number.isFinite(bytes) && bytes > 0 ? formatByteSize(bytes) : null;
@@ -6915,6 +6955,8 @@ window.__ModuleLoader__.load({
                  onConnect: connectDevice, onDisconnect: disconnectDevice, onSave: saveDevice, onEdit: editDevice, onDelete: deleteDevice,
                  onTest: (entry) => testDevice({ id: entry.id }), onOpenManager: openDeviceManager }),
             annotationTool.layer(),
+            annotationTool.notice ? h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-annot-notice': 'true' },
+              h('span', null, `标注同步失败：${annotationTool.notice}（每秒自动重试；仍失败可刷新页面）`)) : null,
              connected && secure === true && h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-secure-banner': 'true' },
                h('span', null, '检测到 FLAG_SECURE 保护窗口，设备画面不可见'),
                h(ANDROID_Action, {
@@ -8691,12 +8733,15 @@ window.__ModuleLoader__.load({
        * Host wire shape → local shape (§12.2): deep copy, keep order/id/style, rect `width/height`
        * become local `w/h`, brush `[[x,y]]` becomes `{x,y}`; geometry is already canvas CSS px and
        * is never re-scaled. Invalid/foreign entries are dropped instead of guessed.
+       * Wire ids are opaque safe tokens: the Android annotation API creates ids like
+       * `net-box1`/`title`, not only the locally generated `aN` ids; dropping them here made
+       * server-written Agent annotations load successfully but render nothing.
        */
       function annotWireToLocal(wire) {
         if (!wire || typeof wire !== 'object') return null;
         const type = wire.type;
         if (!['circle', 'rect', 'line', 'arrow', 'brush', 'text'].includes(type)) return null;
-        if (typeof wire.id !== 'string' || !ANNOT_ID_PATTERN.test(wire.id)) return null;
+        if (typeof wire.id !== 'string' || !/^[\w-]{1,96}$/.test(wire.id)) return null;
         const rawWidth = Number(wire.strokeWidth);
         if (!Number.isFinite(rawWidth)) return null;
         const common = {
@@ -9826,15 +9871,7 @@ window.__ModuleLoader__.load({
         if (changed) annotFlushPending(); // 结束 flush；擦掉的对象不因 cancel/Esc 回滚
       }
 
-      /** 清除画布：清已完成 + 草稿/编辑，立即发布空文档，保留模式/工具/样式（§11.4）。 */
-      /**
-       * 标注栏「截图」：把**当前页面 + 已接受的标注**合成一张 PNG，作为附件放进聊天框。
-       *
-       * 语义边界（docs/viewport-control.md）：走 Host 的 `POST /screenshot {includeAnnotations:true}`，
-       * 也就是 Agent 的 `browser_screenshot{includeAnnotations:true}` 同一条离屏合成路径，因此像素与
-       * 证据完全一致，不是面板自己另画一遍 SVG。它沿用面板的 scope 身份；附件通过 Conversation 服务
-       * 注册成 draft attachment（`createDrafts` + `addAttachments`），照片字节随消息发送，不落盘。
-       */
+      // Web 由 Host 合成，Android 和 Blender 取面板当前帧与已完成的标注。三者共用聊天框草稿。
       function annotShotTarget() {
         const sid = baseIdentity && baseIdentity.kind === 'session' ? String(baseIdentity.sessionId || '') : '';
         if (!sid) return { ok: false, reason: '当前面板没有绑定会话，无法加入聊天框附件' };
@@ -9862,16 +9899,31 @@ window.__ModuleLoader__.load({
         return { ok: true, sid, conversation, face };
       }
 
-      async function captureBlenderAnnotationShot() {
-        const image = blenderImageRef.current;
+      async function capturePanelAnnotationShot() {
+        const screen = androidView ? androidAnnotScreenRef.current : null;
+        const image = androidView ? screen?.querySelector('img') : blenderImageRef.current;
         const layer = annotSvgRef.current;
-        if (!image?.complete || !image.naturalWidth || !layer) throw new Error('Blender 视口还未就绪');
+        const device = androidView && androidTargetRef.current;
+        const entry = androidView && androidAnnotationRef.current;
+        if (!image?.complete || !image.naturalWidth || !image.naturalHeight || !layer) {
+          throw new Error(androidView ? 'Android 设备画面还未就绪' : 'Blender 视口还未就绪');
+        }
+        if (androidView && (!device || !entry?.loaded || entry.signal.aborted
+          || entry.identity.tabId !== device.tabId || entry.identity.generation !== device.generation
+          || entry.identity.geometryVersion !== device.geometryVersion
+          || image.naturalWidth !== device.width || image.naturalHeight !== device.height
+          || layer.getAttribute('viewBox') !== `0 0 ${device.width} ${device.height}`)) {
+          throw new Error('Android 画面与标注尚未对齐，请稍后重试');
+        }
         const canvas = document.createElement('canvas');
         canvas.width = image.naturalWidth;
         canvas.height = image.naturalHeight;
         const context = canvas.getContext('2d');
         if (!context) throw new Error('画布不可用');
         context.drawImage(image, 0, 0);
+        // 与面板叠放顺序一致。scrcpy 首帧到达之前透明画布下方仍可见 PNG。
+        const video = screen?.querySelector('canvas');
+        if (video) context.drawImage(video, 0, 0);
         const svg = document.createElementNS(SVG_NS, 'svg');
         svg.setAttribute('width', String(canvas.width));
         svg.setAttribute('height', String(canvas.height));
@@ -9890,8 +9942,11 @@ window.__ModuleLoader__.load({
         } finally {
           URL.revokeObjectURL(url);
         }
-        return await new Promise((resolve, reject) => canvas.toBlob(
+        const blob = await new Promise((resolve, reject) => canvas.toBlob(
           (blob) => blob ? resolve(blob) : reject(new Error('无法生成标注截图')), 'image/png'));
+        if (androidView && (entry.signal.aborted || androidTargetRef.current !== device
+          || androidAnnotationRef.current !== entry || androidAnnotScreenRef.current !== screen)) return null;
+        return blob;
       }
 
       async function captureAnnotationShot() {
@@ -9906,8 +9961,9 @@ window.__ModuleLoader__.load({
         const generation = captureGenerationRef.current;
         try {
           let bytes;
-          if (blenderView) {
-            bytes = await captureBlenderAnnotationShot();
+          if (blenderView || androidView) {
+            bytes = await capturePanelAnnotationShot();
+            if (!bytes) return;
           } else {
             // 先让「已接受」的文档追上最新笔画：截图取的是 Host 侧文档，pending 时不等待就会少一笔。
             if (annotDirtyRef.current || annotSyncRef.current.state === 'pending') {
@@ -13398,6 +13454,12 @@ window.__ModuleLoader__.load({
         if (ref.wheelTimer) window.clearTimeout(ref.wheelTimer);
       }, []);
       /** 手动改比例时关闭自动适配并同步共享比例；重新勾选“适应窗口”只恢复本地自动适配。 */
+      function annotTimedSignal(base, ms) {
+        if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') return base;
+        const timeout = AbortSignal.timeout(ms);
+        return typeof AbortSignal.any === 'function' ? AbortSignal.any([base, timeout]) : base;
+      }
+
       function changeFit(checked) {
         if (annotRef.current.on) return; // size-bar controls are disabled in annotation mode
         fitRef.current = checked;
@@ -13486,13 +13548,14 @@ window.__ModuleLoader__.load({
             entry.pending = null;
             try {
               const accepted = await androidBackend.request('annotation.write', { ...entry.identity, shapes,
-                expectedRevision: entry.revision }, entry.signal);
+                expectedRevision: entry.revision }, annotTimedSignal(entry.signal, 10000));
               entry.revision = accepted.revision;
+              setAnnotShotNotice('');
             } catch (error) {
               if (entry.signal.aborted) return;
               entry.pending = null;
               entry.revision = -1;
-              setAnnotShotNotice(error.message || 'Android 标注同步失败');
+              setAnnotShotNotice(error.name === 'TimeoutError' ? 'Android 标注写入超时，已自动重试' : (error.message || 'Android 标注同步失败'));
             }
           }
         }
@@ -13503,34 +13566,54 @@ window.__ModuleLoader__.load({
         if (!androidView) return;
         const target = androidTarget;
         annotApplyImported([]);
-        if (!visible || !target || !Number.isInteger(target.geometryVersion)) return;
+        if (!visible || !target) return;
         const controller = new AbortController();
-        const { tabId, generation, geometryVersion } = target;
-        const entry = { identity: { tabId, generation, geometryVersion }, signal: controller.signal,
+        const { tabId, generation } = target;
+        const entry = { identity: { tabId, generation,
+          geometryVersion: Number.isInteger(target.geometryVersion) ? target.geometryVersion : null }, signal: controller.signal,
           revision: -1, loaded: false, writing: false, pending: null };
         androidAnnotationRef.current = entry;
         let timer;
+        let reading = false;
         async function read() {
-          if (entry.signal.aborted) return;
+          if (entry.signal.aborted || reading) return;
+          reading = true;
           try {
-            const doc = await androidBackend.request('annotation.read', { tabId, generation }, entry.signal);
-            if (!entry.signal.aborted && doc.geometryVersion === geometryVersion && !entry.writing
+            const doc = await androidBackend.request('annotation.read', { tabId, generation }, annotTimedSignal(entry.signal, 8000));
+            // The server document is the authority for annotation geometry. A frame header may be
+            // missing or one frame behind; requiring exact target equality used to leave the
+            // annotation layer permanently hidden and the annotate button disabled. Adopt the
+            // document's version, while still refusing to import during an active local edit.
+            if (!entry.signal.aborted && Number.isInteger(doc.geometryVersion) && !entry.writing
               && !annotMoveRef.current.active && !annotGestureRef.current.active && !annotEditRef.current.active
               && doc.revision > entry.revision) {
+              entry.identity.geometryVersion = doc.geometryVersion;
               entry.revision = doc.revision;
               entry.loaded = true;
               annotApplyImported(doc.shapes);
+              setAnnotShotNotice('');
+            } else if (!entry.signal.aborted && !Number.isInteger(doc.geometryVersion) && !entry.loaded) {
+              setAnnotShotNotice('Android 标注文档缺少几何版本，无法加载标注');
             }
           } catch (error) {
-            if (!entry.signal.aborted && !entry.loaded) setAnnotShotNotice(error.message || '无法读取 Android 标注');
+            if (!entry.signal.aborted) {
+              setAnnotShotNotice(error.name === 'TimeoutError' ? '读取 Android 标注超时，已自动重试' : (error.message || '无法读取 Android 标注'));
+            }
           } finally {
+            reading = false;
             if (!entry.signal.aborted) timer = window.setTimeout(read, 1000);
           }
         }
+        const onFocus = () => { window.clearTimeout(timer); void read(); };
+        const onVisibility = () => { if (document.visibilityState === 'visible') { window.clearTimeout(timer); void read(); } };
+        window.addEventListener('focus', onFocus);
+        document.addEventListener('visibilitychange', onVisibility);
         void read();
         return () => {
           controller.abort();
           window.clearTimeout(timer);
+          window.removeEventListener('focus', onFocus);
+          document.removeEventListener('visibilitychange', onVisibility);
           if (androidAnnotationRef.current === entry) androidAnnotationRef.current = null;
         };
       }, [androidView, androidBackend, androidTarget, visible]);
@@ -13544,7 +13627,8 @@ window.__ModuleLoader__.load({
           shared: {
             annotation: {
               on: annotOn, ready: annotReady && androidAnnotationRef.current?.loaded === true, toggle: toggleAnnotMode,
-              bar: () => shellAnnotBar({ capture: false }), layer: shellAnnotLayer,
+              bar: () => shellAnnotBar({ colorFormat: false }), layer: shellAnnotLayer,
+              notice: annotShotNotice,
             },
             sizing: {
               on: sizing, toggle: toggleSizing, bar: shellSizeBar,
@@ -14503,7 +14587,7 @@ h('div', { className: 'utb-bar' },
        * ===================================================================================== */
       /** 公共区：标注栏。仅在标注模式开启时出现；工具集、颜色、粗细、清除为跨环境通用能力。 */
       function shellAnnotBar(options) {
-        const captureSupported = !options || options.capture !== false;
+        const showColorFormat = options?.colorFormat !== false;
         const annotColorDisabled = annotTool === 'eraser' || annotIsSelectionTool(annotTool);
         const annotHexDraftValid = annotNormalizeHexColorInput(annotColorDraft) !== null;
         const pickerRgb = annotHsvToRgb(annotPicker.h, annotPicker.s, annotPicker.v);
@@ -14615,7 +14699,7 @@ h('div', { className: 'utb-bar' },
             colorNumberField('S', annotPicker.s * 100, 0, 100, 'hsb-s', (value) => applyPickerHsv(annotPickerRef.current.h, value / 100, annotPickerRef.current.v)),
             colorNumberField('B', annotPicker.v * 100, 0, 100, 'hsb-b', (value) => applyPickerHsv(annotPickerRef.current.h, annotPickerRef.current.s, value / 100)));
         const formatControl = h('div', { className: 'utb-annot-color-format', ref: annotColorFormatRef },
-          captureSupported && h('button', {
+          showColorFormat && h('button', {
             type: 'button', className: 'utb-annot-color-format-btn', 'data-utb-annot-color-format-btn': 'true',
             'aria-haspopup': 'listbox', 'aria-expanded': annotColorFormatOpen ? 'true' : 'false',
             'aria-label': `颜色编码格式：${formatLabel}`, title: '切换颜色编码格式',

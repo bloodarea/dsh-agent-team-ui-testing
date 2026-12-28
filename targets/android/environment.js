@@ -28,14 +28,14 @@ const familyActions = {
   targets: { list: 'tab.list', lease: 'control' },
 };
 
-export function createAndroidEnvironment({ log, configDirectory, resolveContext, disclosure, deliverCapture, injected = {} }) {
+export function createAndroidEnvironment({ log, configDirectory, resolveContext, disclosure, deliverCapture, refreshDependencies, injected = {} }) {
   let instance;
   const adb = injected.adb ?? createAdb();
   const getRuntime = () => instance ??= createAndroidRuntime({ adb, log,
     devices: injected.devices ?? createAndroidDevices({ adb, dir: join(configDirectory(), 'android-devices') }),
     operations: injected.operations ?? createAndroidOperations({ adb, companion: injected.companion ?? createAndroidCompanion({ adb }) }),
-    visual: injected.visual ?? createAndroidVisual(), structure: executeAndroidStructure });
-  const surface = createAndroidTools({ disclosure, deliverCapture, async invoke(action, args, exec) {
+    visual: injected.visual ?? createAndroidVisual({ configDirectory: configDirectory() }), structure: executeAndroidStructure });
+  const surface = createAndroidTools({ disclosure, deliverCapture, refreshDependencies, async invoke(action, args, exec) {
     const context = await resolveContext(exec);
     return getRuntime().request(action, args, context);
   } });

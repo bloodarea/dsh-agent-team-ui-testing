@@ -61,7 +61,8 @@ test('included registry filters actual definitions by viewing Agent, environment
   const result = await registry.get('android_tools', a).execute({ action: 'activate', groups: ['t2'] }, { agent: a });
   assert.ok(result.nextRequestTools.includes('android_tree'));
   assert.ok(!result.nextRequestTools.includes('android_type'));
-  assert.equal(names(a).length, initial.length + 6);
+  assert.deepEqual(names(a), [...initial, 'android_tree', 'android_node_state', 'android_tap', 'android_type',
+    'android_scroll', 'android_wait_for', 'android_fill_form', 'android_scroll_until'].sort());
   assert.equal(registry.get('android_tree', b), undefined);
   assert.equal(registry.get('android_input', a), undefined);
   await select(a, 'three-d');

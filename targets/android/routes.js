@@ -1,4 +1,5 @@
 import { createWriteStream } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,10 @@ import { pipeline } from 'node:stream/promises';
 import { AndroidError } from './adb.js';
 
 const MAX_FILE_BYTES = 128 * 1024 * 1024;
+function clientBuild() {
+  try { return JSON.parse(readFileSync(new URL('../../dist/client-build.json', import.meta.url), 'utf8')).buildId || null; }
+  catch { return null; }
+}
 const PANEL_ACTIONS = new Set([
   'state', 'tab.add', 'tab.select', 'tab.close', 'tab.lock', 'device.scan', 'device.test', 'device.save', 'device.remove',
   'device.channel', 'device.connect', 'status', 'tree', 'input', 'routes', 'navigate', 'app', 'theme', 'proxy', 'fixture',
@@ -90,7 +95,7 @@ export async function handleAndroidRoute(req, res, { action, url, readJson, send
       throw new AndroidError('INVALID_ARGUMENT', '未知的 Android 面板操作');
     }
     const value = await invoke(body.action, body.args);
-    if (!res.destroyed) sendJson(res, 200, { ok: true, ...value });
+    if (!res.destroyed) sendJson(res, 200, { ok: true, clientBuild: clientBuild(), ...value });
   } catch (error) {
     if (res.headersSent) { res.destroy(); return; }
     if (res.destroyed) return;

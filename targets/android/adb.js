@@ -165,12 +165,17 @@ export function createAdb() {
     if (typeof serial !== 'string' || !serial || serial.includes('\0') || !validArgs(args)) {
       throw new AndroidError('ANDROID_INVALID_ARGUMENT', 'ADB 设备序列号或远端参数无效。');
     }
+    if (options.asUid !== undefined && (!Number.isSafeInteger(options.asUid) || options.asUid < 0 || options.asUid > 32767)) {
+      throw new AndroidError('ANDROID_INVALID_ARGUMENT', 'ADB 远端执行用户无效。');
+    }
     const transportId = options.transportId === undefined ? null : String(options.transportId);
     if (transportId !== null && !/^[1-9]\d*$/u.test(transportId)) {
       throw new AndroidError('ANDROID_INVALID_ARGUMENT', 'ADB 传输 ID 无效。');
     }
     const selector = transportId === null ? ['-s', serial] : ['-t', transportId];
-    const output = await run([...selector, 'shell', args.map(remoteQuote).join(' ')], options);
+    let command = args.map(remoteQuote).join(' ');
+    if (options.asUid !== undefined) command = `su ${options.asUid} sh -c ${remoteQuote(command)}`;
+    const output = await run([...selector, 'shell', command], options);
     return output.toString('utf8');
   }
 

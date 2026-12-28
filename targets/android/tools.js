@@ -1,7 +1,17 @@
 import Ajv from 'ajv';
 import { ANDROID_TOOL_GROUPS } from '../../integration/tool-disclosure.js';
 import { AndroidError } from './adb.js';
-import { SELECTOR_FIELDS, STRUCTURE_LIMITS } from './structure.js';
+import { tools as structuredTools } from './structured.js';
+import { tools as gestureTools } from './gesture.js';
+import { tools as captureTools } from './capture.js';
+import { tools as visionTools } from './vision.js';
+import { tools as motionTools } from './motion.js';
+import { tools as displayControlTools } from './display-control.js';
+import { tools as diagnosticsTools } from './diagnostics.js';
+import { tools as memoryTools } from './memory.js';
+import { tools as networkTools } from './network.js';
+import { tools as appSdkTools } from './app-sdk.js';
+import { tools as nativeTools, NATIVE_TOOL_NAMES } from './native.js';
 
 const string = (maxLength, description, minLength = 1) => ({ type: 'string', minLength, maxLength, description });
 const enumeration = (...values) => ({ type: 'string', enum: values });
@@ -13,7 +23,7 @@ const object = (properties = {}, required = []) => ({ type: 'object', additional
 const makeAction = (runtime, executionClass, properties = {}, required = []) => ({ runtime, executionClass, properties, required });
 const read = (runtime, properties, required) => makeAction(runtime, 'readOnly', properties, required);
 const host = (runtime, properties, required) => makeAction(runtime, 'hostOnly', properties, required);
-const page = (runtime, properties, required) => makeAction(runtime, 'page', properties, required);
+const page = (runtime, properties, required) => makeAction(runtime, 'page', { leaseId, ...properties }, required);
 
 const tabId = string(128, '设备标签 ID。默认使用当前 Agent 所选标签。');
 const generation = integer(1, Number.MAX_SAFE_INTEGER, '来自设备标签的连接代次。');
@@ -30,11 +40,6 @@ const region = object({ x: pixel, y: pixel, width: positivePixel, height: positi
 const ratio = number(0, 1);
 const frameId = string(128, '当前目标的截图 frameId。');
 const motionSessionId = string(128, '当前目标的动态采帧会话 ID。');
-const selector = {
-  ...object(Object.fromEntries(SELECTOR_FIELDS.map(key => [key, string(STRUCTURE_LIMITS.selectorLength)]))),
-  minProperties: 1,
-  description: '精确匹配并满足所有字段。输入必须包含 resourceId、text 或 contentDescription。',
-};
 const asciiText = { ...string(512, '要输入的可打印 ASCII 文本。%s 为保留序列。'), pattern: '^(?!.*%s)[ -~]+$' };
 
 const coordinate = number(-32768, 32768);
@@ -63,15 +68,18 @@ const adbKey = { oneOf: [
 ] };
 const pointInput = { ...writable, x: pixel, y: pixel, frameWidth: positivePixel, frameHeight: positivePixel, geometryVersion };
 const pointRequired = ['x', 'y', 'frameWidth', 'frameHeight'];
-const duration = integer(100, 2000);
+const helpers = { string, enumeration, integer, number, boolean, array, object, read, host, page, target, writable,
+  geometryVersion, packageName, pixel, positivePixel, region, ratio, frameId, motionSessionId, annotationShape };
 
 const tools = {
   android_capabilities: ['读取 Android 依赖、设备状态和工具披露目录。', host('capabilities')],
   android_tabs: ['列出、创建、选择或关闭当前会话域的设备标签。', {
     list: read('tab.list'), add: host('tab.add'),
-    select: host('tab.select', target, ['tabId']), close: host('tab.close', writable, ['tabId']),
+    select: host('tab.select', { ...target, readOnly: boolean }, ['tabId']), close: host('tab.close', writable, ['tabId']),
   }],
   android_devices: ['查找已可见的设备、测试或连接设备，以及维护当前工作区的设备记录。配对与新增远端地址由面板处理。', {
+    wait: read('device.wait', { id, mode: enumeration('usb', 'wifi', 'emulator'), bootCompleted: boolean, timeoutMs: integer(1, 120000) }),
+    history: read('device.history'), summary: read('device.summary'),
     scan: host('device.scan', { mode: enumeration('usb', 'wifi', 'emulator') }),
     test: host('device.test', { id, channel }, ['id']),
     save: host('device.save', { id, channel }, ['id']),
@@ -80,13 +88,6 @@ const tools = {
     connect: host('device.connect', { ...writable, id, channel }, ['id']),
   }],
   android_display: ['读取当前设备像素空间、宽高及几何版本。', read('display', target)],
-  android_screenshot: ['获取一张设备截图及可用于视觉定位或比较的 frameId。', read('screenshot', target)],
-  android_annotation: ['读取共享的设备像素标注，或使用当前修订和几何版本提交完整形状列表。', {
-    read: read('annotation.read', target),
-    write: page('annotation.write', { ...target, geometryVersion,
-      expectedRevision: integer(0, Number.MAX_SAFE_INTEGER), shapes: array(annotationShape, 0, 128) },
-    ['geometryVersion', 'expectedRevision', 'shapes']),
-  }],
   android_control: ['读取、获取、续期或释放当前设备的短时控制租约。', {
     status: read('control', target),
     acquire: host('control', { ...target, leaseId, ttlMs: integer(1000, 30000) }),
@@ -115,34 +116,25 @@ const tools = {
     page('fixture', { ...writable, scenario: enumeration('permission', 'secure', 'surface', 'exit') }, ['scenario'])],
   android_logcat: ['读取当前前台应用进程的有界 Android 日志。', read('logcat', { ...target,
     limit: integer(1, 500), level: enumeration('V', 'D', 'I', 'W', 'E', 'F', 'S'), foregroundOnly: { type: 'boolean', const: true } })],
-  android_tree: ['读取原生可访问性结构树。支持精确筛选及分页。每页反映一次现场读取。', read('structure.tree', { ...target,
-    selector, offset: integer(0, STRUCTURE_LIMITS.offset), limit: integer(1, STRUCTURE_LIMITS.limit) })],
-  android_node_state: ['读取唯一匹配节点的当前状态和可见像素边界。', read('structure.state', { ...target, selector }, ['selector'])],
-  android_tap: ['现场确认唯一匹配的节点可见、启用且可点击，再在其可见区域中心派发点击。',
-    page('structure.tap', { ...writable, selector }, ['selector'])],
-  android_type: ['向当前已聚焦的唯一可编辑节点追加可打印 ASCII 文本。节点必须可见且已启用。',
-    page('structure.type', { ...writable, selector, text: asciiText }, ['selector', 'text'])],
-  android_scroll: ['在唯一可见且可滚动的启用节点内执行滑动。direction 表示查看内容的方向。',
-    page('structure.scroll', { ...writable, selector, direction: enumeration('up', 'down', 'left', 'right'), durationMs: duration }, ['selector', 'direction'])],
-  android_wait_for: ['在有界时间内等待唯一节点满足条件，或等待所有匹配节点消失。默认等待可见节点。',
-    read('structure.wait', { ...target, selector,
-      state: { ...object({ exists: boolean, visible: boolean, enabled: boolean }), minProperties: 1,
-        description: '条件同时满足。exists=false 必须单独使用。' },
-      timeoutMs: integer(250, STRUCTURE_LIMITS.waitMs), pollMs: integer(100, 1000) }, ['selector'])],
-  android_vision_find: ['在当前设备已取得的截图内定位指定 RGB 颜色区域。',
-    read('vision.find', { ...target, frameId, region, color: array(integer(0, 255), 3, 3), tolerance: integer(0, 255),
-      minArea: integer(1, 16000000), maxResults: integer(1, 100) }, ['frameId', 'color'])],
-  android_vision_compare: ['比较当前设备两张同尺寸截图的像素差异。', read('vision.compare', { ...target,
-    beforeFrameId: frameId, afterFrameId: frameId, region, threshold: ratio, warnRatio: ratio, failRatio: ratio }, ['beforeFrameId', 'afterFrameId'])],
-  android_motion_session: ['启动、停止或查询当前目标的有界动态采帧。', {
-    start: page('motion.start', { ...target, durationMs: integer(100, 30000), sampleIntervalMs: integer(100, 5000),
-      maxFrames: integer(1, 120), maxBytes: integer(1, 33554432) }),
-    stop: host('motion.stop', { ...target, motionSessionId }), status: read('motion.status', { ...target, motionSessionId }),
-  }],
-  android_motion_analyze: ['分析当前目标已经捕获的动态帧，返回变化与冻结证据。窗口以采集开始为零点。',
-    read('motion.analyze', { ...target, motionSessionId, region, threshold: ratio, freezeMs: integer(1, 30000),
-      window: object({ fromMs: integer(0, 30000), toMs: integer(0, 30000) }, ['fromMs', 'toMs']) })],
+  ...structuredTools(helpers),
+  ...gestureTools(helpers),
+  ...captureTools(helpers),
+  ...visionTools(helpers),
+  ...motionTools(helpers),
+  ...displayControlTools(helpers),
+  ...diagnosticsTools(helpers),
+  ...memoryTools(helpers),
+  ...networkTools(helpers),
+  ...appSdkTools(helpers),
+  ...nativeTools(helpers),
+  android_dynamic_correlate: ['按绝对毫秒时间窗或 traceId 查询当前设备时间线。时间邻近不能证明因果关系。',
+    read('dynamic.correlate', { ...target, traceId: string(128), fromMs: integer(0, Number.MAX_SAFE_INTEGER),
+      toMs: integer(0, Number.MAX_SAFE_INTEGER), limit: integer(1, 200), kind: string(64) })],
 };
+
+export const PAGE_ACTIONS = new Set(Object.values(tools)
+  .flatMap(([, contract]) => Object.hasOwn(contract, 'runtime') ? [contract] : Object.values(contract))
+  .filter(action => action.executionClass === 'page').map(action => action.runtime));
 
 const ajv = new Ajv({ strict: true, ownProperties: true });
 
@@ -174,8 +166,16 @@ function actionParameters(actions, discriminator) {
   for (const key of keys) {
     const allowed = names.filter(name => Object.hasOwn(actions[name].properties, key));
     const needs = allowed.filter(name => actions[name].required.includes(key));
-    const schema = actions[allowed[0]].properties[key];
+    const variants = allowed.map(name => actions[name].properties[key]);
+    const schema = { ...variants[0] };
     const hints = [schema.description];
+    // Project the full admissible range while retaining action-specific validation at dispatch.
+    for (const bound of ['minimum', 'maximum', 'minItems', 'maxItems']) {
+      const bounds = variants.map(variant => variant[bound]);
+      if (new Set(bounds).size <= 1) continue;
+      schema[bound] = bound.startsWith('min') ? Math.min(...bounds) : Math.max(...bounds);
+      hints.push(`${bound} ${allowed.map((name, i) => `${name}=${bounds[i]}`).join('、')}。`);
+    }
     if (allowed.length < names.length) hints.push(`用于 ${allowed.join('、')}。`);
     if (needs.length === names.length) required.push(key);
     else if (needs.length) hints.push(`${needs.join('、')} 必填。`);
@@ -201,7 +201,7 @@ function captureOutput(args, value) {
   return [{ type: 'image', attachment }, ...textOutput(args, metadata)];
 }
 
-export function createAndroidTools({ invoke, disclosure, deliverCapture } = {}) {
+export function createAndroidTools({ invoke, disclosure, deliverCapture, refreshDependencies } = {}) {
   const definitions = [];
   const groups = Object.keys(ANDROID_TOOL_GROUPS);
   const operations = { android_tools: { capability: 'android.p0', executionClass: 'hostOnly' } };
@@ -209,8 +209,9 @@ export function createAndroidTools({ invoke, disclosure, deliverCapture } = {}) 
     groups: array(enumeration(...groups), 1, groups.length) }, ['action']);
   const validateDiscovery = ajv.compile(discoveryParameters);
   definitions.push({ name: 'android_tools', description: '查看、累加激活或重置 Android 能力组。groups 仅用于 activate，下一模型请求生效。',
-    parameters: hostSchema(discoveryParameters), output: { schema: { type: 'object' }, render: textOutput }, execute(args, exec = {}) {
+    parameters: hostSchema(discoveryParameters), output: { schema: { type: 'object' }, render: textOutput }, async execute(args, exec = {}) {
       assertValid('android_tools', validateDiscovery, args);
+      if (typeof refreshDependencies === 'function') await refreshDependencies();
       return disclosure().execute(args, exec.agent);
     } });
 
@@ -224,22 +225,29 @@ export function createAndroidTools({ invoke, disclosure, deliverCapture } = {}) 
     const contractFor = args => fixed ? contract : Object.hasOwn(contract, args?.[discriminator]) ? contract[args[discriminator]] : null;
     operations[name] = { capability: `android.${group}`,
       executionClass: fixed ? contract.executionClass : 'hostOnly', executionClassFor: args => contractFor(args)?.executionClass ?? 'hostOnly' };
-    const render = name === 'android_screenshot' ? captureOutput : textOutput;
-    definitions.push({ name, description, parameters: hostSchema(parameters), output: { schema: { type: 'object' }, render }, async execute(args = {}, exec = {}) {
+    const definition = { name, description, parameters: hostSchema(parameters), output: { schema: { type: 'object' }, render: captureOutput }, async execute(args = {}, exec = {}) {
       const action = contractFor(args);
       if (!action) throw new AndroidError('INVALID_ARGUMENT', `${name} 的 ${discriminator} 无效。`);
       assertValid(name, validateFixed ?? validateActions[args[discriminator]], args);
       const payload = { ...args };
       if (!fixed && !forwardDiscriminator) delete payload[discriminator];
       const result = await invoke(action.runtime, payload, exec);
-      if (name === 'android_capabilities') return { ...result, disclosure: disclosure().status(exec.agent) };
-      if (name === 'android_screenshot') {
+      if (name === 'android_capabilities') {
+        if (typeof refreshDependencies === 'function') await refreshDependencies();
+        return { ...result, disclosure: disclosure().status(exec.agent) };
+      }
+      if (Buffer.isBuffer(result?.png)) {
         if (deliverCapture) return deliverCapture(result, exec);
         const { png, ...metadata } = result;
         return metadata;
       }
       return result;
-    } });
+    } };
+    if (NATIVE_TOOL_NAMES.includes(name)) definition.timeoutMs = 120000;
+    // scrollUntil has an inner deadline of up to 60s and each iteration reads
+    // and scrolls the tree; the outer tool call must stay above that budget.
+    if (name === 'android_scroll_until') definition.timeoutMs = 70000;
+    definitions.push(definition);
   }
   return { definitions, operations };
 }

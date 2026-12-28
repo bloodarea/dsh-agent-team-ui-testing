@@ -7,11 +7,17 @@
   "keywords": ["deepseek-harness", "dsh-plugin", "ui-testing", "gui-testing", "test-automation", "browser-automation", "visual-regression", "network-debugging"],
   "repository": { "type": "git", "url": "https://github.com/bloodarea/dsh-agent-team-ui-testing.git" },
   "engines": { "node": ">=22" },
-  "dependencies": { "x11": "4.4.0", "ajv": "^8.17.1" },
+  "dependencies": { "x11": "4.4.0", "ajv": "^8.17.1", "jpeg-js": "0.4.4" },
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",
+    "check:android": "node scripts/check-android-release.mjs",
+    "build:android-agent": "frida-compile targets/android/native-agent.js -o targets/android/native-agent.bundle.js",
     "prepack": "npm run check:client"
+  },
+  "devDependencies": {
+    "frida-compile": "19.1.0",
+    "frida-java-bridge": "7.0.13"
   },
   "exports": {
     ".": "./index.js",

@@ -320,3 +320,13 @@ test('text bounds translate an old DOM getBBox to the current local text positio
   const box = p.context.annotShapeBounds({ ...style, id: 'a1', type: 'text', x: 110, y: 240, text: 'moved' });
   assert.deepEqual(plain(box), { x: 112, y: 226, w: 80, h: 22 });
 });
+
+test('Android agent wire ids are safe opaque tokens and survive import/export', () => {
+  const p = panel([]);
+  p.context.annotApplyImported([
+    rect('net-box1', 900, 300, { width: 300, height: 90 }),
+    { ...style, id: 'sync-test-text', type: 'text', x: 916, y: 320, text: '标注同步测试' },
+  ]);
+  assert.deepEqual(plain(p.context.annotShapesRef.current.map((shape) => shape.id)), ['net-box1', 'sync-test-text']);
+  assert.deepEqual(plain(p.document().map((shape) => shape.id)), ['net-box1', 'sync-test-text']);
+});

@@ -35,7 +35,7 @@ The project brings Web, desktop, mobile, terminal, mini program, game and 3D app
 | Linux | Native desktop, Electron, Tauri and similar applications | Pending |
 | Windows | Native desktop, .NET, WinUI, Electron, Tauri and similar applications | Pending |
 | macOS | Native desktop, Electron, Tauri and similar applications | Pending |
-| Android | Native applications on ADB-connected devices or emulators | Enable the Android environment to use the native panel and `android_*` Agent tools. Separate WebView, Flutter, and React Native adapters are pending. [Android debug view](docs/android/debug-panel.md) |
+| Android | Native applications on ADB-connected devices or emulators | Enable the [Android debug view](docs/android/debug-panel.md) for [UI interaction, visual checks and diagnostics](docs/android/tools.md). Request details, runtime state and resource tracking require an [instrumented test build](docs/android/app-sdk.md). Separate WebView, Flutter and React Native adapters are pending. |
 | TUI | Interactive terminal applications | Pending |
 | HarmonyOS | HarmonyOS applications and containers | Pending |
 | Mini programs | Platform-specific mini program containers | Pending |

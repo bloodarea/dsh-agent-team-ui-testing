@@ -18,6 +18,8 @@ const bundle = readFileSync(new URL('../dist/client.js', import.meta.url), 'utf8
 
 const IMAGE_TOOLS = [
   'browser_screenshot', 'browser_vision_image', 'browser_vision_compare',
+  'android_screenshot', 'android_vision_image', 'android_vision_compare',
+  'android_vision_act', 'android_vision_check', 'android_evidence',
   'blender_capture', 'blender_job',
 ];
 

@@ -1,13 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { screenshotResult, evidenceAction } from './capture.js';
 import { performance } from 'node:perf_hooks';
 import { setImmediate } from 'node:timers/promises';
 import { AdapterError } from '../../core/errors.js';
-import { assertCompatibleMapping, createTransform } from '../../core/geometry.js';
+import { createTransform } from '../../core/geometry.js';
+import { executeVision } from './vision.js';
 import { createFrame } from '../../core/p0.js';
 import { computeFrameSampling } from '../../dynamic-t4.js';
+import { assertMotion, observeMotion } from './motion.js';
 import {
-  decodePngToRgbaAsync, diffImagesAsync, findInImageAsync, ratioVerdict,
-  validateDiffOptions, validatePixelRect, validateQuery, validateThresholds,
+  decodePngToRgbaAsync, validateDiffOptions, validatePixelRect,
 } from '../../vision-t3.js';
 
 const MI_B = 1024 * 1024;
@@ -47,12 +49,14 @@ function contextIdentity(context) {
   }
   return {
     workspaceKey, sessionId, targetId, generation,
+    actorSessionId: context.actorSessionId ?? sessionId,
     configRevision: Number.isSafeInteger(configRevision) ? configRevision : 0,
   };
 }
 
 function sameOwner(left, right) {
-  return left.workspaceKey === right.workspaceKey && left.sessionId === right.sessionId;
+  return left.workspaceKey === right.workspaceKey && left.sessionId === right.sessionId
+    && left.actorSessionId === right.actorSessionId;
 }
 
 function sameTarget(left, right) {
@@ -211,8 +215,9 @@ function haltMotion(session, reason) {
   session.controller.abort(error('CAPABILITY_UNAVAILABLE', 'Android motion sampling stopped', { reason }));
 }
 
-export function createAndroidVisual() {
+export function createAndroidVisual({ configDirectory } = {}) {
   const frames = new Map();
+  const baselines = new Map();
   const sessions = new Map();
   const captures = new Set();
   let frameBytes = 0;
@@ -289,13 +294,15 @@ export function createAndroidVisual() {
       });
       const latencyMs = Number.isFinite(result.latencyMs) && result.latencyMs >= 0
         ? result.latencyMs : endMonoMs - beginMonoMs;
-      return consume({ frame, beginMonoMs, endMonoMs, latencyMs });
+      const identified = { ...frame, rotation: result.rotation ?? null, activity: result.activity ?? null,
+        package: result.package ?? null };
+      return await consume({ frame: identified, image, signal, beginMonoMs, endMonoMs, latencyMs });
     } finally {
       captures.delete(ticket);
     }
   }
 
-  function startMotion(scope, args, signal, capture) {
+  function startMotion(scope, args, signal, capture, emit) {
     const config = motionConfig(args);
     if (typeof capture !== 'function') throw error('CAPABILITY_UNAVAILABLE', 'Android screenshot source is unavailable');
     const active = [...sessions.values()].filter((session) => session.finishedAt === null);
@@ -369,6 +376,8 @@ export function createAndroidVisual() {
             beginMonoMs: captured.beginMonoMs - session.beginMs,
             receivedMonoMs: captured.endMonoMs - session.beginMs,
           });
+          emit?.('motion.frame', { motionSessionId: session.id, frameId: frame.frameId, seq,
+            receivedAt: frame.receivedAt, latencyMs: captured.latencyMs, geometryVersion: frame.mapping.geometryVersion });
           if (session.samples.length >= config.maxFrames) haltMotion(session, 'max-frames');
         });
       } catch (cause) {
@@ -404,7 +413,7 @@ export function createAndroidVisual() {
     return [...sessions.values()].findLast((session) => sameOwner(session.scope, scope) && sameTarget(session.scope, scope));
   }
 
-  async function analyzeMotion(session, args, signal) {
+  async function analyzeMotion(session, args, signal, action) {
     const snapshot = motionSnapshot(session, frames);
     if (args.window !== undefined && (!args.window || typeof args.window !== 'object' || Array.isArray(args.window))) {
       throw error('INVALID_ARGUMENT', 'window must contain fromMs and toMs');
@@ -414,6 +423,11 @@ export function createAndroidVisual() {
     const { threshold } = validate('threshold', () => validateDiffOptions({ threshold: args.threshold === undefined ? 0 : args.threshold }));
     const freezeMs = integer(args.freezeMs, 'freezeMs', 1, 30000, 1000);
     const selected = snapshot.frames.filter((frame) => frame.receivedMonoMs >= fromMs && frame.receivedMonoMs <= toMs);
+    if (action === 'motion.observe') return observeMotion(snapshot, selected, args, { decode, imageRegion, frames, signal });
+    if (args.assertions !== undefined) return assertMotion(snapshot, selected, args, {
+      decode, frames, signal, imageRegion, motionDifference, measured: computeFrameSampling(sampleTimes(selected)),
+    });
+    if (args.referenceRegion) throw error('INVALID_ARGUMENT', 'referenceRegion requires a freeze assertion');
     const retained = new Map(selected.map(({ frameId }) => [frameId, frames.get(frameId)?.frame]));
     const measured = computeFrameSampling(sampleTimes(selected), {
       assertionWindowMs: freezeMs / 2,
@@ -502,78 +516,52 @@ export function createAndroidVisual() {
     };
   }
 
-  async function execute(action, args = {}, context = {}, capture) {
+  async function execute(action, args = {}, context = {}, capture, env = {}) {
     if (disposed) throw error('CAPABILITY_UNAVAILABLE', 'Android visual store is disposed');
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw error('INVALID_ARGUMENT', 'Android visual arguments must be an object');
     const { signal: callerSignal } = context;
     callerSignal?.throwIfAborted();
     const scope = contextIdentity(context);
     prune();
+    if (action.startsWith('evidence.')) return evidenceAction(configDirectory, context, action, args);
     if (action === 'screenshot') {
-      return takeCapture(scope, callerSignal, capture, action, ({ frame, latencyMs }) => {
+      return takeCapture(scope, callerSignal, capture, action, async ({ frame, image, signal, latencyMs }) => {
+        const result = await screenshotResult({ ...captureMetadata(frame), latencyMs }, frame.encoded.bytes,
+          image, args, env.tab, configDirectory, { ...context, signal });
+        signal.throwIfAborted();
         storeFrame(scope, frame);
-        return { ...captureMetadata(frame), latencyMs, png: Buffer.from(frame.encoded.bytes) };
+        return result;
       });
     }
-    if (action === 'motion.start') return startMotion(scope, args, callerSignal, capture);
+    if (action === 'motion.start') return startMotion(scope, args, callerSignal, capture, env?.emit);
     if (action === 'motion.status' || action === 'motion.stop') {
       const session = readMotion(args, scope);
       if (!session) return { state: 'idle', motionSessionId: null };
       if (action === 'motion.stop') haltMotion(session, 'requested');
       return motionSnapshot(session, frames);
     }
-    if (!['vision.find', 'vision.compare', 'motion.analyze'].includes(action)) {
+    if (!['vision.find', 'vision.compare', 'vision.image', 'vision.check', 'vision.baseline', 'vision.act', 'motion.analyze', 'motion.observe'].includes(action)) {
       throw error('CAPABILITY_UNSUPPORTED', `Unknown Android visual operation ${action}`);
     }
     if (analysis) throw error('BUSY', 'Android image analysis is already running');
     analysis = { scope, controller: new AbortController() };
     const signal = callerSignal ? AbortSignal.any([callerSignal, analysis.controller.signal]) : analysis.controller.signal;
     try {
-      if (action === 'motion.analyze') {
+      if (action === 'motion.analyze' || action === 'motion.observe') {
         const session = readMotion(args, scope);
         if (!session) throw error('EVIDENCE_INCOMPLETE', 'Android motion session is unavailable');
-        return await analyzeMotion(session, args, signal);
+        return await analyzeMotion(session, args, signal, action);
       }
-      if (action === 'vision.find') {
-        const { frame } = readScoped(frames, args.frameId, scope, 'frame');
-        const metadata = captureMetadata(frame);
-        const region = imageRegion(args.region, metadata.width, metadata.height);
-        const query = validate('color', () => validateQuery({
-          method: 'color', color: args.color,
-          ...(args.tolerance === undefined ? {} : { tolerance: args.tolerance }),
-          ...(args.minArea === undefined ? {} : { minArea: args.minArea }),
-          ...(args.maxResults === undefined ? {} : { maxResults: args.maxResults }),
-        }));
-        const decoded = await decode(frame.encoded.bytes, signal);
-        const result = await runVision(() => findInImageAsync(decoded, query, { roi: region, signal }), signal);
-        signal?.throwIfAborted();
-        return { frame: metadata, region, coordinateSpace: 'image-px', query, ...result };
-      }
-      const { frame: before } = readScoped(frames, args.beforeFrameId, scope, 'frame');
-      const { frame: after } = readScoped(frames, args.afterFrameId, scope, 'frame');
-      assertCompatibleMapping(before.mapping, after.mapping);
-      const left = captureMetadata(before);
-      const right = captureMetadata(after);
-      if (differenceGeometry(left, right)) {
-        throw error('GENERATION_MISMATCH', 'Android frame dimensions or mapping changed', { reason: 'mapping-incompatible' });
-      }
-      const region = imageRegion(args.region, left.width, left.height);
-      const options = validate('threshold', () => validateDiffOptions(args.threshold === undefined ? {} : { threshold: args.threshold }));
-      const thresholds = validate('thresholds', () => validateThresholds({
-        ...(args.warnRatio === undefined ? {} : { warnRatio: args.warnRatio }),
-        ...(args.failRatio === undefined ? {} : { failRatio: args.failRatio }),
-      }));
-      const decodedBefore = await decode(before.encoded.bytes, signal);
-      const decodedAfter = await decode(after.encoded.bytes, signal);
-      const { metrics, regions, regionCount, regionsTruncated } = await runVision(
-        () => diffImagesAsync(decodedBefore, decodedAfter, { region, options, signal }), signal,
-      );
-      signal?.throwIfAborted();
-      return {
-        before: left, after: right, region, coordinateSpace: 'image-px', options, thresholds,
-        algorithm: 'yiq-v1', metrics, regions, regionCount, regionsTruncated,
-        verdict: ratioVerdict(metrics.diffRatio, thresholds),
-      };
+      return await runVision(() => executeVision(action, args, {
+        ...env, signal, imageRegion, captureMetadata, validate, error, baselines,
+        owner: JSON.stringify([scope.workspaceKey, scope.sessionId, scope.targetId, scope.generation, context.actorSessionId]),
+        scope, decode: frame => decode(frame.encoded.bytes, signal),
+        readFrame: id => readScoped(frames, id, scope, 'frame').frame,
+        liveFrame: source => takeCapture(scope, signal, source, action, ({ frame }) => {
+          storeFrame(scope, frame);
+          return frame;
+        }),
+      }), signal);
     } finally {
       analysis = null;
     }
@@ -581,6 +569,7 @@ export function createAndroidVisual() {
 
   function drop(targetId, generation) {
     const matches = (scope) => scope.targetId === targetId && (generation === undefined || scope.generation === generation);
+    for (const [id, entry] of baselines) if (matches(entry.scope)) baselines.delete(id);
     if (analysis && matches(analysis.scope)) analysis.controller.abort(error('TARGET_GONE', 'Android analysis target closed'));
     for (const ticket of captures) {
       if (matches(ticket.scope)) ticket.controller.abort(error('TARGET_GONE', 'Android capture target closed'));
@@ -601,6 +590,7 @@ export function createAndroidVisual() {
     for (const ticket of captures) ticket.controller.abort(error('CAPABILITY_UNAVAILABLE', 'Android visual store is disposed'));
     for (const session of sessions.values()) haltMotion(session, 'disposed');
     sessions.clear();
+    baselines.clear();
     frames.clear();
     frameBytes = 0;
   }

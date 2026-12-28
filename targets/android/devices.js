@@ -154,7 +154,13 @@ function findLive(live, expected) {
   const direct = live.find((entry) => aliasesOf(entry).some((alias) => endpointKey(alias) === endpoint));
   if (direct) return direct;
   const related = live.filter((entry) => sharesEndpoint(entry, expected));
-  return related.length === 1 ? related[0] : undefined;
+  if (related.length === 1) return related[0];
+  // A saved endpoint (for example 127.0.0.1:16384) can disappear after an ADB
+  // server restart while the same emulator remains reachable by another ADB
+  // serial. The per-boot physical identity survives that transport change.
+  const physical = expected.physicalId
+    ? live.filter((entry) => entry.physicalId === expected.physicalId) : [];
+  return physical.length === 1 ? physical[0] : undefined;
 }
 
 function physicalFrom(identity) {
@@ -184,7 +190,7 @@ function applySaved(profile, device) {
     endpoint: profile.endpoint,
     serial: device?.serial || profile.endpoint,
     transportId: device?.transportId ?? null,
-    physicalId: device?.physicalId ?? null,
+    physicalId: device?.physicalId ?? profile.physicalId ?? null,
     channel: profile.channel,
     auth: device?.auth ?? 'offline',
     miuiBlocked: device?.miuiBlocked ?? profile.miuiBlocked ?? false,
@@ -226,8 +232,8 @@ export function createAndroidDevices({ adb, dir }) {
     try {
       const saved = JSON.parse(await readFile(file, 'utf8'));
       if (saved.version !== 1 || !Array.isArray(saved.profiles)) throw new Error('Invalid Android profiles');
-      return saved.profiles.map(({ id, name, endpoint, mode, channel, version, miuiBlocked, aliases }) => ({
-        id, name, endpoint, mode, channel, version, miuiBlocked, aliases,
+      return saved.profiles.map(({ id, name, endpoint, mode, channel, version, miuiBlocked, physicalId, aliases }) => ({
+        id, name, endpoint, mode, channel, version, miuiBlocked, physicalId: physicalId ?? null, aliases,
       }));
     } catch (error) {
       if (error.code === 'ENOENT') return [];
@@ -400,28 +406,82 @@ export function createAndroidDevices({ adb, dir }) {
     return { profile, previous, device };
   }
 
-  async function verify(device, signal, parallel = false) {
+  function refreshed(device, live) {
+    return {
+      ...device,
+      serial: live.serial,
+      transportId: live.transportId,
+      transport: live.transport,
+      mode: live.mode,
+      version: live.version || device.version || '',
+      miuiBlocked: live.miuiBlocked ?? device.miuiBlocked ?? false,
+      physicalId: live.physicalId,
+      auth: live.auth,
+      aliases: [...new Set([...aliasesOf(device), ...aliasesOf(live)].map(endpointKey))],
+    };
+  }
+
+  async function remember(scope, device, signal) {
+    if (!device?.id || !device?.aliases?.length) return;
+    await updateProfiles(scope, signal, (profiles) => {
+      const current = profiles.find((entry) => entry.id === device.id);
+      if (!current) return { profiles, result: null };
+      const aliases = [...new Set([...aliasesOf(current), ...aliasesOf(device)].map(endpointKey))];
+      const physicalId = device.physicalId ?? current.physicalId ?? null;
+      if (current.physicalId === physicalId && current.aliases.length === aliases.length
+        && aliases.every((alias) => current.aliases.includes(alias))) {
+        return { profiles, result: current };
+      }
+      const next = { ...current, aliases, physicalId };
+      return { profiles: profiles.map((entry) => entry.id === current.id ? next : entry), result: next };
+    });
+  }
+
+  async function verify(device, signal, _parallel = false) {
     checkpoint(signal);
     if (!device || typeof device.serial !== 'string' || !device.transportId || !device.physicalId) {
       throw new AndroidError('ANDROID_DEVICE_IDENTITY_UNAVAILABLE', '无法验证 Android 设备连接身份。', 409);
     }
     const changed = () => new AndroidError('ANDROID_DEVICE_CHANGED', 'Android 设备连接已变化，请重新连接。', 409);
-    const readIdentity = async () => adb.shell(device.serial, ['sh', '-c', IDENTITY_SCRIPT], {
-      transportId: device.transportId, signal, timeoutMs: 1800, maxBytes: 2048,
+    const readIdentity = async (row = device) => adb.shell(row.serial, ['sh', '-c', IDENTITY_SCRIPT], {
+      transportId: row.transportId, signal, timeoutMs: 1800, maxBytes: 2048,
     });
-    const pending = parallel ? readIdentity().catch(() => '') : null;
-    const current = (await rows(signal)).find((row) => row.serial === device.serial && row.transportId === String(device.transportId));
-    if (!current) throw changed();
-    if (current.auth !== 'authorized') throw stateError(current.auth);
-    let bootId;
-    try {
-      bootId = await (pending ?? readIdentity());
-    } catch (error) {
-      checkpoint(signal);
+    const listed = await rows(signal);
+    const exact = listed.find((row) => row.serial === device.serial && row.transportId === String(device.transportId));
+    if (exact) {
+      if (exact.auth !== 'authorized') throw stateError(exact.auth);
+      let bootId;
+      try {
+        bootId = await readIdentity();
+      } catch (error) {
+        checkpoint(signal);
+        throw changed();
+      }
+      if (physicalFrom(bootId.trim()) !== device.physicalId) throw changed();
+      return device;
+    }
+    // Prefer a new transport incarnation of the same ADB serial. If that serial
+    // now belongs to a different boot, fail rather than selecting another alias.
+    const sameSerial = listed.filter((row) => row.serial === device.serial);
+    if (sameSerial.length) {
+      if (!sameSerial.some((row) => row.auth === 'authorized')) throw stateError(sameSerial[0].auth);
+      for (const row of sameSerial) {
+        if (row.auth !== 'authorized') continue;
+        let live;
+        try { live = await inspect(row, signal); } catch (error) { checkpoint(signal); continue; }
+        if (live.physicalId === device.physicalId) return refreshed(device, live);
+      }
       throw changed();
     }
-    if (physicalFrom(bootId.trim()) !== device.physicalId) throw changed();
-    return device;
+    // The saved endpoint may vanish when adbd or the host ADB server restarts.
+    // Rebind only after proving it is the same per-boot physical device.
+    for (const row of listed) {
+      if (row.auth !== 'authorized') continue;
+      let live;
+      try { live = await inspect(row, signal); } catch (error) { checkpoint(signal); continue; }
+      if (live.physicalId === device.physicalId) return refreshed(device, live);
+    }
+    throw changed();
   }
 
   async function connect(scope, args = {}, signal) {
@@ -452,8 +512,9 @@ export function createAndroidDevices({ adb, dir }) {
     const state = await adb.run([...selector, 'get-state'], { signal, timeoutMs: 2500, maxBytes: 2048 });
     if (state.toString('utf8').trim() !== 'device') throw stateError('offline');
     const observed = { ...live, ...profile, name: profile.name || live.name, transport: TRANSPORT[profile.mode] };
-    return { device: previous ? applySaved({ ...previous, ...profile }, live) : observed,
-      latencyMs: Math.max(0, Math.round(performance.now() - start)) };
+    const connected = previous ? applySaved({ ...previous, ...profile }, live) : observed;
+    if (previous) await remember(scope, connected, signal);
+    return { device: connected, latencyMs: Math.max(0, Math.round(performance.now() - start)) };
   }
 
   async function save(scope, args = {}, signal) {
@@ -467,6 +528,7 @@ export function createAndroidDevices({ adb, dir }) {
         ...profile,
         name: profile.name || existing?.name || device?.name || profile.endpoint,
         version: device?.version || existing?.version || '',
+        physicalId: device?.physicalId ?? existing?.physicalId ?? null,
         miuiBlocked: device?.miuiBlocked ?? existing?.miuiBlocked ?? false,
         aliases,
       };
@@ -486,7 +548,7 @@ export function createAndroidDevices({ adb, dir }) {
   }
 
   return {
-    list, scan, test: connect, save, remove, connect, verify,
+    list, scan, test: connect, save, remove, connect, verify, remember,
     async channel(scope, args = {}, signal) {
       if (args.channel === undefined && args.profile?.channel === undefined) invalid('请指定 Android 控制通道。');
       return save(scope, args, signal);

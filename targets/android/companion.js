@@ -155,5 +155,20 @@ export function createAndroidCompanion({ adb }) {
     return describe(await call(device, options, user, 'status'));
   }
 
-  return { fixture, input, inspect };
+  async function edit(device, { kind, text, expectedPackage }, { signal } = {}) {
+    const needsText = ['unicode', 'replace'].includes(kind);
+    if (!['unicode', 'replace', 'clear', 'submit'].includes(kind) || (needsText &&
+        (typeof text !== 'string' || !text || Array.from(text).length > 512 || text.includes('\0')))) {
+      throw new AndroidError('ANDROID_INVALID_ARGUMENT', '测试输入法需要 1 到 512 字符。');
+    }
+    const options = adbTarget(device, signal);
+    const user = await requireInstalled(device, options);
+    const extras = ['--extra', `target:s:${expectedPackage}`];
+    if (needsText) extras.push('--extra', `data:s:${Buffer.from(text).toString('base64url')}`);
+    const { status } = await call(device, options, user, kind, extras);
+    if (status !== 'completed') throw new AndroidError('ANDROID_IME_UNAVAILABLE', '请选用新版 DSH Experiment IME 并聚焦目标应用中的可编辑控件。', 409);
+    return { kind, channel: 'experiment-ime', dispatched: true };
+  }
+
+  return { fixture, input, inspect, edit };
 }

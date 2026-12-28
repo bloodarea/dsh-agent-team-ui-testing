@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
 import { ANDROID_DISCOVERY_TOOLS, ANDROID_TOOL_GROUPS, createToolDisclosure } from '../../integration/tool-disclosure.js';
 import { executeAndroidStructure } from '../../targets/android/structure.js';
-import { createAndroidTools } from '../../targets/android/tools.js';
+import { createAndroidTools, PAGE_ACTIONS } from '../../targets/android/tools.js';
 
 test('Android discovery is additive, dependency-aware, and scoped to the Agent and active environment', () => {
   const admitted = new Set(['environment_switch', ...ANDROID_DISCOVERY_TOOLS,
@@ -24,6 +24,49 @@ test('Android discovery is additive, dependency-aware, and scoped to the Agent a
   environment = 'web';
   assert.equal(disclosure.disclosed(first, 'android_tools'), false);
   assert.equal(disclosure.disclosed(first, 'browser_tools'), true);
+});
+
+test('Optional group dependencies gate catalog availability, activation and disclosed tools', () => {
+  const admitted = new Set(['environment_switch', ...ANDROID_DISCOVERY_TOOLS,
+    ...Object.values(ANDROID_TOOL_GROUPS).flatMap(group => group.tools)]);
+  let nativeReady = false;
+  const dependency = () => nativeReady
+    ? { available: true }
+    : { available: false, reason: 'Frida 可选依赖未就绪：Host Python 缺少 frida',
+      missing: ['host-python-frida'], next: '请用户安装 frida 或提供 frida-server' };
+  const disclosure = createToolDisclosure({
+    snapshotForAgent: () => ({ environment: 'android' }),
+    environmentAdmitted: (_, name) => admitted.has(name),
+    scopeVisible: (_, name) => admitted.has(name),
+    groupAvailability: (id) => id === 'native' ? dependency() : { available: true },
+    ErrorClass: class extends Error {
+      constructor(code, message, details) { super(message); this.code = code; this.details = details; }
+    },
+  });
+  const agent = { id: 'lead' };
+  let status = disclosure.status(agent);
+  let native = status.catalog.find(group => group.id === 'native');
+  assert.equal(native.available, false);
+  assert.match(native.reason, /Frida/);
+  assert.deepEqual(native.missing, ['host-python-frida']);
+  assert.equal(status.nextRequestTools.includes('android_memory_search'), false);
+  assert.throws(() => disclosure.execute({ action: 'activate', groups: ['native'] }, agent),
+    error => error.code === 'TOOL_DISCLOSURE_UNAVAILABLE' && /Frida/.test(error.message)
+      && error.details?.missing?.[0] === 'host-python-frida');
+  disclosure.execute({ action: 'activate', groups: ['p0'] }, agent);
+  status = disclosure.status(agent);
+  assert.equal(status.nextRequestTools.includes('android_memory_search'), false);
+  nativeReady = true;
+  status = disclosure.status(agent);
+  native = status.catalog.find(group => group.id === 'native');
+  assert.equal(native.available, true);
+  assert.equal('reason' in native, false);
+  assert.equal(disclosure.execute({ action: 'activate', groups: ['native'] }, agent).selected.includes('native'), true);
+  assert.equal(disclosure.disclosed(agent, 'android_memory_search'), true);
+  nativeReady = false;
+  status = disclosure.status(agent);
+  assert.equal(status.nextRequestTools.includes('android_memory_search'), false);
+  assert.equal(disclosure.disclosed(agent, 'android_memory_search'), false);
 });
 
 test('Android definitions match disclosure and reject fields from other actions before dispatch', async () => {
@@ -61,6 +104,38 @@ test('Android definitions match disclosure and reject fields from other actions 
   await execute('android_input', { kind: 'swipe', x: 1, y: 2, x2: 3, y2: 4, frameWidth: 10, frameHeight: 20 });
   assert.equal(calls.at(-1).action, 'input');
   assert.equal(calls.at(-1).args.kind, 'swipe');
+});
+
+test('extended Android actions preserve write gates, action variants and image delivery', async () => {
+  const calls = [];
+  const { definitions, operations } = createAndroidTools({
+    invoke(action, args) {
+      calls.push([action, args]);
+      return action === 'evidence.read' ? { png: Buffer.from([1]), format: 'jpeg' } : { ok: true };
+    },
+    deliverCapture: ({ format }) => ({ attachment: { id: format } }),
+  });
+  const tools = Object.fromEntries(definitions.map(tool => [tool.name, tool]));
+  for (const [group, { tools: names }] of Object.entries(ANDROID_TOOL_GROUPS)) {
+    for (const name of names) assert.equal(operations[name].capability, `android.${group}`);
+  }
+  for (const write of ['http.restore', 'vision.act', 'structure.fill', 'gesture.multi', 'sdk.runtime.set',
+    'screen.display.apply', 'diag.trace.perfetto', 'annotation.write', 'motion.start']) assert.ok(PAGE_ACTIONS.has(write), write);
+  assert.equal(PAGE_ACTIONS.has('dynamic.correlate'), false);
+  const clear = { action: 'clear', expectedRevision: 0, geometryVersion: 1, leaseId: 'own' };
+  await tools.android_annotation.execute(clear);
+  assert.deepEqual(calls.at(-1), ['annotation.write', clear]);
+  await tools.android_tabs.execute({ action: 'select', tabId: 'a', readOnly: true });
+  assert.deepEqual(calls.at(-1), ['tab.select', { tabId: 'a', readOnly: true }]);
+  await tools.android_devices.execute({ action: 'wait', timeoutMs: 120000 });
+  await assert.rejects(tools.android_devices.execute({ action: 'wait', timeoutMs: 120001 }), { code: 'INVALID_ARGUMENT' });
+  await tools.android_dynamic_correlate.execute({ traceId: 'trace' });
+  assert.deepEqual(calls.at(-1), ['dynamic.correlate', { traceId: 'trace' }]);
+  assert.match(tools.android_vision_check.parameters.properties.tolerance.description, /32767/);
+  await assert.rejects(tools.android_vision_check.execute({ action: 'color', frameId: 'a', color: [1, 2, 3], tolerance: 256 }),
+    { code: 'INVALID_ARGUMENT' });
+  const value = await tools.android_evidence.execute({ action: 'read', path: 'capture.jpg' });
+  assert.deepEqual(tools.android_evidence.output.render({}, value)[0], { type: 'image', attachment: { id: 'jpeg' } });
 });
 
 const resourceId = 'org.dsh.android.companion:id/control';

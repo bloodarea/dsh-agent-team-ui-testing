@@ -65,15 +65,33 @@ export const ANDROID_DISCOVERY_TOOLS = Object.freeze(['android_tools', 'android_
 export const ANDROID_TOOL_GROUPS = Object.freeze(Object.fromEntries(Object.entries({
   p0: { description: '设备、标签、截图、视图、标注、控制和网络观测', requires: [], tools: [
     'android_tabs', 'android_devices', 'android_screenshot', 'android_display', 'android_annotation', 'android_control', 'android_network',
+    'android_evidence', 'android_display_control',
   ] },
   t1: { description: '设备状态、原生输入、应用与路由、测试环境设置、日志', requires: [], tools: [
     'android_state', 'android_status', 'android_input', 'android_routes', 'android_navigate', 'android_app', 'android_theme', 'android_proxy', 'android_fixture', 'android_logcat',
+    'android_gesture', 'android_ime', 'android_layout',
   ] },
   t2: { description: '结构树、节点定位及输入、条件等待', requires: [], tools: [
     'android_tree', 'android_node_state', 'android_tap', 'android_type', 'android_scroll', 'android_wait_for',
+    'android_fill_form', 'android_scroll_until',
   ] },
-  t3: { description: '截图内像素定位与差异比较', requires: ['p0'], tools: ['android_vision_find', 'android_vision_compare'] },
-  t4: { description: '有界动态采帧及帧序列分析', requires: [], tools: ['android_motion_session', 'android_motion_analyze'] },
+  t3: { description: '图片处理、定位、操作与回归检查', requires: ['p0'], tools: ['android_vision_find', 'android_vision_compare',
+    'android_vision_image', 'android_vision_act', 'android_vision_baseline', 'android_vision_check'] },
+  t4: { description: '动态采帧、回看、动画与关联分析', requires: [], tools: ['android_motion_session', 'android_motion_analyze',
+    'android_motion_observe', 'android_motion_control', 'android_dynamic_correlate'] },
+  network: { description: '应用请求与响应证据、订阅和测试控制', requires: [], tools: ['android_network_session',
+    'android_network_events', 'android_network_detail', 'android_network_trace', 'android_network_control', 'android_network_evidence', 'android_network_subscribe'] },
+  memory: { description: '内存采样、快照与堆引用分析', requires: [], tools: ['android_memory_session', 'android_memory_snapshot',
+    'android_memory_compare', 'android_memory_analyze', 'android_heap_analyze'] },
+  runtime: { description: '应用测试接口、控件树与预声明插桩点', requires: [], tools: ['android_runtime_capabilities',
+    'android_runtime', 'android_instrumentation', 'android_runtime_tree'] },
+  resource: { description: '应用资源、依赖与生命周期', requires: [], tools: ['android_resource'] },
+  trace: { description: '应用、进程、窗口、崩溃、日志及系统追踪', requires: [], tools: ['android_app_info', 'android_process',
+    'android_window', 'android_activity', 'android_crash', 'android_logcat_session', 'android_environment', 'android_trace_session', 'android_trace_query'] },
+  performance: { description: '性能与渲染帧耗时', requires: [], tools: ['android_performance', 'android_frame_stats'] },
+  native: { description: '进程级数值、指针、冻结、Hook、注入与补丁（Frida）', requires: ['p0'], tools: [
+    'android_memory_search', 'android_memory_rw', 'android_pointer_chain', 'android_memory_freeze',
+    'android_hook_intercept', 'android_code_inject', 'android_code_patch'] },
 }).map(([id, { description, requires, tools }]) => [id, Object.freeze({
   description, requires: Object.freeze(requires), tools: Object.freeze(tools),
 })])));
@@ -89,10 +107,19 @@ const discoveryFor = (snapshot) => {
 };
 const objectAgent = (agent) => agent !== null && typeof agent === 'object';
 
-export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, scopeVisible, ErrorClass = Error }) {
+export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, scopeVisible, groupAvailability, ErrorClass = Error }) {
   let states = new WeakMap();
   const tracked = new Set();
   const fail = (code, message, details = {}) => { throw new ErrorClass(code, message, details); };
+
+  function groupState(id, agent, snapshot) {
+    let raw = null;
+    try { raw = typeof groupAvailability === 'function' ? groupAvailability(id, agent, snapshot) : null; }
+    catch { raw = null; }
+    if (raw === false) return { available: false, reason: '依赖未就绪' };
+    if (raw && typeof raw === 'object') return { ...raw, available: raw.available !== false };
+    return { available: true };
+  }
 
   function fingerprint(agent) {
     const snapshot = snapshotForAgent(agent);
@@ -122,10 +149,13 @@ export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, sc
     return state;
   }
 
-  function selectedTools(state, snapshot) {
+  function selectedTools(state, snapshot, agent) {
     const catalog = catalogFor(snapshot);
     const tools = new Set([...discoveryFor(snapshot), ENVIRONMENT_SWITCH_TOOL]);
-    for (const id of state?.selected ?? []) for (const name of catalog[id]?.tools ?? []) tools.add(name);
+    for (const id of state?.selected ?? []) {
+      if (groupState(id, agent, snapshot).available === false) continue;
+      for (const name of catalog[id]?.tools ?? []) tools.add(name);
+    }
     return tools;
   }
 
@@ -140,7 +170,8 @@ export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, sc
     if (ANDROID_DISCOVERY_TOOLS.includes(name)) return snapshot.environment === 'android';
     const catalog = catalogFor(snapshot);
     return Object.entries(catalog).some(([id, group]) => group.tools.includes(name)
-      && stateOf(agent)?.selected.has(id) === true);
+      && stateOf(agent)?.selected.has(id) === true
+      && groupState(id, agent, snapshot).available !== false);
   }
 
   function status(agent) {
@@ -148,14 +179,23 @@ export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, sc
     const snapshot = snapshotForAgent(agent);
     const catalog = catalogFor(snapshot);
     const selected = Object.keys(catalog).filter((id) => state?.selected.has(id));
-    const wanted = selectedTools(state, snapshot);
+    const wanted = selectedTools(state, snapshot, agent);
     return {
       ok: true, environment: snapshot.environment, provider: snapshot.provider ?? null,
       selected,
-      catalog: Object.entries(catalog).map(([id, group]) => ({
-        id, description: group.description, requires: [...group.requires], count: group.tools.length,
-        available: group.tools.some((name) => environmentAdmitted(agent, name) && scopeVisible(agent, name)),
-      })),
+      catalog: Object.entries(catalog).map(([id, group]) => {
+        const dependency = groupState(id, agent, snapshot);
+        const admitted = group.tools.some((name) => environmentAdmitted(agent, name) && scopeVisible(agent, name));
+        const available = admitted && dependency.available !== false;
+        return {
+          id, description: group.description, requires: [...group.requires], count: group.tools.length, available,
+          ...(dependency.available === false ? {
+            reason: dependency.reason ?? '依赖未就绪',
+            missing: Array.isArray(dependency.missing) ? [...dependency.missing] : [],
+            next: dependency.next ?? null,
+          } : {}),
+        };
+      }),
       // These are presentation candidates, not a permission verdict or the frozen current step.
       nextRequestTools: [...wanted].filter((name) => environmentAdmitted(agent, name) && scopeVisible(agent, name)),
       effective: 'next-step', lifetime: 'agent-memory; reset on environment/provider/admission change, restore or plugin reload',
@@ -192,6 +232,12 @@ export function createToolDisclosure({ snapshotForAgent, environmentAdmitted, sc
       for (const id of requested) {
         if (!catalog[id].tools.some((name) => environmentAdmitted(agent, name) && scopeVisible(agent, name))) {
           fail('TOOL_DISCLOSURE_UNAVAILABLE', `能力组 ${id} 在当前环境或工具作用域不可用`, { group: id });
+        }
+        const dependency = groupState(id, agent, snapshot);
+        if (dependency.available === false) {
+          fail('TOOL_DISCLOSURE_UNAVAILABLE', `能力组 ${id} 当前不可用：${dependency.reason || '依赖未就绪'}`,
+            { group: id, reason: dependency.reason ?? null,
+              missing: Array.isArray(dependency.missing) ? [...dependency.missing] : [], next: dependency.next ?? null });
         }
       }
       const state = stateOf(agent);

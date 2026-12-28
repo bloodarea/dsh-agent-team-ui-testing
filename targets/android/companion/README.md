@@ -30,6 +30,10 @@ adb -s SERIAL shell content call --uri content://org.dsh.android.companion.bridg
 adb -s SERIAL shell am force-stop org.dsh.android.companion
 ```
 
+## 可选测试输入法
+
+Android 系统设置中手动启用并选择 **DSH Experiment IME** 后，可对当前聚焦的目标应用编辑器执行中文输入、替换、清空和显式提交。桥接入口仅接受普通 ADB shell UID 2000，校验编辑器包名，不读取原文。请使用测试数据，结束时恢复原输入法。详见[手势与中文输入](../../../docs/android/gesture.md)。
+
 ## 可选无障碍助手
 
 在设备的 Android 无障碍设置中，由用户主动启用 **DSH Experiment Gestures**。是否允许启用由 Android 和设备管理策略控制。服务仅在受控实验 Activity 持有焦点、实验区域可见、处于主显示器的单窗口模式时，接受 `secure` 或 `surface` 区域中的显式 tap / swipe。接口要求普通 ADB shell UID 2000，调用方不能指定应用、窗口或授权动作。

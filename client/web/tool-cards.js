@@ -1,7 +1,8 @@
 /* ----------------------------------------------------------------------------------------------------
      * 出图工具在会话里的卡片。
      *
-     * `browser_screenshot` / `browser_vision_*` / `blender_capture` 把 PNG 作为 `image`
+     * `browser_screenshot` / `browser_vision_*` / `android_screenshot` / Android 视觉与证据工具 /
+     * `blender_capture` 把 PNG 作为 `image`
      * 内容块放进工具结果（附件由 Host 的附件服务落盘），但 DSH 的通用工具行只会把
      * image 块交给 `formatResultImage` 渲染成一行“文件名 (宽×高，字节)”文字，真正出
      * 缩略图的只有 `read_image`——它独占注册 `tool.call.toolview` 的 `read_image` 键，
@@ -19,6 +20,13 @@
       browser_screenshot: '截图',
       browser_vision_image: '静态视觉',
       browser_vision_compare: '像素差异',
+      // Android 侧：截图、视觉派生图/点击后截图和证据回读都可能带 image 块。
+      android_screenshot: '截图',
+      android_vision_image: '静态视觉',
+      android_vision_compare: '像素差异',
+      android_vision_act: '操作后截图',
+      android_vision_check: '视觉检查',
+      android_evidence: '证据',
       // Blender 侧：采集直接出图；任务结果（如异步渲染）取回时也出图，其余动作没有图。
       blender_capture: '采集',
       blender_job: 'Blender 任务',
@@ -72,9 +80,12 @@
         // Web 采集把尺寸放在 capture.png/viewport，Blender 采集放在 data（或在 data.result 上）。
         const data = parsed.data && typeof parsed.data === 'object' ? parsed.data : {};
         const capture = data.result && typeof data.result === 'object' ? data.result : data;
-        const bytes = Number(parsed.bytes ?? capture.bytes);
-        const width = Number(parsed.capture?.png?.width ?? parsed.viewport?.width ?? capture.width);
-        const height = Number(parsed.capture?.png?.height ?? parsed.viewport?.height ?? capture.height);
+        const bytes = Number(parsed.bytes ?? parsed.capture?.bytes ?? capture.bytes
+          ?? parsed.after?.bytes ?? parsed.before?.bytes);
+        const width = Number(parsed.capture?.png?.width ?? parsed.viewport?.width ?? capture.width
+          ?? parsed.width ?? parsed.capture?.width ?? parsed.after?.width ?? parsed.before?.width);
+        const height = Number(parsed.capture?.png?.height ?? parsed.viewport?.height ?? capture.height
+          ?? parsed.height ?? parsed.capture?.height ?? parsed.after?.height ?? parsed.before?.height);
         const size = Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
           ? `${width}×${height}` : null;
         const volume = Number.isFinite(bytes) && bytes > 0 ? formatByteSize(bytes) : null;

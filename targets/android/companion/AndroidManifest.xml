@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.dsh.android.companion" android:versionCode="1" android:versionName="1.0">
+    package="org.dsh.android.companion" android:versionCode="2" android:versionName="1.1">
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
@@ -10,6 +10,11 @@
             android:permission="android.permission.DUMP" android:launchMode="singleTop" />
         <provider android:name=".ShellBridge" android:authorities="org.dsh.android.companion.bridge"
             android:exported="true" android:permission="android.permission.DUMP" />
+        <service android:name=".ExperimentIme" android:exported="true"
+            android:label="DSH Experiment IME" android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/ime" />
+        </service>
         <service android:name=".ExperimentGestures" android:exported="true"
             android:label="DSH Experiment Gestures" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

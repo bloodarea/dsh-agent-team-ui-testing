@@ -1,3 +1,9 @@
+      function annotTimedSignal(base, ms) {
+        if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') return base;
+        const timeout = AbortSignal.timeout(ms);
+        return typeof AbortSignal.any === 'function' ? AbortSignal.any([base, timeout]) : base;
+      }
+
       function changeFit(checked) {
         if (annotRef.current.on) return; // size-bar controls are disabled in annotation mode
         fitRef.current = checked;
@@ -86,13 +92,14 @@
             entry.pending = null;
             try {
               const accepted = await androidBackend.request('annotation.write', { ...entry.identity, shapes,
-                expectedRevision: entry.revision }, entry.signal);
+                expectedRevision: entry.revision }, annotTimedSignal(entry.signal, 10000));
               entry.revision = accepted.revision;
+              setAnnotShotNotice('');
             } catch (error) {
               if (entry.signal.aborted) return;
               entry.pending = null;
               entry.revision = -1;
-              setAnnotShotNotice(error.message || 'Android 标注同步失败');
+              setAnnotShotNotice(error.name === 'TimeoutError' ? 'Android 标注写入超时，已自动重试' : (error.message || 'Android 标注同步失败'));
             }
           }
         }
@@ -103,34 +110,54 @@
         if (!androidView) return;
         const target = androidTarget;
         annotApplyImported([]);
-        if (!visible || !target || !Number.isInteger(target.geometryVersion)) return;
+        if (!visible || !target) return;
         const controller = new AbortController();
-        const { tabId, generation, geometryVersion } = target;
-        const entry = { identity: { tabId, generation, geometryVersion }, signal: controller.signal,
+        const { tabId, generation } = target;
+        const entry = { identity: { tabId, generation,
+          geometryVersion: Number.isInteger(target.geometryVersion) ? target.geometryVersion : null }, signal: controller.signal,
           revision: -1, loaded: false, writing: false, pending: null };
         androidAnnotationRef.current = entry;
         let timer;
+        let reading = false;
         async function read() {
-          if (entry.signal.aborted) return;
+          if (entry.signal.aborted || reading) return;
+          reading = true;
           try {
-            const doc = await androidBackend.request('annotation.read', { tabId, generation }, entry.signal);
-            if (!entry.signal.aborted && doc.geometryVersion === geometryVersion && !entry.writing
+            const doc = await androidBackend.request('annotation.read', { tabId, generation }, annotTimedSignal(entry.signal, 8000));
+            // The server document is the authority for annotation geometry. A frame header may be
+            // missing or one frame behind; requiring exact target equality used to leave the
+            // annotation layer permanently hidden and the annotate button disabled. Adopt the
+            // document's version, while still refusing to import during an active local edit.
+            if (!entry.signal.aborted && Number.isInteger(doc.geometryVersion) && !entry.writing
               && !annotMoveRef.current.active && !annotGestureRef.current.active && !annotEditRef.current.active
               && doc.revision > entry.revision) {
+              entry.identity.geometryVersion = doc.geometryVersion;
               entry.revision = doc.revision;
               entry.loaded = true;
               annotApplyImported(doc.shapes);
+              setAnnotShotNotice('');
+            } else if (!entry.signal.aborted && !Number.isInteger(doc.geometryVersion) && !entry.loaded) {
+              setAnnotShotNotice('Android 标注文档缺少几何版本，无法加载标注');
             }
           } catch (error) {
-            if (!entry.signal.aborted && !entry.loaded) setAnnotShotNotice(error.message || '无法读取 Android 标注');
+            if (!entry.signal.aborted) {
+              setAnnotShotNotice(error.name === 'TimeoutError' ? '读取 Android 标注超时，已自动重试' : (error.message || '无法读取 Android 标注'));
+            }
           } finally {
+            reading = false;
             if (!entry.signal.aborted) timer = window.setTimeout(read, 1000);
           }
         }
+        const onFocus = () => { window.clearTimeout(timer); void read(); };
+        const onVisibility = () => { if (document.visibilityState === 'visible') { window.clearTimeout(timer); void read(); } };
+        window.addEventListener('focus', onFocus);
+        document.addEventListener('visibilitychange', onVisibility);
         void read();
         return () => {
           controller.abort();
           window.clearTimeout(timer);
+          window.removeEventListener('focus', onFocus);
+          document.removeEventListener('visibilitychange', onVisibility);
           if (androidAnnotationRef.current === entry) androidAnnotationRef.current = null;
         };
       }, [androidView, androidBackend, androidTarget, visible]);
@@ -144,7 +171,8 @@
           shared: {
             annotation: {
               on: annotOn, ready: annotReady && androidAnnotationRef.current?.loaded === true, toggle: toggleAnnotMode,
-              bar: () => shellAnnotBar({ capture: false }), layer: shellAnnotLayer,
+              bar: () => shellAnnotBar({ colorFormat: false }), layer: shellAnnotLayer,
+              notice: annotShotNotice,
             },
             sizing: {
               on: sizing, toggle: toggleSizing, bar: shellSizeBar,

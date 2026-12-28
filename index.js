@@ -44,6 +44,7 @@ import { createWebEnvironmentEntry } from './targets/web/environment.js';
 import { createBlenderEnvironmentEntry } from './targets/three-d/environment.js';
 import { androidDriver, createAndroidEnvironment } from './targets/android/environment.js';
 import { ANDROID_ROUTES, handleAndroidRoute } from './targets/android/routes.js';
+import { nativeReadinessSnapshot, refreshNativeReadiness } from './targets/android/native.js';
 import { createBlenderCapture } from './targets/three-d/tools.js';
 import { ArtifactStore, SpecStore } from './targets/three-d/spec/index.js';
 import { safeDirectory } from './targets/three-d/spec/disk.js';
@@ -761,12 +762,15 @@ export function apply(ctx, options = {}) {
   }
   const androidEnvironment = createAndroidEnvironment({ log, resolveContext: resolveAndroidContext,
     configDirectory: () => crossEnvironment.configDirectory, disclosure: () => disclosure,
+    refreshDependencies: () => refreshNativeReadiness(),
     injected: options.android, deliverCapture: async (value) => {
       const { png, ...result } = value;
       if (!png) return result;
       if (!attachments?.saveImage) return { ...result, attachmentStatus: 'unavailable' };
       try {
-        const saved = await attachments.saveImage({ data: png, mediaType: 'image/png', name: `${result.frameId}.png` });
+        const jpeg = result.format === 'jpeg';
+        const saved = await attachments.saveImage({ data: png, mediaType: jpeg ? 'image/jpeg' : 'image/png',
+          name: `${result.frameId ?? 'android'}.${jpeg ? 'jpg' : 'png'}` });
         return { ...result, attachment: projectAttachment(saved) };
       } catch { return { ...result, attachmentStatus: 'unavailable' }; }
     },
@@ -795,6 +799,7 @@ export function apply(ctx, options = {}) {
     snapshotForAgent: (agent) => crossEnvironment.snapshotForAgent(agent),
     environmentAdmitted: (agent, name) => name === DISCOVERY_TOOL || name === ENVIRONMENT_SWITCH_TOOL
       || crossEnvironment.toolAdmitted(agent, name),
+    groupAvailability: (id) => id === 'native' ? nativeReadinessSnapshot() : { available: true },
     scopeVisible: (agent, name) => {
       const tools = ctx.tools;
       const lookup = tools?.getRegistration ?? tools?.get;
@@ -1484,7 +1489,13 @@ export function apply(ctx, options = {}) {
           resolvedScope: null, runtime: null, entry: null, selection: null,
         });
         const ownsEnvelope = value && Array.isArray(value.evidenceIds) && typeof value.effectState === 'string';
-        return losslessJson(ownsEnvelope ? value : { ...value, ...meta, finishedAt: Date.now(), target: value?.target ?? '' }, definition.name, []);
+        // Some environment-owned tools (Android request-capture and memory sessions)
+        // return their own `sessionId` contract field. The host call metadata must
+        // never overwrite it with the Agent session id.
+        const result = value && Object.prototype.hasOwnProperty.call(value, 'sessionId')
+          ? { ...meta, ...value, agentSessionId: meta.sessionId, finishedAt: Date.now(), target: value?.target ?? '' }
+          : { ...value, ...meta, finishedAt: Date.now(), target: value?.target ?? '' };
+        return losslessJson(ownsEnvelope ? value : result, definition.name, []);
       }
       if (definition.name !== 'browser_fake_probe') {
         if (DISCLOSURE_DIAGNOSTIC_TOOLS.includes(definition.name)) {

@@ -35,7 +35,7 @@
 | Linux | Linux 原生桌面、Electron、Tauri 等 | 待接入 |
 | Windows | 原生桌面、.NET、WinUI、Electron、Tauri 等 | 待接入 |
 | macOS | 原生桌面、Electron、Tauri 等 | 待接入 |
-| Android | 通过 ADB 连接的真机或模拟器上的原生应用 | 启用 Android 环境后可使用原生调试面板和 `android_*` Agent 工具。WebView、Flutter 和 React Native 独立适配器待接入。见 [Android 调试视图](docs/android/debug-panel.md) |
+| Android | 通过 ADB 连接的真机或模拟器上的原生应用 | 启用 [Android 调试视图](docs/android/debug-panel.md) 后可使用[界面交互、视觉检查与诊断工具](docs/android/tools.md)。请求详情、运行时状态和资源跟踪需要应用接入[测试接口](docs/android/app-sdk.md)。WebView、Flutter 和 React Native 独立适配器待接入。 |
 | TUI | 终端交互应用 | 待接入 |
 | HarmonyOS | 鸿蒙应用及相应容器 | 待接入 |
 | 小程序 | 各平台小程序容器 | 待接入 |

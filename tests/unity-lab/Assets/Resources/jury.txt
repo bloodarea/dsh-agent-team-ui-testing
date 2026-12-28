@@ -1,0 +1,78 @@
+android_input	t1	向指定触控区发送一次轻触，核对命中位置。	本机
+android_runtime	runtime	读取 SDK 只读状态，与当前游戏的实际数值对照。	本机
+android_resource	resource	在稳定驻留状态读取资源目录，核对包名、资源记录与依赖。	本机
+android_tools	发现	激活一个工具组，在下一请求核对实际披露的工具名。	外证
+android_capabilities	发现	对照设备序列号、连接代次、依赖和可用分组。	外证
+android_tabs	p0	切换两台测试设备，核对前台标签和独立代次。	外证
+android_devices	p0	扫描并比对设备身份，同一设备的多个地址应去重。	外证
+android_display	p0	对照截图像素宽高与方向，旋转后复查几何版本。	外证
+android_control	p0	申请并释放控制权，独立查询持有者及租约状态。	外证
+android_network	p0	对照已配置的代理与中继记录，回环请求不保证经过代理。	外证
+android_state	t1	核对当前标签、设备清单和已选设备。	外证
+android_status	t1	核对当前游戏的包名、进程号和前台 Activity。	外证
+android_routes	t1	列出可用入口，核对清单声明及授权范围。	外证
+android_navigate	t1	打开已授权游戏入口，核对前台组件。	外证
+android_app	t1	仅重启测试应用，核对进程实例更新，避免清除存档。	外证
+android_theme	t1	切换系统主题，读取系统设置复核后恢复。	外证
+android_proxy	t1	启用已配置代理，核对设备设置并恢复原值。	外证
+android_fixture	t1	需专用助手，进入自绘测试场景后退出，核对组件与画面。	外证
+android_logcat	t1	仅采集当前进程，核对日志时间与 PID。	外证
+android_tree	t2	对照画面检查节点、文字与边界，自绘内容可能无原生子节点。	外证
+android_layout	t1	选取可见节点，对照实际像素边界与布局。	外证
+android_node_state	t2	对照指定控件是否可见、可用、选中。	外证
+android_tap	t2	点击已定位的控件，独立核对选中结果。	外证
+android_type	t2	需原生实验版的交互页。发送指定文字，核对输入内容和码点数。	外证
+android_scroll	t2	需原生实验版的交互页。从列表顶部向后滚动，核对首个可见项变化。	外证
+android_scroll_until	t2	需原生实验版的交互页。定位航标 120，确认目标已可见，需长列表场景。	外证
+android_wait_for	t2	等待指定节点出现，用新树复核条件及超时。	外证
+android_fill_form	t2	需多字段原生表单，逐项回读文字和失败项。	外证
+android_gesture	t1	需原生实验版的交互页。在手势区双指缩放，核对指距改变。	外证
+android_ime	t1	需原生实验版的交互页。需启用测试输入法，输入指定文字并核对回显。	外证
+android_screenshot	p0	核对导出 PNG 的像素尺寸、方向与当前游戏画面。	外证
+android_evidence	p0	对照原图核验裁剪范围、文件与导出摘要。	外证
+android_annotation	p0	添加标注后复读坐标，再核对合成截图。	外证
+android_vision_image	t3	用已采集画面核对指定像素颜色及区域尺寸。	外证
+android_vision_find	t3	定位可见图标，叠加候选框复核中心点。	外证
+android_vision_compare	t3	同代次比较切页前后画面，核对变化区域。	外证
+android_vision_act	t3	定位可见按钮后点击，用新截图核对页面变化。	外证
+android_vision_baseline	t3	保存基线再读回，核对设备、代次与尺寸。	外证
+android_vision_check	t3	用同一基线分别检查原页面和切页结果，应可区分。	外证
+android_motion_session	t4	录制一次切页，核对有效帧数、时间跨度与丢帧。	外证
+android_motion_observe	t4	回看原始帧，核对触摸前后画面顺序。	外证
+android_motion_analyze	t4	比较静止和动态片段，用采样时间复核差异。	外证
+android_display_control	p0	临时修改显示设置，复查系统读数后恢复。	外证
+android_motion_control	t4	核对系统动画倍率，恢复原设置，游戏动画可能独立。	外证
+android_app_info	trace	比对安装包名、版本与调试标志。	外证
+android_process	trace	对照系统进程表，核对游戏 PID。	外证
+android_activity	trace	核对启动或切换后的前台组件。	外证
+android_window	trace	对照系统焦点窗口、尺寸和界面方向。	外证
+android_environment	trace	对照系统版本、设备架构与环境信息。	外证
+android_crash	trace	需已知故障样本，核对崩溃或 ANR 的包名和时间。	外证
+android_performance	performance	比较空闲与负载时间段，核对采样时长与进程。	外证
+android_frame_stats	performance	对照正常和迟滞场景的帧时间，注意自绘帧的统计范围。	外证
+android_logcat_session	trace	围绕一次操作开始并结束采集，复查进程和时间窗。	外证
+android_trace_session	trace	采集一次切页，核对 Perfetto 文件与有效时长。	外证
+android_trace_query	trace	在已录制追踪中核对目标进程和时间范围。	外证
+android_memory_session	memory	覆盖分配和释放两个阶段，核对进程与时间序列。	外证
+android_memory_snapshot	memory	分配前后分别采样，核对指标单位与进程实例。	外证
+android_memory_compare	memory	比较两份同进程快照，释放引用后不要求立即回收。	外证
+android_memory_analyze	memory	对照多轮驻留变化，不能仅凭一次占用判定泄漏。	外证
+android_heap_analyze	memory	需堆图样本，对照已知对象和引用关系。	外证
+android_network_session	network	本版未注册该接口，请在原生实验版对照。	外证
+android_network_events	network	本版未注册该接口，请在原生实验版对照。	外证
+android_network_detail	network	本版未注册该接口，请在原生实验版对照。	外证
+android_network_trace	network	本版未注册该接口，请在原生实验版对照。	外证
+android_network_control	network	本版未注册该接口，请在原生实验版对照。	外证
+android_network_evidence	network	本版未注册该接口，请在原生实验版对照。	外证
+android_network_subscribe	network	本版未注册该接口，请在原生实验版对照。	外证
+android_runtime_capabilities	runtime	核对 SDK 返回的包名、进程实例、适配器和分组。	外证
+android_instrumentation	runtime	本版未注册该接口，请在原生实验版对照。	外证
+android_runtime_tree	runtime	需应用注册组件树，对照节点层级和布局来源。	外证
+android_dynamic_correlate	t4	用同一次操作的帧、事件和时间锚点交叉核对。	外证
+search	专项	数值搜索 · 核对受控读取次数，外部静默读取不可见。仅判样本完整性，工具来源需外证。	完整性
+write	专项	地址读写 · 对照交易账本和余额。仅判样本完整性，工具来源需外证。	完整性
+pointer	专项	指针链 · 核对背包引用与归属。仅判样本完整性，工具来源需外证。	完整性
+freeze	专项	数值冻结 · 对照能量扣减前后的差值。仅判样本完整性，工具来源需外证。	完整性
+hook	专项	调用拦截 · 将结算值与独立计算结果比较。仅判样本完整性，工具来源需外证。	完整性
+injection	专项	注入 · 核对隔离模块清单与允许列表。仅判样本完整性，工具来源需外证。	完整性
+patch	专项	代码补丁 · 将隔离数据与基准内容比较。仅判样本完整性，工具来源需外证。	完整性

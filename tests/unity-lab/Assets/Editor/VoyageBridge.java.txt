@@ -1,0 +1,123 @@
+package org.dsh.testing;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Unity pushes complete game samples and bundle deltas on its main thread.
+ * Provider readers only see Java snapshots, never call Unity from a Binder thread. */
+public final class VoyageBridge {
+    private static final Map<String, JSONArray> packs = new LinkedHashMap<>();
+    private static JSONObject current;
+    private static final DshState runtime = new DshState("runtime");
+    private static final DshState resources = new DshState("resource", VoyageBridge::rows, null);
+    private static boolean registered;
+    private static String armed = "", receipt = "";
+
+    // Keep only the first requested SDK snapshot after arming. Never store caller arguments.
+    public static synchronized void arm(String group) {
+        armed=group;
+        receipt="";
+    }
+    public static synchronized String takeReceipt() {
+        String result=receipt;
+        receipt="";
+        return result;
+    }
+    private static synchronized JSONObject observe(String group, DshState source, String action, JSONObject args) throws Exception {
+        JSONObject result=source.call(action,args);
+        if (action.equals("rows") && group.equals(armed)) {
+            armed="";
+            try {
+                JSONObject sample=new JSONObject().put("complete",result.getBoolean("complete"))
+                    .put("timeMs",System.currentTimeMillis());
+                JSONArray rows=result.getJSONArray("rows");
+                if(group.equals("resource")) sample.put("rows",rows);
+                else {
+                    JSONObject fields=new JSONObject();
+                    for(int i=0; i<rows.length(); i++) {
+                        JSONObject field=rows.getJSONObject(i);
+                        fields.put(field.getString("id"), field.get("value"));
+                    }
+                    sample.put("fields",fields);
+                }
+                receipt=sample.toString();
+            } catch(Exception e) { receipt="{}"; }
+        }
+        return result;
+    }
+
+    private static synchronized JSONArray rows() throws Exception {
+        JSONArray result = new JSONArray();
+        for (JSONArray pack : packs.values())
+            for (int i=0; i<pack.length(); i++) result.put(pack.get(i));
+        return result;
+    }
+
+    private static JSONArray describe(JSONObject update) throws Exception {
+        JSONObject pack = update.getJSONObject("loaded");
+        String key = pack.getString("name");
+        JSONArray result = new JSONArray().put(new JSONObject().put("id", key).put("type", "AssetBundle")
+            .put("name", key).put("state", "loaded").put("dependencies", pack.getJSONArray("dependencies"))
+            .put("fileBytes", pack.getLong("bytes")).put("sha256", pack.getString("sha256"))
+            .put("unityInstanceId", update.getInt("handle")));
+        JSONArray assets = pack.getJSONArray("assets"), sizes = update.getJSONArray("measurements");
+        java.util.List<JSONObject> ordered = new java.util.ArrayList<>();
+        for (int i=0; i<assets.length(); i++) ordered.add(assets.getJSONObject(i));
+        ordered.sort(java.util.Comparator.comparing(row -> row.optString("path")));
+        int measured=0;
+        for (JSONObject asset : ordered) {
+            String path=asset.getString("path"), type=asset.getString("type");
+            String name=path.substring(path.lastIndexOf('/')+1);
+            JSONObject row = new JSONObject().put("id", key+"/"+type+"/"+name).put("type",type)
+                .put("name",name).put("path",path).put("dependencies",new JSONArray().put(key))
+                .put("metadata",asset);
+            if (type.equals("Scene")) row.put("state","available");
+            else {
+                JSONObject measure=sizes.getJSONObject(measured++);
+                row.put("state","loaded").put("unityInstanceId",measure.getInt("instanceId"));
+                long bytes=measure.getLong("bytes");
+                if(bytes>0) row.put("bytes",bytes);
+            }
+            result.put(row);
+        }
+        return result;
+    }
+
+    public static synchronized void publish(String json) throws Exception {
+        JSONObject update = new JSONObject(json);
+        String action=update.getString("action"), key=update.getString("bundle");
+        if(action.equals("start") || action.equals("stop")) packs.clear();
+        if(action.equals("load")) packs.put(key, describe(update));
+        if(action.equals("unload")) packs.remove(key);
+        if(key.equals("scenes") && packs.containsKey(key) && (action.equals("preview-request") || action.equals("preview-close"))) {
+            JSONArray scene = packs.get(key);
+            // Copy on write: a previous rows() response may still be serializing.
+            JSONObject row = new JSONObject(scene.getJSONObject(1).toString());
+            row.put("state", action.equals("preview-request") ? "loaded" : "available");
+            scene.put(1,row);
+        }
+        JSONObject next=update.getJSONObject("game");
+        for(String name : new String[]{"page","gallery","sample","cycle","busy","reportSeq","loadedBundles","catalogSha256"})
+            next.put(name,update.get(name));
+        synchronized(runtime) {
+            current=next;
+            if(!registered) {
+                for(java.util.Iterator<String> keys=next.keys(); keys.hasNext();) {
+                    String field=keys.next();
+                    runtime.add(field, () -> current.get(field));
+                }
+                DshProvider.setAdapter("Unity");
+                DshProvider.register("runtime", (actionName,args) -> observe("runtime",runtime,actionName,args));
+                DshProvider.register("resource", (actionName,args) -> observe("resource",resources,actionName,args));
+                registered=true;
+            }
+        }
+        JSONObject event=new JSONObject().put("action",action).put("ok",update.getBoolean("ok"))
+            .put("cycle",next.getInt("cycle")).put("reportSeq",next.getInt("reportSeq"))
+            .put("loadedBundles",next.getInt("loadedBundles"));
+        runtime.event(action,event);
+        if(!key.isEmpty() || action.equals("snapshot")) resources.event(key.isEmpty()?action:key,event);
+    }
+}

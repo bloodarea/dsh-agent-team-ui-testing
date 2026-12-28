@@ -47,6 +47,7 @@ export function foregroundEvidence(activities, windows) {
     package: current?.package ?? null,
     component: current?.value ?? null,
     focusedComponent: focused?.value ?? null,
+    windowId: focusedWindow?.[1] ?? null,
     resumedComponent: (primary && componentOnLine(primary[0])?.value) || normalResumed[0]?.value || null,
     secure,
     permission,

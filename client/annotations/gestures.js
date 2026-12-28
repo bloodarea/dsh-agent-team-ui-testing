@@ -547,15 +547,7 @@
         if (changed) annotFlushPending(); // 结束 flush；擦掉的对象不因 cancel/Esc 回滚
       }
 
-      /** 清除画布：清已完成 + 草稿/编辑，立即发布空文档，保留模式/工具/样式（§11.4）。 */
-      /**
-       * 标注栏「截图」：把**当前页面 + 已接受的标注**合成一张 PNG，作为附件放进聊天框。
-       *
-       * 语义边界（docs/viewport-control.md）：走 Host 的 `POST /screenshot {includeAnnotations:true}`，
-       * 也就是 Agent 的 `browser_screenshot{includeAnnotations:true}` 同一条离屏合成路径，因此像素与
-       * 证据完全一致，不是面板自己另画一遍 SVG。它沿用面板的 scope 身份；附件通过 Conversation 服务
-       * 注册成 draft attachment（`createDrafts` + `addAttachments`），照片字节随消息发送，不落盘。
-       */
+      // Web 由 Host 合成，Android 和 Blender 取面板当前帧与已完成的标注。三者共用聊天框草稿。
       function annotShotTarget() {
         const sid = baseIdentity && baseIdentity.kind === 'session' ? String(baseIdentity.sessionId || '') : '';
         if (!sid) return { ok: false, reason: '当前面板没有绑定会话，无法加入聊天框附件' };
@@ -583,16 +575,31 @@
         return { ok: true, sid, conversation, face };
       }
 
-      async function captureBlenderAnnotationShot() {
-        const image = blenderImageRef.current;
+      async function capturePanelAnnotationShot() {
+        const screen = androidView ? androidAnnotScreenRef.current : null;
+        const image = androidView ? screen?.querySelector('img') : blenderImageRef.current;
         const layer = annotSvgRef.current;
-        if (!image?.complete || !image.naturalWidth || !layer) throw new Error('Blender 视口还未就绪');
+        const device = androidView && androidTargetRef.current;
+        const entry = androidView && androidAnnotationRef.current;
+        if (!image?.complete || !image.naturalWidth || !image.naturalHeight || !layer) {
+          throw new Error(androidView ? 'Android 设备画面还未就绪' : 'Blender 视口还未就绪');
+        }
+        if (androidView && (!device || !entry?.loaded || entry.signal.aborted
+          || entry.identity.tabId !== device.tabId || entry.identity.generation !== device.generation
+          || entry.identity.geometryVersion !== device.geometryVersion
+          || image.naturalWidth !== device.width || image.naturalHeight !== device.height
+          || layer.getAttribute('viewBox') !== `0 0 ${device.width} ${device.height}`)) {
+          throw new Error('Android 画面与标注尚未对齐，请稍后重试');
+        }
         const canvas = document.createElement('canvas');
         canvas.width = image.naturalWidth;
         canvas.height = image.naturalHeight;
         const context = canvas.getContext('2d');
         if (!context) throw new Error('画布不可用');
         context.drawImage(image, 0, 0);
+        // 与面板叠放顺序一致。scrcpy 首帧到达之前透明画布下方仍可见 PNG。
+        const video = screen?.querySelector('canvas');
+        if (video) context.drawImage(video, 0, 0);
         const svg = document.createElementNS(SVG_NS, 'svg');
         svg.setAttribute('width', String(canvas.width));
         svg.setAttribute('height', String(canvas.height));
@@ -611,8 +618,11 @@
         } finally {
           URL.revokeObjectURL(url);
         }
-        return await new Promise((resolve, reject) => canvas.toBlob(
+        const blob = await new Promise((resolve, reject) => canvas.toBlob(
           (blob) => blob ? resolve(blob) : reject(new Error('无法生成标注截图')), 'image/png'));
+        if (androidView && (entry.signal.aborted || androidTargetRef.current !== device
+          || androidAnnotationRef.current !== entry || androidAnnotScreenRef.current !== screen)) return null;
+        return blob;
       }
 
       async function captureAnnotationShot() {
@@ -627,8 +637,9 @@
         const generation = captureGenerationRef.current;
         try {
           let bytes;
-          if (blenderView) {
-            bytes = await captureBlenderAnnotationShot();
+          if (blenderView || androidView) {
+            bytes = await capturePanelAnnotationShot();
+            if (!bytes) return;
           } else {
             // 先让「已接受」的文档追上最新笔画：截图取的是 Host 侧文档，pending 时不等待就会少一笔。
             if (annotDirtyRef.current || annotSyncRef.current.state === 'pending') {

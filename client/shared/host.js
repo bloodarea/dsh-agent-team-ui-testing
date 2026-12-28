@@ -146,6 +146,7 @@
         signal,
       });
       const payload = await response.json().catch(() => ({}));
+      notifyClientBuildMismatch(payload.clientBuild);
       if (!response.ok || payload.ok === false) {
         const error = new Error(payload.error || ('运行时请求失败：' + response.status));
         error.code = payload.code;
@@ -154,6 +155,33 @@
         throw error;
       }
       return payload;
+    }
+
+    /** Client/server build handshake for Android panel requests; old pages keep working read-only. */
+    function notifyClientBuildMismatch(serverBuild) {
+      if (typeof document === 'undefined' || !serverBuild || !DSH_UI_TESTING_CLIENT_BUILD) return;
+      if (String(serverBuild) === DSH_UI_TESTING_CLIENT_BUILD) return;
+      let notice = document.getElementById('utb-client-build-stale');
+      if (!notice) {
+        notice = document.createElement('div');
+        notice.id = 'utb-client-build-stale';
+        notice.setAttribute('role', 'alert');
+        notice.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10001;'
+          + 'display:flex;gap:10px;align-items:center;max-width:min(92vw,760px);padding:10px 14px;'
+          + 'border:1px solid #f59e0b;border-radius:10px;background:#fff7ed;color:#7c2d12;'
+          + 'font:13px system-ui,sans-serif;box-shadow:0 8px 24px #0003;';
+        const text = document.createElement('span');
+        text.dataset.utbClientBuildNotice = 'true';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '刷新客户端';
+        button.style.cssText = 'border:1px solid #f59e0b;border-radius:7px;background:#fff;color:#9a3412;'
+          + 'padding:4px 9px;cursor:pointer;font:inherit;';
+        button.addEventListener('click', () => window.location.reload());
+        notice.append(text, button);
+        document.body.appendChild(notice);
+      }
+      notice.firstChild.textContent = `调试视图客户端版本已过期（页面 ${DSH_UI_TESTING_CLIENT_BUILD}，当前 ${serverBuild}），请刷新页面。`;
     }
 
     /** GET helper: every read carries the same immutable scope snapshot as writes. */

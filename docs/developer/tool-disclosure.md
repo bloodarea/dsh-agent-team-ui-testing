@@ -91,7 +91,7 @@ Web 环境注册 **44 个执行工具 + 1 个发现工具 `browser_tools`，共 
 
 ## Android 环境披露（`android_tools`）
 
-`android` 环境与 `android-native` 运行环境都启用时，默认发送 `android_tools` 与 `android_capabilities`。`android_tools` 支持 `status`、`activate` 和 `reset`。`activate` 的 `groups` 接收 `p0`、`t1`、`t2`、`t3`、`t4`，其中 `t3` 自动启用 `p0`。分组只影响模型收到的工具，实际执行还需满足 Host 配置、目标身份和控制权限。见 [Android 工具与分层能力](../android/tools.md)。
+`android` 环境与 `android-native` 运行环境都启用时，默认发送 `android_tools` 与 `android_capabilities`。`android_tools` 支持 `status`、`activate` 和 `reset`。`activate` 的 `groups` 接收 `p0`、`t1`、`t2`、`t3`、`t4`、`network`、`memory`、`runtime`、`resource`、`trace`、`performance`、`native`，其中 `t3` 与 `native` 自动启用 `p0`。分组只影响模型收到的工具，实际执行还需满足 Host 配置、目标身份和控制权限；`native` 还需要 Frida 与设备 root 能力。见 [Android 工具与分层能力](../android/tools.md) 与 [Android 进程级能力](../android/native.md)。
 
 ## 4. 选择的生命周期
 

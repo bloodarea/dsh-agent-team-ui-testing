@@ -1,5 +1,9 @@
 # 公开文档
 
+- [《雾海归航》原生工具裁判、双端清单与完整性演练](android/integrity-lab.md)
+- [Native 版安全证据关联](android/lab-evidence.md)
+- [Unity 版工具裁判与资源生命周期测试](android/unity-lab.md)
+
 本插件让 DeepSeekHarness（DSH）里的 AI 助手能够直接**看界面、点按钮、查网络、做对比**，并在调试面板里和你实时协作。目前支持 **Web（浏览器网页）**、Linux 和 Windows 上的 **3D（Blender 视口与建模工具）**，以及通过 ADB 连接的 **Android 原生应用**。
 
 ## 新手入门与日常使用
@@ -31,6 +35,13 @@
 | **3D（Blender）** | [3D 使用指南总览](three-d/index.md) | [Blender 调试视图](three-d/debug-panel.md) · [13 工具 / 17 op / 14 模块 kit / 14 Skill 条目](three-d/blender-agent.md) · [Blender 安装与十四模块 kit](three-d/blender-runtime.md) · [白盒参考分析](three-d/reference-analysis.md) · [安全资产载入](three-d/assets.md) · [参数速查](tool-parameter-schemas.md#blender-参数参考) |
 | **Android 原生应用** | [Android 原生应用调试视图](android/debug-panel.md) · [预览延迟与帧率](android/debug-panel.md#预览延迟与帧率) | [工具与分层能力](android/tools.md) · [真实设备验证](android/verification.md) |
 | **测试夹具（仅供开发自测）** | [测试夹具（fake）工具与 Skill](fake/tools.md) | 仅在开启测试开关时使用，非真实软件平台 |
+
+### Android 专题
+
+- 查看和操作界面时，参阅[面板截图、聊天附件与标注取证](android/capture.md)、[显示和动画设置](android/display-control.md)、[手势与输入法](android/gesture.md)以及[原生结构交互与布局](android/structured.md)。
+- 做视觉回归或排查动画问题时，参阅[静态视觉](android/vision.md)和[动态采样与回看](android/motion.md)。
+- 排查应用问题时，参阅[日志、追踪与性能](android/diagnostics.md)、[内存与堆分析](android/memory.md)、[请求级网络证据](android/network.md)以及[应用测试接口与资源生命周期](android/app-sdk.md)。
+- 需要进程级数值搜索、地址读写、指针链、冻结、Hook、注入或代码补丁时，参阅 [Android 进程级能力（Frida）](android/native.md)。
 
 ## 开发者与技术文档
 

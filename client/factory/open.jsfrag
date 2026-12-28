@@ -3,6 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
+    const DSH_UI_TESTING_CLIENT_BUILD = '__DSH_UI_TESTING_CLIENT_BUILD__';
     // Portal target for the diagnostics overlay: the DSH settings modal is its own layer, so the
     // overlay has to live at <body> level (with a high z-index) to win the stacking order.
     let reactDom = null;

@@ -4,7 +4,7 @@ Web、3D（Blender）与 Android 环境默认提供发现入口与状态诊断�
 
 - **普通用户**不需要手动操作这些工具，AI 会根据任务需要自行按组开启。
 - `environment_switch` 在所有视图可见。空视图仅提供这个插件入口。Android 初始另有 `android_tools`、`android_capabilities`，Blender 初始另有 `blender_tools`、`blender_capabilities`，Web 初始另有 `browser_tools`、`browser_state`、`browser_capabilities`。切换视图会清空此前激活的分组。
-- 读取能力或查询 `status` 不展开执行工具。调用 `android_tools` 并传入 `{"action":"activate","groups":["t2"]}` 后，下一次模型请求增加 6 个结构化交互工具。其他 Agent 的选择保持不变。
+- 读取能力或查询 `status` 不展开执行工具。调用 `android_tools` 并传入 `{"action":"activate","groups":["t2"]}` 后，下一次模型请求可用结构化交互工具，包括批量填表和滚动查找。其他 Agent 的选择保持不变。
 
 ## Blender 能力组
 

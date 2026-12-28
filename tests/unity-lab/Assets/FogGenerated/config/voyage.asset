@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e4bf10ede806d024487a0dbca363af8b, type: 3}
+  m_Name: voyage
+  m_EditorClassIdentifier: 
+  ports:
+  - "\u6C89\u949F\u6E21"
+  - "\u76D0\u9AA8\u7901"
+  - "\u65E0\u706F\u57CE"
+  enemies: 100000001c00000028000000

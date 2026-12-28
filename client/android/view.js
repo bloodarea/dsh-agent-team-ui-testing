@@ -1991,6 +1991,8 @@
                  onConnect: connectDevice, onDisconnect: disconnectDevice, onSave: saveDevice, onEdit: editDevice, onDelete: deleteDevice,
                  onTest: (entry) => testDevice({ id: entry.id }), onOpenManager: openDeviceManager }),
             annotationTool.layer(),
+            annotationTool.notice ? h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-annot-notice': 'true' },
+              h('span', null, `标注同步失败：${annotationTool.notice}（每秒自动重试；仍失败可刷新页面）`)) : null,
              connected && secure === true && h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-secure-banner': 'true' },
                h('span', null, '检测到 FLAG_SECURE 保护窗口，设备画面不可见'),
                h(ANDROID_Action, {

@@ -27,6 +27,11 @@ public final class ShellBridge extends ContentProvider {
         if (Binder.getCallingUid() != SHELL_UID) throw new SecurityException("ADB shell UID required");
         if (arg != null) return reply("invalid");
         if ("status".equals(method) && (extras == null || extras.isEmpty())) return await(this::describe);
+        boolean needsText = "replace".equals(method) || "unicode".equals(method);
+        if ("clear".equals(method) || "submit".equals(method) || needsText) {
+            if (extras == null || extras.size() != (needsText ? 2 : 1)) return reply("invalid");
+            return await(pending -> pending.finish(reply(ExperimentIme.edit(method, extras))));
+        }
         if (!"tap".equals(method) && !"swipe".equals(method)) return reply("invalid");
         boolean tap = "tap".equals(method);
         if (extras == null || extras.size() != (tap ? 2 : 5)) return reply("invalid");

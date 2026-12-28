@@ -172,9 +172,9 @@ test('Android Workbench receives an injected backend and shared controls', () =>
   assert.doesNotMatch(android, /function androidViewBody\(\)/u);
   assert.match(android, /function ANDROID_Workspace\(\{[^}]*\bbackend\b/u);
   assert.match(actions, /h\(ANDROID_Workspace, \{[^}]*backend: androidBackend,[^}]*onTarget: onAndroidTarget/u);
-  assert.match(actions, /annotation: \{[\s\S]*?bar: \(\) => shellAnnotBar\(\{ capture: false \}\), layer: shellAnnotLayer[\s\S]*?\}/u);
+  assert.match(actions, /annotation: \{[\s\S]*?bar: \(\) => shellAnnotBar\(\{ colorFormat: false \}\), layer: shellAnnotLayer[\s\S]*?\}/u);
   assert.match(actions, /sizing: \{[\s\S]*?bar: shellSizeBar[\s\S]*?\}/u);
-  assert.match(read('client/panel/annotation-view.js'), /captureSupported && h\('button'/u);
+  assert.match(read('client/panel/annotation-view.js'), /'data-utb-annot-action': 'capture',[\s\S]*?onClick: captureAnnotationShot/u);
   const moduleStart = bundle.indexOf('function ANDROID_Workspace(');
   assert.ok(moduleStart >= 0 && moduleStart < bundle.indexOf('function DebugViewBody('));
   assert.doesNotMatch(android, /\b(?:fetch|callHost|getHost|WebSocket|EventSource|XMLHttpRequest|sendBeacon)\s*\(/u);
@@ -186,6 +186,55 @@ test('Android Workbench receives an injected backend and shared controls', () =>
   for (const method of ['request', 'frame', 'upload']) {
     assert.match(android, new RegExp(`\\bbackend\\.${method}\\(`, 'u'));
   }
+});
+
+test('Android annotation capture uses the displayed PNG and video without a Web adapter and drops stale drafts', async () => {
+  const source = bundle.match(/^      async function capturePanelAnnotationShot\([\s\S]*?^      async function captureAnnotationShot\([\s\S]*?^      }/m)[0];
+  const identity = { tabId: 'device-a', generation: 2, geometryVersion: 7 };
+  const device = { ...identity, width: 1280, height: 720 };
+  const image = { complete: true, naturalWidth: 1280, naturalHeight: 720 };
+  const draws = [], attachments = [], notices = [];
+  let video, requests = 0;
+  const canvas = {
+    getContext: () => ({ drawImage: node => draws.push(node) }),
+    toBlob: (done, type) => done(new Blob(['frame'], { type })),
+  };
+  const deps = {
+    androidView: true, blenderView: false, annotShotBusy: false, captureGenerationRef: { current: 0 },
+    androidTargetRef: { current: device }, androidAnnotationRef: { current: { identity, loaded: true, signal: {} } },
+    androidAnnotScreenRef: { current: { querySelector: name => name === 'img' ? image : video } },
+    annotSvgRef: { current: { getAttribute: () => '0 0 1280 720', querySelectorAll(selector) {
+      assert.equal(selector, '[data-utb-annot-state="committed"]'); return [{ cloneNode: () => 'shape' }];
+    } } },
+    document: { createElement: () => canvas, createElementNS: () => ({ setAttribute() {}, appendChild(shape) { assert.equal(shape, 'shape'); } }) },
+    XMLSerializer: class { serializeToString() { return '<svg/>'; } }, Image: class { async decode() {} }, SVG_NS: 'svg',
+    annotShotTarget: () => ({ ok: true, sid: 'session', conversation: { createDrafts: (_, [file]) => [{ id: file.type }] },
+      face: { addAttachments: ids => attachments.push(...ids) } }),
+    setAnnotShotNotice: text => notices.push(text), setAnnotShotBusy() {},
+    fetch() { requests++; throw Error('ADAPTER_DISABLED'); },
+  };
+  const capture = new Function(...Object.keys(deps), `${source}\nreturn captureAnnotationShot`)(...Object.values(deps));
+  await capture();
+  assert.deepEqual([canvas.width, canvas.height], [1280, 720]);
+  assert.equal(draws[0], image);
+  assert.ok(draws[1] instanceof deps.Image);
+  video = {};
+  await capture();
+  assert.equal(draws[3], video);
+  assert.ok(draws[4] instanceof deps.Image);
+  image.complete = false;
+  await capture();
+  assert.match(notices.at(-1), /Android 设备画面还未就绪/u);
+  image.complete = true;
+  deps.androidTargetRef.current = { ...device, geometryVersion: 8 };
+  await capture();
+  assert.match(notices.at(-1), /尚未对齐/u);
+  deps.androidTargetRef.current = device;
+  const pending = capture();
+  deps.androidTargetRef.current = { ...device, generation: 3 };
+  await pending;
+  assert.deepEqual(attachments, ['image/png', 'image/png']);
+  assert.equal(requests, 0);
 });
 
 test('the injected Android backend sends scoped command, binary frame and raw upload requests', async () => {
@@ -603,4 +652,27 @@ return ANDROID_factor;`)();
   assert.match(control, /'data-utb-android-rotate': 'true'/u);
   assert.match(control, /changeSizeField\('width', String\(ht\)\)/u);
   assert.match(control, /changeSizeField\('height', String\(w\)\)/u);
+});
+
+test('Android annotation sync has bounded requests, visible errors, and focus/visibility recovery', () => {
+  assert.match(bundle, /function annotTimedSignal\(base, ms\)/u);
+  assert.match(bundle, /annotTimedSignal\(entry\.signal, 8000\)/u);
+  assert.match(bundle, /annotTimedSignal\(entry\.signal, 10000\)/u);
+  assert.match(bundle, /addEventListener\('focus', onFocus\)/u);
+  assert.match(bundle, /addEventListener\('visibilitychange', onVisibility\)/u);
+  assert.match(bundle, /'data-utb-android-annot-notice': 'true'/u);
+  assert.match(bundle, /标注同步失败：/u);
+  assert.match(bundle, /setAnnotShotNotice\(''\)/u);
+  // Server document geometry is authoritative; do not hide the layer on a stale/missing frame header.
+  assert.doesNotMatch(bundle, /doc\.geometryVersion === geometryVersion/u);
+});
+
+test('Client build id is stamped and a stale Android panel client is told to refresh', () => {
+  const metadata = JSON.parse(read('dist/client-build.json'));
+  assert.match(metadata.buildId, /^[0-9a-f]{12}$/u);
+  assert.ok(bundle.includes(`DSH_UI_TESTING_CLIENT_BUILD = '${metadata.buildId}'`));
+  assert.doesNotMatch(bundle, /__DSH_UI_TESTING_CLIENT_BUILD__/u);
+  assert.match(bundle, /utb-client-build-stale/u);
+  assert.match(bundle, /调试视图客户端版本已过期/u);
+  assert.match(bundle, /刷新客户端/u);
 });

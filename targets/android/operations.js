@@ -4,6 +4,8 @@ import { isAbsolute } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { AndroidError } from './adb.js'
 import { previewPng } from './preview.js'
+import { openTouch } from './scrcpy.js'
+import { dispatchTouch } from './gesture.js'
 import {
   componentOf, componentsIn, displayDimensions, displaySize, foregroundEvidence, nativeRotation,
   packagePattern, parseNativeTree, readLogEntries,
@@ -168,7 +170,8 @@ export function createAndroidOperations({ adb, companion, checkProxy = probeProx
     const image = (args.preview ? preview(device, settings) : raw(device, ['exec-out', 'screencap', '-p'], settings)).then(png => ({
       png, latencyMs: Math.round((performance.now() - start) * 10) / 10, capturedAt: new Date().toISOString(),
     }))
-    const [{ png, latencyMs, capturedAt }, rotation] = await Promise.all([image, observeDisplayRotation(device, options)])
+    const [{ png, latencyMs, capturedAt }, rotation, identity] = await Promise.all([image, observeDisplayRotation(device, options),
+      args.withIdentity ? foreground(device, options).catch(() => null) : null])
     const dimensions = displayDimensions(png)
     if (!dimensions) {
       const current = await foreground(device, options)
@@ -177,7 +180,8 @@ export function createAndroidOperations({ adb, companion, checkProxy = probeProx
     }
     captureByDevice.set(deviceKey(device), { ...dimensions, rotation })
     if (captureByDevice.size > 32) captureByDevice.delete(captureByDevice.keys().next().value)
-    return { png, ...dimensions, rotation, latencyMs, capturedAt }
+    return { png, ...dimensions, rotation, latencyMs, capturedAt, ...(args.withIdentity ? {
+      package: identity?.package ?? null, activity: identity?.activity ?? null, windowId: identity?.windowId ?? null } : {}) }
   }
 
   async function tree(device, _args, options) {
@@ -202,7 +206,7 @@ export function createAndroidOperations({ adb, companion, checkProxy = probeProx
     const decoded = dumpFailed ? null : parseNativeTree(xml)
     const nodes = decoded?.slice(0, maximumTreeNodes) ?? []
     const truncated = (decoded?.length ?? 0) > nodes.length
-    const foregroundChanged = before.component !== current.component
+    const foregroundChanged = before.component !== current.component || before.windowId !== current.windowId
     const rotation = nativeRotation(xml)
     const dimensions = displaySize(sizeReport, rotation)
     const surfaceMarker = current.package === 'org.dsh.android.companion' && nodes.some(node =>
@@ -225,7 +229,7 @@ export function createAndroidOperations({ adb, companion, checkProxy = probeProx
       availability: nodes.length ? (truncated || foregroundChanged ? 'partial' : 'available') : decoded ? 'empty' : 'unavailable',
       observedNodeCount: decoded?.length ?? null, truncated,
       latencyMs: Math.round((performance.now() - start) * 10) / 10, sampledAt: new Date().toISOString(),
-      package: current.package, activity: current.activity, secure: current.secure, permission: current.permission,
+      windowId: current.windowId, package: current.package, activity: current.activity, secure: current.secure, permission: current.permission,
       selfDrawn: surfaceMarker ? true : null, evidence,
     }
   }
@@ -343,6 +347,28 @@ export function createAndroidOperations({ adb, companion, checkProxy = probeProx
     const useCompanion = (kind === 'tap' || kind === 'swipe') && ['accessibility', 'companion'].includes(device.channel ?? device.controlChannel)
     let command
     switch (kind) {
+      case 'touchSequence': {
+        if ((device.channel ?? 'adb') !== 'adb') throw fail('ANDROID_GESTURE_UNAVAILABLE', '复杂手势需要 ADB 通道')
+        const expected = validatePackage(expectedPackage)
+        const signal = AbortSignal.any([options.signal, AbortSignal.timeout(20000)].filter(Boolean))
+        const channel = await openTouch(adb, device, AbortSignal.timeout(22000))
+        try {
+          const fresh = await frame(device, {}, { signal })
+          if (fresh.width !== args.frameWidth || fresh.height !== args.frameHeight || fresh.rotation !== frameRotation) {
+            throw fail('ANDROID_FRAME_STALE', '屏幕方向或尺寸已变化')
+          }
+          const current = await foreground(device, { signal })
+          if (current.package !== expected || current.permission === true) throw fail('ANDROID_FOREGROUND_MISMATCH', '前台目标变化')
+          return await dispatchTouch(channel.socket, args, signal)
+        } finally { await channel.close() }
+      }
+      case 'unicode':
+      case 'submit':
+      case 'replace':
+      case 'clear':
+        validatePackage(expectedPackage)
+        if (!companion?.edit) throw fail('ANDROID_IME_UNAVAILABLE', '需要测试输入法')
+        break
       case 'tap':
       case 'swipe': {
         const points = [integer(x, 0, 32767, 'x'), integer(y, 0, 32767, 'y')]
@@ -380,10 +406,11 @@ export function createAndroidOperations({ adb, companion, checkProxy = probeProx
     if (expectedPackage !== undefined) {
       const expected = validatePackage(expectedPackage)
       const current = await foreground(device, options)
-      if (current.package !== expected || current.permission === true) {
+      if (current.package !== expected || current.permission === true || (args.expectedWindowId != null && current.windowId !== args.expectedWindowId)) {
         throw fail('ANDROID_FOREGROUND_MISMATCH', 'The expected application is no longer an eligible Android input target')
       }
     }
+    if (['unicode', 'replace', 'clear', 'submit'].includes(kind)) return companion.edit(device, args, options)
     if (useCompanion) {
       if (!companion?.input) throw fail('ANDROID_COMPANION_UNAVAILABLE', 'The selected Android accessibility channel is unavailable')
       return { kind, channel: 'accessibility', ...await companion.input(device, { action: kind, x, y, x1: x, y1: y, x2, y2, durationMs }, options) }

@@ -99,6 +99,47 @@ test('Android inventory deduplicates aliases and verifies transport incarnation'
   await assert.rejects(service.verify(emulator), { code: 'ANDROID_DEVICE_CHANGED' });
   state.entries.get('emulator-5554').transportId = '11';
   await assert.rejects(service.verify(emulator), { code: 'ANDROID_DEVICE_CHANGED' });
+  state.entries.get('emulator-5554').boot = BOOT;
+  const newTransport = await service.verify(emulator);
+  assert.equal(newTransport.transportId, '11');
+  assert.equal(newTransport.id, emulator.id);
+  state.entries.delete('emulator-5554');
+  const newSerial = await service.verify(newTransport);
+  assert.equal(newSerial.serial, '127.0.0.1:16384');
+  assert.equal(newSerial.transportId, '2');
+});
+
+test('saved profile survives ADB endpoint disappearance without adopting a different boot', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'android-reconnect-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { adb, state } = testAdb();
+  const service = createAndroidDevices({ adb, dir });
+  const scope = 'android reconnect fixture';
+  const { device } = await service.save(scope, { profile: {
+    name: 'Saved Emulator', endpoint: '127.0.0.1:16384', mode: 'emulator', channel: 'adb',
+  } });
+  assert.equal(device.physicalId, (await service.list(scope)).devices.find(({ mode }) => mode === 'emulator').physicalId);
+  const persisted = JSON.parse(await readFile(path.join(dir, (await readdir(dir))[0]), 'utf8'));
+  assert.equal(persisted.profiles[0].physicalId, device.physicalId);
+  assert.deepEqual(persisted.profiles[0].aliases, ['127.0.0.1:16384', 'emulator-5554']);
+  // An ADB server restart commonly drops the loopback endpoint and renumbers transports.
+  state.entries.delete('127.0.0.1:16384');
+  state.entries.get('emulator-5554').transportId = '21';
+  const listed = await service.list(scope);
+  assert.equal(listed.devices.filter(({ saved }) => saved).length, 1);
+  const saved = listed.devices.find(({ saved: flag }) => flag);
+  assert.equal(saved.id, device.id);
+  assert.equal(saved.auth, 'authorized');
+  assert.equal(saved.transportId, '21');
+  assert.equal(saved.serial, 'emulator-5554');
+  const refreshed = await service.verify(device);
+  assert.equal(refreshed.id, device.id);
+  assert.equal(refreshed.transportId, '21');
+  await service.remember(scope, refreshed);
+  // A different boot reusing the serial is never adopted as the saved device.
+  state.entries.get('emulator-5554').boot = OTHER_BOOT;
+  state.entries.get('emulator-5554').transportId = '22';
+  await assert.rejects(service.verify(refreshed), { code: 'ANDROID_DEVICE_CHANGED' });
 });
 
 test('Wi-Fi pair uses stdin and scoped Android profiles deduplicate atomically', async (t) => {

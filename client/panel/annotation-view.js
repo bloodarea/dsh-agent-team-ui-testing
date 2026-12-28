@@ -1,5 +1,5 @@
       function shellAnnotBar(options) {
-        const captureSupported = !options || options.capture !== false;
+        const showColorFormat = options?.colorFormat !== false;
         const annotColorDisabled = annotTool === 'eraser' || annotIsSelectionTool(annotTool);
         const annotHexDraftValid = annotNormalizeHexColorInput(annotColorDraft) !== null;
         const pickerRgb = annotHsvToRgb(annotPicker.h, annotPicker.s, annotPicker.v);
@@ -111,7 +111,7 @@
             colorNumberField('S', annotPicker.s * 100, 0, 100, 'hsb-s', (value) => applyPickerHsv(annotPickerRef.current.h, value / 100, annotPickerRef.current.v)),
             colorNumberField('B', annotPicker.v * 100, 0, 100, 'hsb-b', (value) => applyPickerHsv(annotPickerRef.current.h, annotPickerRef.current.s, value / 100)));
         const formatControl = h('div', { className: 'utb-annot-color-format', ref: annotColorFormatRef },
-          captureSupported && h('button', {
+          showColorFormat && h('button', {
             type: 'button', className: 'utb-annot-color-format-btn', 'data-utb-annot-color-format-btn': 'true',
             'aria-haspopup': 'listbox', 'aria-expanded': annotColorFormatOpen ? 'true' : 'false',
             'aria-label': `颜色编码格式：${formatLabel}`, title: '切换颜色编码格式',

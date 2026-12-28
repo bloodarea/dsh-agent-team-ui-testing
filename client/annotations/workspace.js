@@ -194,12 +194,15 @@
        * Host wire shape → local shape (§12.2): deep copy, keep order/id/style, rect `width/height`
        * become local `w/h`, brush `[[x,y]]` becomes `{x,y}`; geometry is already canvas CSS px and
        * is never re-scaled. Invalid/foreign entries are dropped instead of guessed.
+       * Wire ids are opaque safe tokens: the Android annotation API creates ids like
+       * `net-box1`/`title`, not only the locally generated `aN` ids; dropping them here made
+       * server-written Agent annotations load successfully but render nothing.
        */
       function annotWireToLocal(wire) {
         if (!wire || typeof wire !== 'object') return null;
         const type = wire.type;
         if (!['circle', 'rect', 'line', 'arrow', 'brush', 'text'].includes(type)) return null;
-        if (typeof wire.id !== 'string' || !ANNOT_ID_PATTERN.test(wire.id)) return null;
+        if (typeof wire.id !== 'string' || !/^[\w-]{1,96}$/.test(wire.id)) return null;
         const rawWidth = Number(wire.strokeWidth);
         if (!Number.isFinite(rawWidth)) return null;
         const common = {
