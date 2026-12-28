@@ -387,6 +387,14 @@ test('Android GUI commands and Agent tools share tabs and the selected device', 
   const annotation = await command('annotation.read', target);
   const shapes = [{ id: 'screen-outline', type: 'rect', x: 0, y: 0, width: 1, height: 1,
     color: '#ff0000', strokeWidth: 1, fill: false, stroke: true }];
+  for (const invalid of [{ x: undefined, x1: 0 }, { strokeWidth: undefined }, { id: 'bad.id' }]) {
+    const rejected = await request('android/command', { body: { action: 'annotation.write', args: {
+      ...target, geometryVersion: annotation.geometryVersion, expectedRevision: annotation.revision,
+      shapes: [{ ...shapes[0], ...invalid }],
+    } } });
+    assert.equal(rejected.status, 400);
+    assert.equal((await command('annotation.read', target)).revision, annotation.revision);
+  }
   const written = await command('annotation.write', {
     ...target, geometryVersion: annotation.geometryVersion, expectedRevision: annotation.revision, shapes,
   });

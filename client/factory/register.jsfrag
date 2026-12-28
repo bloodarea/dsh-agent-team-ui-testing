@@ -30,6 +30,9 @@
           id: 'ui-testing.diagnostics',
           order: 50,
         }, DiagnosticsOverlay));
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay', id: 'ui-testing.client-build', order: 51,
+        }, ClientBuildNotice));
 
         // 左侧「更多」下拉里的一行：打开调试视图，不再占用左侧图标栏
         function MoreRow(props) {

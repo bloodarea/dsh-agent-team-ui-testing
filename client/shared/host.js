@@ -1,6 +1,6 @@
     const ID = 'ui-testing-browser';
     /** 面板构建标识：刷新后用它确认浏览器里跑的是哪一份 client.js（排查「改了没生效」）。 */
-    const CLIENT_BUILD = '2026-12-06-evidence-delivery';
+    const CLIENT_BUILD = DSH_UI_TESTING_CLIENT_BUILD;
     const KIND = 'debug-view';
     const TITLE = '调试视图';
     // 目标环境清单**不在这里**：id 与显示名都来自 Host 的 `GET /config` 响应里的 `catalog`
@@ -146,7 +146,6 @@
         signal,
       });
       const payload = await response.json().catch(() => ({}));
-      notifyClientBuildMismatch(payload.clientBuild);
       if (!response.ok || payload.ok === false) {
         const error = new Error(payload.error || ('运行时请求失败：' + response.status));
         error.code = payload.code;
@@ -157,31 +156,48 @@
       return payload;
     }
 
-    /** Client/server build handshake for Android panel requests; old pages keep working read-only. */
-    function notifyClientBuildMismatch(serverBuild) {
-      if (typeof document === 'undefined' || !serverBuild || !DSH_UI_TESTING_CLIENT_BUILD) return;
-      if (String(serverBuild) === DSH_UI_TESTING_CLIENT_BUILD) return;
-      let notice = document.getElementById('utb-client-build-stale');
-      if (!notice) {
-        notice = document.createElement('div');
-        notice.id = 'utb-client-build-stale';
-        notice.setAttribute('role', 'alert');
-        notice.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10001;'
-          + 'display:flex;gap:10px;align-items:center;max-width:min(92vw,760px);padding:10px 14px;'
-          + 'border:1px solid #f59e0b;border-radius:10px;background:#fff7ed;color:#7c2d12;'
-          + 'font:13px system-ui,sans-serif;box-shadow:0 8px 24px #0003;';
-        const text = document.createElement('span');
-        text.dataset.utbClientBuildNotice = 'true';
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = '刷新客户端';
-        button.style.cssText = 'border:1px solid #f59e0b;border-radius:7px;background:#fff;color:#9a3412;'
-          + 'padding:4px 9px;cursor:pointer;font:inherit;';
-        button.addEventListener('click', () => window.location.reload());
-        notice.append(text, button);
-        document.body.appendChild(notice);
-      }
-      notice.firstChild.textContent = `调试视图客户端版本已过期（页面 ${DSH_UI_TESTING_CLIENT_BUILD}，当前 ${serverBuild}），请刷新页面。`;
+    function ClientBuildNotice() {
+      const [serverBuild, setBuild] = React.useState(null);
+      const [dismissed, dismiss] = React.useState(null);
+      React.useEffect(() => {
+        let pending;
+        async function check() {
+          if (document.visibilityState === 'hidden' || pending) return;
+          const request = pending = new AbortController();
+          const deadline = setTimeout(() => request.abort(), 8000);
+          try {
+            const { clientBuild } = await getHost('/client-build', null, request.signal);
+            if (!request.signal.aborted && typeof clientBuild === 'string' && /^[a-f0-9]{12}$/.test(clientBuild)) {
+              setBuild(clientBuild);
+              if (clientBuild === CLIENT_BUILD) dismiss(null);
+            }
+          } catch { /* Keep any known mismatch until the Host is reachable again. */ }
+          finally { clearTimeout(deadline); pending = null; }
+        }
+        void check();
+        const timer = setInterval(check, 30000);
+        document.addEventListener('visibilitychange', check);
+        window.addEventListener('pageshow', check);
+        window.addEventListener('online', check);
+        return () => {
+          clearInterval(timer);
+          document.removeEventListener('visibilitychange', check);
+          window.removeEventListener('pageshow', check);
+          window.removeEventListener('online', check);
+          pending?.abort();
+        };
+      }, []);
+      if (!serverBuild || serverBuild === CLIENT_BUILD || dismissed === serverBuild) return null;
+      return h('div', {
+        id: 'utb-client-build-stale', role: 'alert',
+        style: { position: 'fixed', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 10001,
+          pointerEvents: 'auto', display: 'flex', gap: 10, alignItems: 'center', width: 'max-content',
+          maxWidth: '90vw', padding: '10px 14px', border: '1px solid #f59e0b', borderRadius: 10,
+          background: '#fff7ed', color: '#7c2d12', fontSize: 13, boxShadow: '0 8px 24px #0003' },
+      }, h('span', { 'data-utb-client-build-notice': 'true' },
+        `调试视图客户端已更新（页面 ${CLIENT_BUILD}，当前 ${serverBuild}）。请先保存编辑，再刷新页面。`),
+      h('button', { type: 'button', onClick: () => window.location.reload() }, '刷新客户端'),
+      h('button', { type: 'button', onClick: () => dismiss(serverBuild) }, '稍后'));
     }
 
     /** GET helper: every read carries the same immutable scope snapshot as writes. */

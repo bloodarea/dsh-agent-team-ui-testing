@@ -661,8 +661,9 @@ test('Android annotation sync has bounded requests, visible errors, and focus/vi
   assert.match(bundle, /addEventListener\('focus', onFocus\)/u);
   assert.match(bundle, /addEventListener\('visibilitychange', onVisibility\)/u);
   assert.match(bundle, /'data-utb-android-annot-notice': 'true'/u);
-  assert.match(bundle, /标注同步失败：/u);
-  assert.match(bundle, /setAnnotShotNotice\(''\)/u);
+  assert.match(bundle, /标注同步提醒/u);
+  assert.match(bundle, /data-utb-android-annot-retry/u);
+  assert.match(bundle, /setAndroidSyncError\(''\)/u);
   // Server document geometry is authoritative; do not hide the layer on a stale/missing frame header.
   assert.doesNotMatch(bundle, /doc\.geometryVersion === geometryVersion/u);
 });
@@ -673,6 +674,6 @@ test('Client build id is stamped and a stale Android panel client is told to ref
   assert.ok(bundle.includes(`DSH_UI_TESTING_CLIENT_BUILD = '${metadata.buildId}'`));
   assert.doesNotMatch(bundle, /__DSH_UI_TESTING_CLIENT_BUILD__/u);
   assert.match(bundle, /utb-client-build-stale/u);
-  assert.match(bundle, /调试视图客户端版本已过期/u);
+  assert.match(bundle, /调试视图客户端已更新/u);
   assert.match(bundle, /刷新客户端/u);
 });

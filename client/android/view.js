@@ -296,6 +296,7 @@
 .utb-android-menu-note { padding: 4px 8px; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 1.45; white-space: normal; }
 .utb-android-banner { position: absolute; z-index: 6; inset: 10px 10px auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, var(--dsw-alias-border-l2)); border-radius: 8px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); box-shadow: 0 8px 24px #0005; font-size: 12px; }
 .utb-android-banner span { flex: 1 1 190px; }
+.utb-android-banner[data-utb-android-annot-notice] { position: static; flex: none; margin: 4px 8px; max-height: 30%; overflow: auto; overflow-wrap: anywhere; box-shadow: none; }
 .utb-android-selfdrawn { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 9px; padding: 22px; text-align: center; color: #e7e5e4; background: radial-gradient(circle at 50% 35%, #51428a, #201828 70%); }
 .utb-android-selfdrawn svg { color: #cbbcf5; }
 .utb-android-selfdrawn strong { font-size: 15px; }
@@ -1955,8 +1956,8 @@
             deviceTool('toggle-tree', treeOpen ? '收起 UI 控件树' : '展开 UI 控件树', icon('tree'),
               (event) => treeOpen ? closeTree(false) : openTree(event.currentTarget), { buttonRef: treeButton, 'aria-pressed': treeOpen, 'aria-expanded': treeOpen, 'aria-controls': treeOpen ? treeId : undefined }),
             h(ANDROID_Tool, {
-              name: 'annotate', label: '标注', title: '标注',
-               disabled: (!frame && !annotationTool.on) || !annotationTool.ready || sizingTool.on || picking,
+              name: 'annotate', label: '标注', title: annotationTool.syncError || '标注',
+              disabled: !annotationTool.on && (!frame || !annotationTool.ready || sizingTool.on || picking),
               'aria-pressed': annotationTool.on,
               'data-utb-annot-entry': annotationTool.on ? 'on' : annotationTool.ready ? 'ready' : 'unsupported',
               'data-utb-android-annot-entry': 'true', onClick: annotationTool.toggle,
@@ -1976,6 +1977,10 @@
            onClose: (id) => tabAction('tab.close', { tabId: id }), onAdd: () => tabAction('tab.add'),
            onLock: (id) => tabAction('tab.lock', { tabId: id, locked: !tabs.find((tab) => tab.id === id)?.locked }),
          }),
+        annotationTool.syncError && h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-annot-notice': 'true' },
+          h('span', null, `标注同步提醒 · ${annotationTool.syncError}`),
+          h(ANDROID_Action, { 'data-utb-android-annot-retry': 'true', onClick: annotationTool.retry },
+            annotationTool.cancelOnRetry ? '放弃编辑并重读' : '立即重试')),
         annotationTool.bar(),
         sizingTool.bar(),
         h('div', { className: 'utb-android-work' },
@@ -1991,8 +1996,6 @@
                  onConnect: connectDevice, onDisconnect: disconnectDevice, onSave: saveDevice, onEdit: editDevice, onDelete: deleteDevice,
                  onTest: (entry) => testDevice({ id: entry.id }), onOpenManager: openDeviceManager }),
             annotationTool.layer(),
-            annotationTool.notice ? h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-annot-notice': 'true' },
-              h('span', null, `标注同步失败：${annotationTool.notice}（每秒自动重试；仍失败可刷新页面）`)) : null,
              connected && secure === true && h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-secure-banner': 'true' },
                h('span', null, '检测到 FLAG_SECURE 保护窗口，设备画面不可见'),
                h(ANDROID_Action, {

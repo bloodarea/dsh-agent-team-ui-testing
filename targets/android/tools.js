@@ -137,6 +137,8 @@ export const PAGE_ACTIONS = new Set(Object.values(tools)
   .filter(action => action.executionClass === 'page').map(action => action.runtime));
 
 const ajv = new Ajv({ strict: true, ownProperties: true });
+// Panel HTTP writes bypass tool argument validation. Use the very same wire contract.
+export const validAnnotationShape = ajv.compile(annotationShape);
 
 // DSH's declared schema dialect excludes numeric, length and pattern keywords.
 // Keep closed objects and action branches for the model, and validate the full contract at dispatch.

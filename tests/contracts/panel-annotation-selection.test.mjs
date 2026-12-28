@@ -27,6 +27,7 @@ const executable = [
   ...['ANNOT_LIMITS', 'ANNOT_ID_PATTERN', 'ANNOT_PUBLISH_DEBOUNCE_MS'].map(actualConstant),
   ...[
     'annotHexColor', 'annotWireShape', 'annotWireToLocal', 'annotApplyImported', 'annotNormalize',
+    'annotValidateAndroidShapes', 'annotAllocateId',
     'annotSetSyncState', 'annotSetStale', 'annotPublisherEvent', 'annotBuildSnapshot',
     'annotPublishSchedule', 'annotPublishNow', 'annotRetainDirty',
     'annotSelectionRefresh', 'annotSelectionScheduleRender', 'annotPruneSelection',
@@ -118,6 +119,19 @@ function panel(shapes = committed()) {
     },
   };
 }
+
+test('Android snapshots preserve agent IDs and reserve imported local IDs before editing', () => {
+  const { context } = panel([]);
+  const valid = ['net-box1', '_Title', 'x'.repeat(96), 'a42'].map(id => rect(id, 1, 2));
+  context.annotValidateAndroidShapes(valid);
+  context.annotApplyImported(valid);
+  assert.deepEqual(plain(context.annotShapesRef.current).map(item => item.id), valid.map(item => item.id));
+  assert.equal(context.annotAllocateId(), 'a43');
+  for (const bad of [null, ...['', 'a42', 'bad.id', 'x'.repeat(97)].map(id => rect(id, 1, 2)),
+    { ...committed()[4], points: [[1, 2], null, [3, 4]] }]) {
+    assert.throws(() => context.annotValidateAndroidShapes([...valid, bad]), /第 5 个/);
+  }
+});
 
 function pendingMove() {
   const p = panel();

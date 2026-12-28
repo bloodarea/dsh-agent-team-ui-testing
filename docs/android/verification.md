@@ -2,6 +2,20 @@
 
 这份矩阵定义真实设备验收的方法与证据要求。源码和契约测试可检查布局、配置、准入、参数和错误行为。真实连接、屏幕内容、系统弹窗和设备输入状态须从实际 Android 设备或模拟器读取。
 
+## 自动兼容性检查
+
+在源码仓库运行 `node --test tests/acceptance/android-compatibility.mjs`。默认只运行离线用例，检查权限窗口遮挡时前台包的识别、后台应用查询的拒绝，以及缺少 Provider、返回权限拒绝文本或只声明控件树接口时的行为。运行时与资源查询应报告 `ANDROID_SDK_UNAVAILABLE`，请求采集应返回 `active:false` 和 `coverage:no-request-source`。这些能力依赖应用提供对应的[调试接口](app-sdk.md)。[代理中继](network.md)只能提供有限的连接信息。
+
+要检查实机，先在已授权设备上打开预期应用或权限弹窗。按 `adb devices -l` 的序列号为每台设备填写一条记录，字段都用字符串。以下示例供 PowerShell 使用，运行前替换成实际预期值。
+
+```powershell
+$env:DSH_ANDROID_MATRIX = '[{"serial":"SERIAL_A","api":"34","abi":"arm64-v8a","manufacturer":"Example","user":"10","shellUid":"2000","focusedPackage":"com.android.permissioncontroller"}]'
+node --test tests/acceptance/android-compatibility.mjs
+Remove-Item Env:DSH_ANDROID_MATRIX
+```
+
+脚本只读系统属性、当前用户、ADB shell 身份和窗口状态，逐项核对预期值。未设置矩阵会跳过实机部分。按不同 API、厂商系统、ARM 与 x86、主用户与次用户分别运行。`shellUid` 为 `2000` 仅说明本次连接使用 shell 身份，设备是否具备 root 能力需单独确认。窗口识别不证明授权已生效，复杂权限流程还需逐步核对授权前、弹窗内及返回应用后的状态，见下方矩阵。
+
 ## 冻结面板布局检查
 
 | 区域 | 验收点 | 证据 |

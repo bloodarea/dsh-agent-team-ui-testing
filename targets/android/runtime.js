@@ -4,7 +4,7 @@ import { openVideo } from './scrcpy.js';
 import { createAnnotationDoc, createDisplaySpace, createLease, createTargetIdentity } from '../../core/p0.js';
 import { createTransform } from '../../core/geometry.js';
 import { AndroidError } from './adb.js';
-import { PAGE_ACTIONS } from './tools.js';
+import { PAGE_ACTIONS, validAnnotationShape } from './tools.js';
 import { editShapes } from './capture.js';
 import * as screen from './display-control.js';
 import * as sdk from './app-sdk.js';
@@ -247,22 +247,11 @@ export function createAndroidRuntime({ adb, devices, operations, visual, structu
       let pointCount = 0;
       const ids = new Set();
       for (const shape of shapes) {
-        if (!shape || !['circle', 'rect', 'line', 'arrow', 'brush', 'text'].includes(shape.type)
-          || typeof shape.id !== 'string' || !/^[\w-]{1,96}$/u.test(shape.id) || ids.has(shape.id)) {
+        if (!validAnnotationShape(shape) || ids.has(shape.id)) {
           fail('INVALID_ARGUMENT', '标注包含无效形状或重复编号');
         }
         ids.add(shape.id);
-        if (shape.points) {
-          if (!Array.isArray(shape.points) || shape.points.length > 512 || shape.points.some(p =>
-            !Array.isArray(p) || p.length !== 2 || p.some(n => !Number.isFinite(n) || Math.abs(n) > 32_768))) {
-            fail('INVALID_ARGUMENT', '标注笔迹无效');
-          }
-          pointCount += shape.points.length;
-        }
-        if (Object.values(shape).some(v => typeof v === 'number' && (!Number.isFinite(v) || Math.abs(v) > 32_768))
-          || (shape.text !== undefined && (typeof shape.text !== 'string' || shape.text.length > 200))) {
-          fail('INVALID_ARGUMENT', '标注坐标或文字无效');
-        }
+        pointCount += shape.points?.length ?? 0;
       }
       if (pointCount > 8192) fail('INVALID_ARGUMENT', '标注笔迹超过 8192 点');
       tab.shapes = structuredClone(shapes);

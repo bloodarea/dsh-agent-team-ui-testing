@@ -254,6 +254,20 @@
         return Object.assign(common, { x, y, text: wire.text, fill: true, stroke: false });
       }
 
+      // Reject the entire snapshot before advancing the revision. Otherwise a later local
+      // write could erase agent shapes that this client failed to decode.
+      function annotValidateAndroidShapes(shapes) {
+        if (!Array.isArray(shapes)) throw new Error('Android 标注文档缺少形状列表');
+        const ids = new Set();
+        for (const [index, shape] of shapes.entries()) {
+          const local = annotWireToLocal(shape);
+          if (!local || ids.has(local.id) || (local.type === 'brush' && local.points.length !== shape.points.length)) {
+            throw new Error(`第 ${index + 1} 个 Android 标注格式无效或编号重复，未载入本次更新`);
+          }
+          ids.add(local.id);
+        }
+      }
+
       /** Replace the visible committed set with an imported Host/retained set (ids stay unique). */
       function annotApplyImported(wireShapes) {
         const imported = [];
@@ -263,8 +277,10 @@
           const local = annotWireToLocal(wire);
           if (!local) continue;
           imported.push(local);
-          const match = ANNOT_ID_PATTERN.exec(local.id);
-          if (match) maxId = Math.max(maxId, Number(match[1]));
+          if (ANNOT_ID_PATTERN.test(local.id)) {
+            const value = Number(local.id.slice(1));
+            if (Number.isSafeInteger(value)) maxId = Math.max(maxId, value);
+          }
         }
         annotShapesRef.current = imported;
         annotPruneSelection();

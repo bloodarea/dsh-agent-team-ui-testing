@@ -15,7 +15,8 @@
 | [快速开始](getting-started.md) | 怎样安装插件并完成第一次启用 |
 | [支持哪些目标环境](target-environments.md) | Web、3D、Android 和其余规划中环境的区别与开关含义 |
 | [环境设置与诊断](settings.md) | 在设置页开启环境、切换运行环境、诊断浏览器或 Blender |
-| [调试面板怎么用](debug-panel.md) | 怎样打开调试面板、切换视图、画标注和截图。Web 视图也可打开 [Chrome DevTools 浮层并与 Agent 协作](web/debug-panel.md#打开-chrome-devtools) |
+| [调试面板怎么用](debug-panel.md) | 打开面板、切换视图、画标注、截图、[恢复同步和检查更新](debug-panel.md#标注恢复与插件更新)。Web 视图也可打开 [Chrome DevTools 浮层并与 Agent 协作](web/debug-panel.md#打开-chrome-devtools) |
+| [页面级验收](debug-panel.md#页面级验收) | 在 Chrome 中复测调试面板和卡片，配置 [Android 兼容性检查](android/verification.md#自动兼容性检查) |
 | [Web 私网访问确认](web/browser-runtime.md#被拦时的询问与本实例放行) | 查看被拦截的网址、允许本标签页访问网段并继续导航 |
 | [Web 证据交付卡片](web/capture-p0.md#交付卡片) | 持久截图、差异图和网络导出如何出现在回复底部，以及怎样打开本地文件 |
 | [Blender 工程选择和预览](three-d/debug-panel.md#工程选择和重载) | 在当前工作区浏览 `.blend` 工程，查看按需生成的预览 |

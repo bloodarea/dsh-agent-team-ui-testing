@@ -11,11 +11,15 @@
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",
+    "test:panel": "npm run build:client && node --test tests/acceptance/panel-annotations-gui.mjs tests/acceptance/image-cards-browser.mjs tests/acceptance/client-update-browser.mjs tests/acceptance/android-compatibility.mjs",
     "check:android": "node scripts/check-android-release.mjs",
     "build:android-agent": "frida-compile targets/android/native-agent.js -o targets/android/native-agent.bundle.js",
     "prepack": "npm run check:client"
   },
   "devDependencies": {
+    "playwright-core": "1.56.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
     "frida-compile": "19.1.0",
     "frida-java-bridge": "7.0.13"
   },
@@ -25,7 +29,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.png"
   },
-    "files": ["index.js", "dist/client.js", "select-control.js", "context-menu.js", "frame-source.js", "frame-push.js", "browser-safety.js", "capture-p0.js", "annotation-capture.js", "vision-t3.js", "vision-baseline.js", "network-p0.js", "dynamic-t4.js", "cookie-store.js", "security-scope.js", "attack-surface.js", "script-analysis.js", "runtime-debug.js", "finding.js", "security-rules.js", "business-logic.js", "cordis.patch.yml", "locale/*.json", "icon.png", "banner.png", "banner_zh.png", "docs/*.md", "docs/developer/", "docs/web/", "docs/three-d/", "docs/android/", "docs/fake/", "docs/images/", "docs/examples/", "core/", "targets/", "integration/", "schemas/blender/", "tools/blender/", "skills/**"],
+    "files": ["index.js", "dist/client.js", "dist/client-build.json", "select-control.js", "context-menu.js", "frame-source.js", "frame-push.js", "browser-safety.js", "capture-p0.js", "annotation-capture.js", "vision-t3.js", "vision-baseline.js", "network-p0.js", "dynamic-t4.js", "cookie-store.js", "security-scope.js", "attack-surface.js", "script-analysis.js", "runtime-debug.js", "finding.js", "security-rules.js", "business-logic.js", "cordis.patch.yml", "locale/*.json", "icon.png", "banner.png", "banner_zh.png", "docs/*.md", "docs/developer/", "docs/web/", "docs/three-d/", "docs/android/", "docs/fake/", "docs/images/", "docs/examples/", "core/", "targets/", "integration/", "schemas/blender/", "tools/blender/", "skills/**"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": { "platform": "web", "immediately": true, "inject": [] }

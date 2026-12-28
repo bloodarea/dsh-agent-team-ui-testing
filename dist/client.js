@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const DSH_UI_TESTING_CLIENT_BUILD = '8ab5046ffef7';
+    const DSH_UI_TESTING_CLIENT_BUILD = '9e9fd9a963b5';
     // Portal target for the diagnostics overlay: the DSH settings modal is its own layer, so the
     // overlay has to live at <body> level (with a high z-index) to win the stacking order.
     let reactDom = null;
@@ -334,7 +334,7 @@ window.__ModuleLoader__.load({
     }
     const ID = 'ui-testing-browser';
     /** 面板构建标识：刷新后用它确认浏览器里跑的是哪一份 client.js（排查「改了没生效」）。 */
-    const CLIENT_BUILD = '2026-12-06-evidence-delivery';
+    const CLIENT_BUILD = DSH_UI_TESTING_CLIENT_BUILD;
     const KIND = 'debug-view';
     const TITLE = '调试视图';
     // 目标环境清单**不在这里**：id 与显示名都来自 Host 的 `GET /config` 响应里的 `catalog`
@@ -480,7 +480,6 @@ window.__ModuleLoader__.load({
         signal,
       });
       const payload = await response.json().catch(() => ({}));
-      notifyClientBuildMismatch(payload.clientBuild);
       if (!response.ok || payload.ok === false) {
         const error = new Error(payload.error || ('运行时请求失败：' + response.status));
         error.code = payload.code;
@@ -491,31 +490,48 @@ window.__ModuleLoader__.load({
       return payload;
     }
 
-    /** Client/server build handshake for Android panel requests; old pages keep working read-only. */
-    function notifyClientBuildMismatch(serverBuild) {
-      if (typeof document === 'undefined' || !serverBuild || !DSH_UI_TESTING_CLIENT_BUILD) return;
-      if (String(serverBuild) === DSH_UI_TESTING_CLIENT_BUILD) return;
-      let notice = document.getElementById('utb-client-build-stale');
-      if (!notice) {
-        notice = document.createElement('div');
-        notice.id = 'utb-client-build-stale';
-        notice.setAttribute('role', 'alert');
-        notice.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10001;'
-          + 'display:flex;gap:10px;align-items:center;max-width:min(92vw,760px);padding:10px 14px;'
-          + 'border:1px solid #f59e0b;border-radius:10px;background:#fff7ed;color:#7c2d12;'
-          + 'font:13px system-ui,sans-serif;box-shadow:0 8px 24px #0003;';
-        const text = document.createElement('span');
-        text.dataset.utbClientBuildNotice = 'true';
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = '刷新客户端';
-        button.style.cssText = 'border:1px solid #f59e0b;border-radius:7px;background:#fff;color:#9a3412;'
-          + 'padding:4px 9px;cursor:pointer;font:inherit;';
-        button.addEventListener('click', () => window.location.reload());
-        notice.append(text, button);
-        document.body.appendChild(notice);
-      }
-      notice.firstChild.textContent = `调试视图客户端版本已过期（页面 ${DSH_UI_TESTING_CLIENT_BUILD}，当前 ${serverBuild}），请刷新页面。`;
+    function ClientBuildNotice() {
+      const [serverBuild, setBuild] = React.useState(null);
+      const [dismissed, dismiss] = React.useState(null);
+      React.useEffect(() => {
+        let pending;
+        async function check() {
+          if (document.visibilityState === 'hidden' || pending) return;
+          const request = pending = new AbortController();
+          const deadline = setTimeout(() => request.abort(), 8000);
+          try {
+            const { clientBuild } = await getHost('/client-build', null, request.signal);
+            if (!request.signal.aborted && typeof clientBuild === 'string' && /^[a-f0-9]{12}$/.test(clientBuild)) {
+              setBuild(clientBuild);
+              if (clientBuild === CLIENT_BUILD) dismiss(null);
+            }
+          } catch { /* Keep any known mismatch until the Host is reachable again. */ }
+          finally { clearTimeout(deadline); pending = null; }
+        }
+        void check();
+        const timer = setInterval(check, 30000);
+        document.addEventListener('visibilitychange', check);
+        window.addEventListener('pageshow', check);
+        window.addEventListener('online', check);
+        return () => {
+          clearInterval(timer);
+          document.removeEventListener('visibilitychange', check);
+          window.removeEventListener('pageshow', check);
+          window.removeEventListener('online', check);
+          pending?.abort();
+        };
+      }, []);
+      if (!serverBuild || serverBuild === CLIENT_BUILD || dismissed === serverBuild) return null;
+      return h('div', {
+        id: 'utb-client-build-stale', role: 'alert',
+        style: { position: 'fixed', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 10001,
+          pointerEvents: 'auto', display: 'flex', gap: 10, alignItems: 'center', width: 'max-content',
+          maxWidth: '90vw', padding: '10px 14px', border: '1px solid #f59e0b', borderRadius: 10,
+          background: '#fff7ed', color: '#7c2d12', fontSize: 13, boxShadow: '0 8px 24px #0003' },
+      }, h('span', { 'data-utb-client-build-notice': 'true' },
+        `调试视图客户端已更新（页面 ${CLIENT_BUILD}，当前 ${serverBuild}）。请先保存编辑，再刷新页面。`),
+      h('button', { type: 'button', onClick: () => window.location.reload() }, '刷新客户端'),
+      h('button', { type: 'button', onClick: () => dismiss(serverBuild) }, '稍后'));
     }
 
     /** GET helper: every read carries the same immutable scope snapshot as writes. */
@@ -5260,6 +5276,7 @@ window.__ModuleLoader__.load({
 .utb-android-menu-note { padding: 4px 8px; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 1.45; white-space: normal; }
 .utb-android-banner { position: absolute; z-index: 6; inset: 10px 10px auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, var(--dsw-alias-border-l2)); border-radius: 8px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); box-shadow: 0 8px 24px #0005; font-size: 12px; }
 .utb-android-banner span { flex: 1 1 190px; }
+.utb-android-banner[data-utb-android-annot-notice] { position: static; flex: none; margin: 4px 8px; max-height: 30%; overflow: auto; overflow-wrap: anywhere; box-shadow: none; }
 .utb-android-selfdrawn { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 9px; padding: 22px; text-align: center; color: #e7e5e4; background: radial-gradient(circle at 50% 35%, #51428a, #201828 70%); }
 .utb-android-selfdrawn svg { color: #cbbcf5; }
 .utb-android-selfdrawn strong { font-size: 15px; }
@@ -6919,8 +6936,8 @@ window.__ModuleLoader__.load({
             deviceTool('toggle-tree', treeOpen ? '收起 UI 控件树' : '展开 UI 控件树', icon('tree'),
               (event) => treeOpen ? closeTree(false) : openTree(event.currentTarget), { buttonRef: treeButton, 'aria-pressed': treeOpen, 'aria-expanded': treeOpen, 'aria-controls': treeOpen ? treeId : undefined }),
             h(ANDROID_Tool, {
-              name: 'annotate', label: '标注', title: '标注',
-               disabled: (!frame && !annotationTool.on) || !annotationTool.ready || sizingTool.on || picking,
+              name: 'annotate', label: '标注', title: annotationTool.syncError || '标注',
+              disabled: !annotationTool.on && (!frame || !annotationTool.ready || sizingTool.on || picking),
               'aria-pressed': annotationTool.on,
               'data-utb-annot-entry': annotationTool.on ? 'on' : annotationTool.ready ? 'ready' : 'unsupported',
               'data-utb-android-annot-entry': 'true', onClick: annotationTool.toggle,
@@ -6940,6 +6957,10 @@ window.__ModuleLoader__.load({
            onClose: (id) => tabAction('tab.close', { tabId: id }), onAdd: () => tabAction('tab.add'),
            onLock: (id) => tabAction('tab.lock', { tabId: id, locked: !tabs.find((tab) => tab.id === id)?.locked }),
          }),
+        annotationTool.syncError && h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-annot-notice': 'true' },
+          h('span', null, `标注同步提醒 · ${annotationTool.syncError}`),
+          h(ANDROID_Action, { 'data-utb-android-annot-retry': 'true', onClick: annotationTool.retry },
+            annotationTool.cancelOnRetry ? '放弃编辑并重读' : '立即重试')),
         annotationTool.bar(),
         sizingTool.bar(),
         h('div', { className: 'utb-android-work' },
@@ -6955,8 +6976,6 @@ window.__ModuleLoader__.load({
                  onConnect: connectDevice, onDisconnect: disconnectDevice, onSave: saveDevice, onEdit: editDevice, onDelete: deleteDevice,
                  onTest: (entry) => testDevice({ id: entry.id }), onOpenManager: openDeviceManager }),
             annotationTool.layer(),
-            annotationTool.notice ? h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-annot-notice': 'true' },
-              h('span', null, `标注同步失败：${annotationTool.notice}（每秒自动重试；仍失败可刷新页面）`)) : null,
              connected && secure === true && h('div', { className: 'utb-android-banner', role: 'status', 'data-utb-android-secure-banner': 'true' },
                h('span', null, '检测到 FLAG_SECURE 保护窗口，设备画面不可见'),
                h(ANDROID_Action, {
@@ -8793,6 +8812,20 @@ window.__ModuleLoader__.load({
         return Object.assign(common, { x, y, text: wire.text, fill: true, stroke: false });
       }
 
+      // Reject the entire snapshot before advancing the revision. Otherwise a later local
+      // write could erase agent shapes that this client failed to decode.
+      function annotValidateAndroidShapes(shapes) {
+        if (!Array.isArray(shapes)) throw new Error('Android 标注文档缺少形状列表');
+        const ids = new Set();
+        for (const [index, shape] of shapes.entries()) {
+          const local = annotWireToLocal(shape);
+          if (!local || ids.has(local.id) || (local.type === 'brush' && local.points.length !== shape.points.length)) {
+            throw new Error(`第 ${index + 1} 个 Android 标注格式无效或编号重复，未载入本次更新`);
+          }
+          ids.add(local.id);
+        }
+      }
+
       /** Replace the visible committed set with an imported Host/retained set (ids stay unique). */
       function annotApplyImported(wireShapes) {
         const imported = [];
@@ -8802,8 +8835,10 @@ window.__ModuleLoader__.load({
           const local = annotWireToLocal(wire);
           if (!local) continue;
           imported.push(local);
-          const match = ANNOT_ID_PATTERN.exec(local.id);
-          if (match) maxId = Math.max(maxId, Number(match[1]));
+          if (ANNOT_ID_PATTERN.test(local.id)) {
+            const value = Number(local.id.slice(1));
+            if (Number.isSafeInteger(value)) maxId = Math.max(maxId, value);
+          }
         }
         annotShapesRef.current = imported;
         annotPruneSelection();
@@ -13455,9 +13490,20 @@ window.__ModuleLoader__.load({
       }, []);
       /** 手动改比例时关闭自动适配并同步共享比例；重新勾选“适应窗口”只恢复本地自动适配。 */
       function annotTimedSignal(base, ms) {
-        if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') return base;
-        const timeout = AbortSignal.timeout(ms);
-        return typeof AbortSignal.any === 'function' ? AbortSignal.any([base, timeout]) : base;
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        base.addEventListener('abort', cancel, { once: true });
+        const timer = window.setTimeout(() => controller.abort(new DOMException('标注请求超时', 'TimeoutError')), ms);
+        // A suspended transport may never settle, even after abort. Release the queue independently.
+        const interrupted = new Promise((_, reject) => controller.signal.addEventListener('abort',
+          () => reject(controller.signal.reason), { once: true }));
+        return { cancel, async run(request) {
+          try { return await Promise.race([request(controller.signal), interrupted]); }
+          finally {
+            window.clearTimeout(timer);
+            base.removeEventListener('abort', cancel);
+          }
+        } };
       }
 
       function changeFit(checked) {
@@ -13536,83 +13582,120 @@ window.__ModuleLoader__.load({
         setAndroidTarget(target);
       }, []);
 
+      const [androidSyncError, setAndroidSyncError] = React.useState('');
       function androidAnnotationPublish() {
         const entry = androidAnnotationRef.current;
         if (!entry || !entry.loaded || annotMoveRef.current.active) return;
         entry.pending = annotNormalize().shapes;
         if (entry.writing) return;
         entry.writing = true;
+        entry.reading?.cancel();
         async function send() {
           while (entry.pending && !entry.signal.aborted) {
             const shapes = entry.pending;
             entry.pending = null;
             try {
-              const accepted = await androidBackend.request('annotation.write', { ...entry.identity, shapes,
-                expectedRevision: entry.revision }, annotTimedSignal(entry.signal, 10000));
+              const accepted = await annotTimedSignal(entry.signal, 10000).run(signal =>
+                androidBackend.request('annotation.write', { ...entry.identity, shapes,
+                  expectedRevision: entry.revision }, signal));
+              if (entry.signal.aborted) return;
+              if (!Number.isSafeInteger(accepted.revision) || accepted.revision <= entry.revision) {
+                throw new Error('Android 标注写入未返回有效版本');
+              }
               entry.revision = accepted.revision;
-              setAnnotShotNotice('');
+              setAndroidSyncError('');
             } catch (error) {
               if (entry.signal.aborted) return;
               entry.pending = null;
-              entry.revision = -1;
-              setAnnotShotNotice(error.name === 'TimeoutError' ? 'Android 标注写入超时，已自动重试' : (error.message || 'Android 标注同步失败'));
+              // Never replay an uncertain write against a newer revision. Reconcile from Host first.
+              entry.loaded = false;
+              entry.writeError = error.name === 'TimeoutError' ? 'Android 标注写入超时' : (error.message || 'Android 标注同步失败');
+              setAndroidSyncError(entry.writeError + '，正在重新读取');
             }
           }
         }
-        void send().finally(() => { entry.writing = false; });
+        void send().finally(() => {
+          entry.writing = false;
+          entry.refresh();
+        });
       }
 
       React.useEffect(() => {
         if (!androidView) return;
         const target = androidTarget;
+        setAndroidSyncError('');
+        annotCancelTransient();
         annotApplyImported([]);
         if (!visible || !target) return;
         const controller = new AbortController();
         const { tabId, generation } = target;
         const entry = { identity: { tabId, generation,
           geometryVersion: Number.isInteger(target.geometryVersion) ? target.geometryVersion : null }, signal: controller.signal,
-          revision: -1, loaded: false, writing: false, pending: null };
+          revision: -1, loaded: false, writing: false, pending: null, reading: null, writeError: '' };
         androidAnnotationRef.current = entry;
         let timer;
-        let reading = false;
         async function read() {
-          if (entry.signal.aborted || reading) return;
-          reading = true;
+          if (entry.signal.aborted || entry.writing) return;
+          window.clearTimeout(timer);
+          entry.reading?.cancel();
+          const request = entry.reading = annotTimedSignal(entry.signal, 8000);
           try {
-            const doc = await androidBackend.request('annotation.read', { tabId, generation }, annotTimedSignal(entry.signal, 8000));
+            const doc = await request.run(signal => androidBackend.request('annotation.read', { tabId, generation }, signal));
+            if (entry.signal.aborted || entry.reading !== request || entry.writing) return;
+            entry.cancelOnRetry = false;
+            if (!Number.isInteger(doc.geometryVersion)) throw new Error('Android 标注文档缺少几何版本，无法加载标注');
+            if (!Number.isSafeInteger(doc.revision) || doc.revision < 0) throw new Error('Android 标注文档版本无效');
             // The server document is the authority for annotation geometry. A frame header may be
             // missing or one frame behind; requiring exact target equality used to leave the
             // annotation layer permanently hidden and the annotate button disabled. Adopt the
             // document's version, while still refusing to import during an active local edit.
-            if (!entry.signal.aborted && Number.isInteger(doc.geometryVersion) && !entry.writing
-              && !annotMoveRef.current.active && !annotGestureRef.current.active && !annotEditRef.current.active
-              && doc.revision > entry.revision) {
+            if (doc.revision < entry.revision) throw new Error('Android 标注文档版本落后，正在重新读取');
+            if (!entry.loaded || doc.revision > entry.revision || doc.geometryVersion !== entry.identity.geometryVersion) {
+              annotValidateAndroidShapes(doc.shapes);
+              if (annotMoveRef.current.active || annotGestureRef.current.active || annotEditRef.current.active
+                || annotEraseRef.current.active || annotMarqueeRef.current.active) {
+                entry.cancelOnRetry = true;
+                setAndroidSyncError('标注已更新，结束编辑后自动同步，重试将取消未提交的编辑');
+                return;
+              }
+              annotApplyImported(doc.shapes);
               entry.identity.geometryVersion = doc.geometryVersion;
               entry.revision = doc.revision;
               entry.loaded = true;
-              annotApplyImported(doc.shapes);
-              setAnnotShotNotice('');
-            } else if (!entry.signal.aborted && !Number.isInteger(doc.geometryVersion) && !entry.loaded) {
-              setAnnotShotNotice('Android 标注文档缺少几何版本，无法加载标注');
             }
+            setAndroidSyncError(entry.writeError ? entry.writeError + '，已重新读取，请核对标注' : '');
+            entry.writeError = '';
           } catch (error) {
-            if (!entry.signal.aborted) {
-              setAnnotShotNotice(error.name === 'TimeoutError' ? '读取 Android 标注超时，已自动重试' : (error.message || '无法读取 Android 标注'));
+            if (!entry.signal.aborted && entry.reading === request && !entry.writing) {
+              entry.cancelOnRetry = false;
+              setAndroidSyncError(error.name === 'TimeoutError' ? '读取 Android 标注超时，将自动重试' : (error.message || '无法读取 Android 标注'));
             }
           } finally {
-            reading = false;
-            if (!entry.signal.aborted) timer = window.setTimeout(read, 1000);
+            if (entry.reading === request) {
+              entry.reading = null;
+              if (!entry.signal.aborted && !entry.writing) timer = window.setTimeout(read, 1000);
+            }
           }
         }
-        const onFocus = () => { window.clearTimeout(timer); void read(); };
-        const onVisibility = () => { if (document.visibilityState === 'visible') { window.clearTimeout(timer); void read(); } };
+        entry.refresh = read;
+        entry.retry = () => {
+          if (entry.signal.aborted) return;
+          if (entry.cancelOnRetry) annotCancelTransient();
+          void read();
+        };
+        const onFocus = () => { void read(); };
+        const onVisibility = () => { if (document.visibilityState === 'visible') onFocus(); };
         window.addEventListener('focus', onFocus);
+        window.addEventListener('online', onFocus);
+        window.addEventListener('pageshow', onFocus);
         document.addEventListener('visibilitychange', onVisibility);
         void read();
         return () => {
           controller.abort();
           window.clearTimeout(timer);
           window.removeEventListener('focus', onFocus);
+          window.removeEventListener('online', onFocus);
+          window.removeEventListener('pageshow', onFocus);
           document.removeEventListener('visibilitychange', onVisibility);
           if (androidAnnotationRef.current === entry) androidAnnotationRef.current = null;
         };
@@ -13628,7 +13711,9 @@ window.__ModuleLoader__.load({
             annotation: {
               on: annotOn, ready: annotReady && androidAnnotationRef.current?.loaded === true, toggle: toggleAnnotMode,
               bar: () => shellAnnotBar({ colorFormat: false }), layer: shellAnnotLayer,
-              notice: annotShotNotice,
+              syncError: androidSyncError,
+              cancelOnRetry: androidAnnotationRef.current?.cancelOnRetry,
+              retry: () => androidAnnotationRef.current?.retry?.(),
             },
             sizing: {
               on: sizing, toggle: toggleSizing, bar: shellSizeBar,
@@ -17863,6 +17948,9 @@ h('div', { className: 'utb-bar' },
           id: 'ui-testing.diagnostics',
           order: 50,
         }, DiagnosticsOverlay));
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay', id: 'ui-testing.client-build', order: 51,
+        }, ClientBuildNotice));
 
         // 左侧「更多」下拉里的一行：打开调试视图，不再占用左侧图标栏
         function MoreRow(props) {

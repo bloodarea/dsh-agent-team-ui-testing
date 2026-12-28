@@ -1162,9 +1162,17 @@ export function apply(ctx, options = {}) {
           const value = headerValue(scopeHeaders, name);
           return value !== undefined && value !== '';
         });
-      if (scoped) {
+      const buildRequest = req.method === 'GET' && action === '/client-build';
+      if (scoped || buildRequest) {
         const status = scopeAuthorization(req, peer);
         if (status) { scopeAuthError(res, status); return; }
+      }
+      if (buildRequest) {
+        // Re-read the small, atomically replaced stamp even when the Host stays running.
+        const stamp = await readFile(new URL('./dist/client-build.json', import.meta.url), 'utf8')
+          .then(text => JSON.parse(text)?.buildId).catch(() => null);
+        sendJson(res, 200, { ok: true, clientBuild: typeof stamp === 'string' && /^[a-f0-9]{12}$/.test(stamp) ? stamp : null });
+        return;
       }
       if (ANDROID_ROUTES.has(action)) {
         if (!scoped) { scopeAuthError(res, 401); return; }
